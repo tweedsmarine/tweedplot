@@ -241,7 +241,7 @@ On the day, look again: the latest forecast, a fresh GRIB, the actual conditions
 7. **Night and safety.** Note the bolt holes, the times you'll pass the headlands, and the forecast at each.
 8. **In the race.** Re-route from the boat at each new forecast: while you navigate the course, Weather routing › Run › **Compute** starts from the boat, now, through the marks still to round, and follow the fleet in Targets and fleets › YB race if the race is on YB tracking: Route on a rival shows what the router would have them do.
 
-![A Coastal Classic course from Auckland: the clearance ring round Little Barrier, and two saved routings for starts at 18:00 and 20:00 on Thursday, each boat's position at the chart time and the isochrones of the active one](img/07-race.jpg)
+![A Coastal Classic course from Auckland to Russell: Little Barrier left to port with a 2 NM clearance ring, and two saved routings with ECMWF IFS for starts at 18:00 (blue) and 20:00 (green) on Saturday. At the chart time, Sunday 08:00, each boat's position is marked: the earlier start is well past Little Barrier, the later one just rounding it, with the isochrones of the active routing](img/07-race.jpg)
 
 ## Making a power polar
 

@@ -611,7 +611,7 @@ World depths and ETOPO depths are for orientation only. They are coarse, or inte
 
 Sources and licences: Natural Earth (public domain); GSHHG, Wessel and Smith, University of Hawaiʻi and NOAA (LGPL 3, downloaded from its home site); ETOPO 2022, NOAA NCEI (free to use and redistribute), fetched through NOAA CoastWatch; LINZ hydrographic data, Toitū Te Whenua LINZ (CC BY 4.0).
 
-![Own soundings off the shelf edge, coloured Rainbow with a target depth of 425 m (the red pointer), and the cursor's sounding with its source and date](img/26-own-soundings.jpg)
+![Own soundings down the shelf edge off Marlborough, coloured Rainbow from 76 m to 750 m with a target depth of 425 m (the red pointer), and at the foot of the data panel the cursor's sounding: 380.5 m ±0.8, from TimeZero, 25 times, 27/01/2016](img/26-own-soundings.jpg)
 
 **Boundaries and fishing rules**
 
