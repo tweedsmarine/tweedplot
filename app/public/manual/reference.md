@@ -721,7 +721,7 @@ TweedPlot can also read NMEA 0183 itself, without Signal K: from a COM port (USB
 - **Capture 1 minute and copy** collects the next minute of sentences and copies them, with source names and optional timestamps, ready to paste into a support email. **Capture to file** asks where to save the text log, then records for 10, 30 or 60 minutes, or a custom duration up to 24 hours, writing to the file as it goes (so a long capture uses no extra memory, and what was recorded is kept if TweedPlot closes). Either capture can be cancelled; a cancelled file capture deletes its file.
 - **Selected values** shows up to six live values from the source currently selected for each data group. Choose the fields from the drop-downs; the defaults are latitude, longitude, SOG, COG, depth and true heading.
 
-![Settings › Connections › NMEA 0183 inputs: the source for each kind of data, the live NMEA data and Add source](img/30-nmea-inputs.jpg)
+![Settings › Connections › NMEA 0183 inputs: the Demo_UDP source receiving valid NMEA (2627 sentences, none invalid), with Edit and Remove under it, then the Multiplexer: automatic failover after 10 s and the source for each kind of data](img/30-nmea-inputs.jpg)
 
 **Replaying a log**
 
@@ -1070,7 +1070,7 @@ Barriers are places routings must keep out of, beyond what the chart already avo
 Untick a barrier to keep it but not use it; rename it in the list; move its points like marks; right-click it to delete a point, delete it, or switch it off. Weather routing › Run › Limits and barriers › **Keep off barriers** turns them all on or off for routings.
 - **Clearing bearings** (**Clearing bearing**): click the mark, then a point out to sea along the bearing; the danger side is where you click third. It is labelled "Clearing bearing xxx°T xxx°M" and, as a barrier, the router avoids its danger side.
 
-![Library › Barriers with a zone drawn round a marine reserve, filled with the cross hatch (Hatch zones)](img/10-barriers.jpg)
+![Library › Barriers with zones drawn round the mussel farms in Tasman Bay, filled with the cross hatch (Hatch zones): each barrier's name and kind in the list, ticked to use it in routing](img/10-barriers.jpg)
 
 **The Library menu**
 

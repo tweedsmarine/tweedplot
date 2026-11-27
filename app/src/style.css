@@ -3003,5 +3003,6 @@ html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-bo
 #drawer .ll-body .main input.nm + small { padding-left: 4px; } /* under the name, not under the box's edge */
 /* the MOB section is red: its heading, labels and readings in the colour made for text on the alarm
    colour (the alarm state's red value and its flashing would vanish into it) */
-.sp-mob h4, .sp-mob .sp-row .l, .sp-mob .sp-row .v, .sp-mob .sp-row.alarm .v, .sp-mob .sp-row .v .u { color: var(--on-alarm-color); }
-.sp-mob .sp-row.alarm { animation: none; }
+/* (#side: the OpenBridge row rules, html.ob-shell .sp-row …, outrank a plain .sp-mob prefix) */
+#side .sp-mob h4, #side .sp-mob .sp-row .l, #side .sp-mob .sp-row .v, #side .sp-mob .sp-row.alarm .v, #side .sp-mob .sp-row .v .u, #side .sp-mob .sp-row .sd { color: var(--on-alarm-color); }
+#side .sp-mob .sp-row.alarm { animation: none; }
