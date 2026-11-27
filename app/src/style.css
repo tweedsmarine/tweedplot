@@ -441,6 +441,15 @@ table.cmp td.best { font-weight: 700; color: var(--good); }
 .nmea-source-description { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .nmea-source-description .wx-note { overflow-wrap: anywhere; }
 .nmea-source-row button { min-width: 0; padding: 4px 8px; }
+/* the name and status take the whole width, with the buttons on a line under them: beside them, in
+   a drawer, the status was squeezed into a column a word or two wide */
+.nmea-source-description { grid-column: 2 / 7; grid-row: 1; }
+.nmea-source-row input[type="checkbox"] { grid-column: 1; grid-row: 1; }
+.nmea-source-row button { grid-row: 2; }
+.nmea-source-row button:first-of-type { grid-column: 3; }
+.nmea-source-row button:nth-of-type(2) { grid-column: 4; }
+.nmea-source-row button:nth-of-type(3) { grid-column: 5; }
+.nmea-source-row button:nth-of-type(4) { grid-column: 6; }
 .nmea-gps { grid-column: 1 / -1; grid-row: auto; margin-top: 2px; padding: 6px 8px; border-left: 3px solid var(--accent, var(--selected-enabled-background-color)); background: color-mix(in srgb, currentColor 5%, transparent); border-radius: 3px; font-size: 0.92em; }
 .nmea-gps ul { margin: 4px 0; padding-left: 18px; }
 .nmea-gps li.in-use { font-weight: 600; }
@@ -2989,3 +2998,7 @@ html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-bo
 /* the Library's shared filters: a heading on its own line, then the chips */
 .lf-bar .lf-head { flex: 1 0 100%; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--quiet, inherit); margin: 0 0 2px 2px; }
 #drawer .ll-body .main input.nm + small { padding-left: 4px; } /* under the name, not under the box's edge */
+/* the MOB section is red: its heading, labels and readings in the colour made for text on the alarm
+   colour (the alarm state's red value and its flashing would vanish into it) */
+.sp-mob h4, .sp-mob .sp-row .l, .sp-mob .sp-row .v, .sp-mob .sp-row.alarm .v, .sp-mob .sp-row .v .u { color: var(--on-alarm-color); }
+.sp-mob .sp-row.alarm { animation: none; }

@@ -108,7 +108,7 @@ TweedPlot marks targets heard only over the internet: italic in the lists, "Net"
 
 ![AIS target symbols: Class A, B+ and B, fishing, the heading line with a turn barb, a curved course vector, own fleet, tracked, selected, dangerous, sleeping, lost, AIS AtoN, SART, base station and SAR aircraft](fig/ais-symbols.svg)
 
-![An AIS target's info window: type, status, size, destination, range and bearing, CPA and TCPA, with the target bracketed and its CPA line drawn on the chart](img/32-ais-info.jpg)
+![An AIS target's info window, opened from the target list: type and class, MMSI, call sign, speed and course, size, range and bearing, CPA and TCPA and where it was heard, with Track and Add to own fleet; the target is bracketed on the chart, with its course line](img/32-ais-info.jpg)
 
 ![Targets and fleets › AIS: sleeping targets, the sort order, and each target's Track tick box and group](img/29-ais-drawer.jpg)
 

@@ -1660,8 +1660,11 @@ fn open_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
 #[tauri::command]
 async fn chart_scale_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
     tauri::async_runtime::spawn_blocking(move || {
-        let (band, table, ..) = charts()?.depth_area_at(lon, lat)?;
-        let enc = table.to_ascii_lowercase().contains("_enc_b");
+        let store = charts()?;
+        let (band, table, ..) = store.depth_area_at(lon, lat)?;
+        // covered by a finer chart with no depth area here: the table is empty, so the band says
+        // which kind of chart it is (an ENC band read as a LINZ one gave "Overscale ×171")
+        let enc = if table.is_empty() { store.band_is_enc(band) } else { table.to_ascii_lowercase().contains("_enc_b") };
         let scale: u32 = if enc {
             match band {
                 0..=2 => 1_500_000,
@@ -1692,7 +1695,8 @@ async fn chart_scale_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
 fn chart_depth_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
     let (band, table, d1, d2, dredged) = charts()?.depth_area_at(lon, lat)?;
     let m = |v: f64| format!("{} m", (v * 10.0).round() / 10.0);
-    let scale = if table.to_ascii_lowercase().contains("_enc_b") {
+    let enc = if table.is_empty() { charts()?.band_is_enc(band) } else { table.to_ascii_lowercase().contains("_enc_b") };
+    let scale = if enc {
         format!("ENC, usage band {band}")
     } else {
         match band {

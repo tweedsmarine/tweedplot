@@ -49,7 +49,7 @@ Start from the deepest point of the boat and add allowances for everything that 
 
 Set the result as TweedPlot's **safety depth**, and the next charted contour deeper than it as the **safety contour**. The routing will not go shallower, and the chart shades the water inside the safety contour darker so it stands out.
 
-![Chart › Safety at the Nelson harbour entrance: safety depth and safety contour 5 m, four depth shades with the shallow water pattern and contour labels](img/33-chart-safety.jpg)
+![Chart › Safety north of French Pass: safety depth and safety contour 5 m, four depth shades with the shallow water pattern and contour labels](img/33-chart-safety.jpg)
 
 **Clearing distances**
 

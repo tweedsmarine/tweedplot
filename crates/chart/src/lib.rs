@@ -927,6 +927,12 @@ impl ChartStore {
         }
     }
 
+    /// Whether the charts of `band` are ENC cells (tables "<layer>_enc_b<band>") rather than LINZ
+    /// charts: for a place `depth_area_at` reports with an empty table (covered, no depth area).
+    pub fn band_is_enc(&self, band: u8) -> bool {
+        self.tables.iter().any(|t| t.band == band && t.table.contains("_enc_b"))
+    }
+
     /// The depth area at a place, from the largest-scale chart that has one there: (band,
     /// table, DRVAL1, DRVAL2, dredged). For the chart's report on a click on open water.
     /// Inside a chart's coverage where it has no depth area (its land, between coastlines), the

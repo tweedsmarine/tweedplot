@@ -197,7 +197,7 @@ Choose a view in the top bar, from ☰, with its key, or with the toolbar's View
 - **Esc** leaves the Instruments or Live data view for the view you came from.
 - **Show the chart in this view**, in the View button's list, turns the chart on or off in the view you are in. The Instruments and Live data views start without it.
 
-![The Planning view: the route from Nelson to Wellington with its marks and leg courses, the wind at the chart time, and the Plan section in the data panel](img/24-planning.jpg)
+![The Planning view: the route from Nelson to Wellington by French Pass with its marks and leg courses, and the Plan section in the data panel, locked while the route is being navigated (Stop navigating to edit it)](img/24-planning.jpg)
 
 **Monitor windows.** **Data panel and instruments › New monitor window** opens another full TweedPlot window for another screen, showing any view you choose. Open as many as you like: the Navigation view on two bridge displays, the Instruments view at the helm, Planning at the chart table. Drag each window to its screen and press **Full screen** (F11).
 
@@ -278,7 +278,7 @@ The Instruments view is one screen of tiles, each a single reading, on a grid of
 - Night colours show red (or green) readings on black.
 - **Data panel and instruments › Lock layout** stops the screen being changed by accident.
 
-![The Instruments view: the wind dial, TWD and TWS history, SOG, COG and the sounder with the water temperature](img/25-instruments.jpg)
+![The Instruments view: the wind dial, the water temperature and TWS history, the compass, SOG, COG and the sounder with the water temperature](img/25-instruments.jpg)
 
 **What can be shown**
 
@@ -324,7 +324,7 @@ TweedPlot keeps a record of the boat's readings for nowcasting: watching the bar
 
 **Man overboard**
 
-Press the red **MOB** button (or **Ctrl+M**) the moment someone goes over. It works with one press and no confirmation: a mistaken press costs little, a delayed one may not. Clearing a MOB asks twice.
+Press the red **MOB** button (or **Ctrl+M**) the moment someone goes over. It works with one press and no confirmation: a mistaken press costs little, a delayed one may not. Clearing a MOB asks twice: **Clear MOB** turns into **Sure?** for four seconds, and a second press clears it.
 
 TweedPlot marks the boat's position (or where it was put when planning) and raises an alarm that shows the time since, and the bearing and distance back to the position, updated every second, with a line from the boat to it on the chart. A red **Man overboard** section comes up in the data panel, under the own-ship readings:
 
@@ -356,15 +356,15 @@ Click the anchor any time to open its card. **Alarms › Anchor watch** sets the
 
 Alarms show in the **top bar**, in every view and every window: the most important one not yet acknowledged as a message, and the **alert button** beside it with the number in force, coloured for the highest level (alarm red, warning orange, caution yellow) and flashing while any is unacknowledged. They sound until acknowledged, and the edge of the chart flashes red while one is unacknowledged. The alerts line at the foot of the data panel repeats them. They work from live data (or a replay), not in planning.
 
-- **The alert list**: click the alert button. Every alert in force, newest first among those not yet acknowledged, each with its time. Click an alert's text to show its place on the chart; click the message in the top bar to do the same for the one it shows.
-- **ACK** (acknowledge) stops the sound only: the alarm stays in the list, marked acknowledged, while its cause lasts. It clears when the cause ends or you change the limits. **ACK all** acknowledges every one shown; **Shift+A** does it from the keyboard.
+- **The alert list**: click the alert button. **Unacked** lists the alerts still to be acknowledged, **Active** every alert in force: those not yet acknowledged first, then by level, newest first, each with its time. Click an alert's text to show its place on the chart; click the message in the top bar to do the same for the one it shows.
+- **ACK** (acknowledge) stops the sound only: the alarm stays in the list, marked acknowledged, while its cause lasts. It clears when the cause ends or you change the limits. **ACK visible**, at the foot of the list, acknowledges every one in the list shown; **Shift+A** acknowledges them all from the keyboard.
 - **Dismiss** (collision risk) quiets an alarm for a minute: it stays in the list (marked "dismissed for a minute"), sounds again if the risk lasts, and at once if it gets worse.
 - **Clear** (a source changed, a lost distress beacon) removes an alarm that reports an event, not a lasting cause. **Clear MOB** ends a man overboard.
 - **Alarm settings**, at the foot of the list, opens the Alarms drawer.
 - **Alarms that escalate.** A collision alarm sounds again when TCPA or CPA falls to half, then a quarter, of your limit. So do the safety contour ahead, a closed area ahead and the approach to a mark (by the time left), and the off-track alarm (at twice, then four times, your limit).
 - **Watchdog.** Shallow water, air draft, the anchor alarm, man overboard, AIS-SART, MOB device and EPIRB alarms, position lost and being inside a closed area don't escalate; but if you acknowledge one and its cause still lasts, it sounds again after the **Watchdog** time (Alarms › Sound; 1 to 20 minutes, 5 to begin with).
 
-![An alarm: Approaching Off Cape Soucis, a warning in the top bar, and the alert list open under the alert button with ACK](img/19-alarm.jpg)
+![An alarm: Approaching French Pass NE, a warning in the top bar, and the alert list open under the alert button, with ACK, ACK visible and Alarm settings](img/19-alarm.jpg)
 
 **The Alarms drawer**
 
@@ -463,7 +463,7 @@ Wharves, breakwaters, jetties, pontoons, floating docks and causeways are drawn 
 
 {icon:chart} **Chart** opens on **Layers**: everything that can be drawn on the chart, in one list, so you can see at a glance what is on and off. The other cards set what keeps the boat safe, how the chart is drawn, and where the data comes from.
 
-![Chart › Layers: every layer in one list, grouped, with ⚙ for a layer's settings and Get… where its data isn't here yet](img/17-chart-layers.jpg)
+![Chart › Layers: every layer in one list, grouped, with ⚙ for a layer's settings and the chart detail (Standard) at the top](img/17-chart-layers.jpg)
 
 | Part | Settings |
 | --- | --- |
@@ -834,7 +834,7 @@ For a power boat, see *Making a power polar* in the Route planning tutorial.
 
 Each online feed has its own section and status light, and you can use either or both. **Online area** (shared by both) is the chart view (up to about 6° across), or a **Range** in NM round the chart centre or round your boat (it follows you); Open Waters limits the area it will send (100 square degrees without a token, 400 with one). Online targets are not for navigation (see the AIS tab): they show in italics, marked "Net", and raise no collision alarm unless **Alarms for internet-only targets too** is ticked. A ship's info window ("Heard by") and the target list's source column say which feed it came from.
 
-![The target list over the chart, sorted by range, with a target's info window: targets heard on board in upright type, internet ones in italics, and ✕ against reports that are getting old](img/16-ais-targets.jpg)
+![The target list over the chart (the Targets button on the toolbar), sorted by range: targets heard on board in upright type, internet ones in italics, and ✕ against reports that are getting old](img/16-ais-targets.jpg)
 
 On the chart, every ship is one colour, and a ship inside the CPA and TCPA alarm limits is red. Class and kind are shown by shape and size:
 
@@ -1530,14 +1530,14 @@ Laylines and the tacking cone are not drawn in the Fishing use. Everything else 
 
 **Screen calibration.** A bar that is 50 mm long on a typical screen: measure it on yours with a ruler and enter what you measure. The IHO chart symbols and the data panel's text are then drawn true to size in millimetres (see *Chart symbols at a glance* under Charts).
 
-**Colours: bright, day, dusk and night.** The colours button (the sun) in the top bar opens the colours menu: **Bright**, **Day**, **Dusk** and **Night**, with the brightness under them. Night there is Night (IHO); Night (red) and Night (green) are in **Settings › Display › Colours**. **N** steps through all six:
+**Colours: bright, day, dusk and night.** The colours button (the sun) in the top bar opens the colours menu: **Brilliance** at the top (the brightness, with the slider and « ‹ › »), and **Day/Night** under it, where ‹ › step through **Night**, **Dusk**, **Day** and **Bright**. Night there is Night (IHO); Night (red) and Night (green) are in **Settings › Display › Colours**. **N** steps through all six:
 
 | Colours | Use |
 | --- | --- |
 | **Bright** | The OpenBridge bright colours, for full sun |
 | **Day** | Normal colours |
 | **Dusk** | With **Symbols: IHO (S-52)**: the chart in the IHO dusk colours, as on an ECDIS (dark background), with dark drawers and data panel. With the paper chart symbols: dimmer, a little less colour |
-| **Night (IHO)** | With **Symbols: IHO (S-52)**: the chart in the IHO night colours, very dark, as on an ECDIS at night. The rest of the screen (the toolbar, the MOB and Drop buttons, the drawers, the data panel, the line under the chart, the scale, the attribution, the own soundings card, info windows and the target list) is shown in the same dim red as Night (red), so nothing bright is left. With the paper chart symbols: dark colours throughout |
+| **Night (IHO)** | With **Symbols: IHO (S-52)**: the chart in the IHO night colours, very dark, as on an ECDIS at night. The rest of the screen (the top bar, the toolbar, the drawers, the data panel and the menus) is in the OpenBridge night colours: black, with dim text and controls, so nothing bright is left. With the paper chart symbols: dark colours throughout |
 | **Night (red)** | Everything as shades of red on black: chart, GRIB shading, drawers and data panel. Keeps night vision best |
 | **Night (green)** | The same in green, if you find it easier to read than red |
 
@@ -1549,7 +1549,7 @@ With the IHO dusk and night colours, what TweedPlot draws over the chart (routes
 
 **Night cursors.** In the night modes the mouse pointer is drawn in the night colour (an arrow, a ring over things you can click, a cross while drawing and a four-way mark for dragging the chart), because the system's white pointer would spoil night vision. The pointer is drawn at a fixed brightness; the resize pointers and the text caret stay as Windows draws them.
 
-![Night (IHO): the chart in the IHO night colours and the top bar, toolbar and data panel in dim red, with the colours menu open](img/18-night-iho.jpg)
+![Night (IHO): the chart in the IHO night colours and the top bar, toolbar and data panel in the OpenBridge night colours, with the colours menu open](img/18-night-iho.jpg)
 
 In Night (IHO), AIS targets are a dim grey with a dark outline, and the selection brackets and course lines are dimmed to match.
 
