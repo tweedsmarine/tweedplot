@@ -369,7 +369,19 @@ $("st-pause").onclick = pause;
 $("st-back").onclick = () => shift(-1);
 $("st-fwd").onclick = () => shift(1);
 $("st-last").onclick = () => { if (run) { run.last = !run.last; setButtons(); } };
-$("st-finish").onclick = () => { const b = $("st-finish"); if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Finish now?"; setTimeout(() => { delete b.dataset.armed; b.textContent = "Finish"; }, 3000); return; } delete b.dataset.armed; b.textContent = "Finish"; finish(); };
+// Finish asks twice: the first press arms it ("Finish now?") for three seconds. The timer is cleared
+// on each press, so an earlier arming's timer can't disarm a later one before its three seconds.
+let finishTimer = 0;
+$("st-finish").onclick = () => {
+  const b = $("st-finish");
+  clearTimeout(finishTimer);
+  if (!b.dataset.armed) {
+    b.dataset.armed = "1"; b.textContent = "Finish now?";
+    finishTimer = setTimeout(() => { delete b.dataset.armed; b.textContent = "Finish"; }, 3000);
+    return;
+  }
+  delete b.dataset.armed; b.textContent = "Finish"; finish();
+};
 $("st-buoy").onclick = () => {
   const row = $("st-buoy");
   // a small box under the buttons (no browser prompts)

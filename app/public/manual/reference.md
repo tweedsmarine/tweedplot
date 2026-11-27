@@ -410,7 +410,7 @@ Updates are applied in order. The cells of each scale band are merged into one f
 
 While a cell whose permit has expired (SSE 25), or that is behind its data server's latest edition or update (SSE 27), is on the chart, a warning stays at the bottom of the chart: such a cell may be out of date and must not be used for primary navigation. The plugin keeps the chart data made from encrypted cells on disk encrypted for this computer and installation, and opens it only in its own memory; the cell keys are decrypted only while cells are being converted and are wiped from memory afterwards, as the S-63 scheme requires. TweedPlot asks the plugin only for what it draws (a table and an area at a time), so the chart, the feature details, routing and the alarms work on encrypted charts as on any other. The encrypted charts also appear in **Chart › Get data › ENC chart sets**, where they can be left out of use like any set. Encrypted cells are only read once imported with **Import exchange set**: an exchange set copied straight into a chart folder is left alone, with a message saying to import it.
 
-![Chart › Encrypted charts (S-63) before the plugin is installed: Download, or Install from file… for a computer without internet](img/31-s63.jpg)
+![Chart › Encrypted charts (S-63) with the TweedPlot S-63 Charts plugin installed and activated: Install from file…, Check for update and Remove plugin, the installation code, the activation and licence, the user permit and the SA key. The codes are blurred here](img/31-s63.jpg)
 
 **Where to get charts outside New Zealand**
 
@@ -551,7 +551,7 @@ Depths are in metres below chart datum; a height that dries at low tide is label
 
 **Where the chart scales meet.** LINZ charts come in scale bands, and the same farm, cable or rock is often drawn differently in each (a 1:190,000 chart may show one big farm block where the 1:122,000 chart shows the separate farms). TweedPlot uses each band's coverage, as an ECDIS does: inside the area a larger-scale chart covers, its features are the ones shown, and a smaller-scale chart's features are cut back to outside it. So a feature can change shape at a chart boundary, but never at the edge of a map tile, and nothing comes and goes as you zoom except where the charts themselves differ. Click a light, mark, danger or area for its details: light characteristics, buoy shape and colours, depth over a rock, area restrictions.
 
-![The details of a special purpose buoy in Tasman Bay: the buoy, then its light Fl Y 1.5s 2M. The orange ring on the chart marks the feature the info window is about](img/02-light-popup.jpg)
+![The details of the light on Anatakupu Island at the north-east end of French Pass: five chart features at the click, here the landmark (a column owned by Maritime New Zealand) and its light Fl W 3s 31m 4M, with its height, range, period and signal sequence](img/02-light-popup.jpg)
 
 At small scales the world coastline (GSHHG) is drawn, and east of 180° (the Chathams, for example) works the same as west of it.
 
@@ -1124,7 +1124,7 @@ The fishing tools that log what the boat does are here. Ocean data, own sounding
 
 **Shoot and Haul on the toolbar.** Left click shoots or hauls the gear used last (the small letter on the button: N net, L line, P pots); right-click chooses **net**, **line** or **pots**. Shooting a line opens the line-shooting window; shooting a net or pots logs it at once. Hauling any of them opens the haul box.
 
-![The line-shooting window during a set: the beeps to the next snood, hooks, floats, baskets and time, with Pause, Radio buoy and Finish](img/27-line-shooting.jpg)
+![The line-shooting window a minute into a set: the beeps to the next snood (snood 7 of 50 in the basket), hooks, floats, baskets and time, with Pause, −1 beep, +1 beep, Last basket, Radio buoy and Finish, and This set below](img/27-line-shooting.jpg)
 
 **The catch log (Library › Catch log).** One press saves an event with the time, the boat's position (from Signal K) and what the instruments said: depth, sea temperature, SOG and COG. The large buttons: **Net shot** and **Net haul**, **Line shot** (opens the line-shooting window, above) and **Line haul**, **Pots shot** and **Pots haul** (each haul opens the haul box), **Catch** and **Note** (these two ask for a few words; the time is when the button was pressed). **Gear** chooses which pairs of buttons show. A haul is paired with the last shot (or set) of the same gear not hauled yet, and its row shows the tow: how long, and how far from where it was shot. While gear is in, the top of the tab says since when.
 
@@ -1370,9 +1370,9 @@ Everything for comparing GRIBs is in one place: Environment › Explore › Weat
 
 With two or more GRIBs loaded, the **Compare GRIBs** section lists displays that show how far the forecasts disagree at the chart time: green where the forecasts agree, red where they don't. Vector disagreement (speed and direction together), speed spread, direction spread (blank in light winds), pressure spread, and run trend (newest run minus oldest: is the forecast getting windier?). The note under the legend lists what is compared. Where the forecasts disagree, plan with margin.
 
-![Wind disagreement (vector) between two ECMWF IFS runs, 16 Nov 06Z and 17 Nov 12Z: green where they agree, red down the east of the North Island where they don't](img/08-agreement.jpg)
+![Wind disagreement (vector) between two ECMWF IFS runs, 24 Nov 18Z and 27 Nov 06Z, for Sunday evening: green where they agree, red east of the North Island and south-east of Cook Strait where they don't; in view the mean is 2.2 kn and the most 10 kn](img/08-agreement.jpg)
 
-![Run trend for the same two runs: blue where the newer run is less windy, red where it is windier](img/20-run-trend.jpg)
+![Run trend for the same two runs: blue where the newer run is less windy (most of the country, by 1.9 kn on average), red where it is windier, up to 16 kn east of Cook Strait](img/20-run-trend.jpg)
 
 **Verify runs**
 

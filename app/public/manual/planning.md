@@ -109,7 +109,7 @@ The route is planned in **Route › Plan**. In the Planning view it sits in the 
 
 The route you are navigating can't be changed: press **Stop navigating**, change it, then **Start navigating** again. While it is navigated the editing buttons are greyed out and a note says why.
 
-![Planning a trip from Nelson to The Anchorage in Torrent Bay: Weather routing › Run starts at the route's departure, and Route › Plan in the data panel holds the departure, the planning speed and the anchorage set to As close as possible](img/35-route-plan.jpg)
+![Planning a trip from Nelson to The Anchorage in Torrent Bay: Weather routing › Run with Start time set to Route's departure (Sunday 12:00), and Route › Plan in the data panel with the planning speed, the start off Nelson and The Anchorage set to As close as possible. The mussel farms on the way are barrier zones](img/35-route-plan.jpg)
 
 **Good waypoints**
 
@@ -127,7 +127,7 @@ For a power boat or a cruise the route you draw is usually the route you take: s
 
 Press **Ruler**, click along the passage, double-click to finish, then right-click › **Save ruler as route**. The points become library marks and the route opens in Route › Plan, ready to name, adjust and save.
 
-![A ruler through French Pass with each leg's course and distance, and the right-click menu with Save ruler as route](img/34-ruler-route.jpg)
+![A ruler from Current Basin through French Pass to Admiralty Bay (6.22 NM) with each leg's course and distance, beside the demo route being navigated, and the right-click menu with Save ruler as route, Show ruler as great circle and Delete ruler at the foot](img/34-ruler-route.jpg)
 
 **Rounding choices**
 
@@ -211,7 +211,7 @@ On the day, look again: the latest forecast, a fresh GRIB, the actual conditions
 7. **Check the anchorage.** Click the tide station nearest the anchorage for the evening's low water; the depth where you plan to anchor must still be enough at low tide.
 8. **Go, and monitor.** Record the track; in live mode watch XTE and TTG. If the breeze builds onshore, the bolt holes are on the chart.
 
-![Nelson to Torrent Bay: the routing from off Nelson to The Anchorage (As close as possible), and Weather on route beside the chart with the wind, gusts and waves the boat meets on the way, the cursor at 20:10](img/05-tasman-cruise.jpg)
+![Nelson to Torrent Bay: the routing from off Nelson to The Anchorage (As close as possible), round the mussel farms, and Weather on route beside the chart (Plots beside) with the wind, gusts and waves the boat meets on the way, inspected at 15:00: 14.6 NM along, 5.6 kn gusting 11 at 52° to the wind, 0.4 m of sea](img/05-tasman-cruise.jpg)
 
 ## Worked example: a fishing trip in a trailer boat
 
@@ -226,7 +226,7 @@ On the day, look again: the latest forecast, a fresh GRIB, the actual conditions
 7. **Tell someone.** Log a trip report or tell someone ashore your plan and return time.
 8. **On the water.** In live mode the instruments show distance and time to the spot; the wind arrows on the boat show how the breeze is changing. If it freshens beyond your limit, head home early: the return is usually the rough leg.
 
-![A meteogram at a rock west of D'Urville Island with two models, ECMWF IFS and GFS with waves: wind speed with gusts dashed and direction arrows, then the waves from the ECMWF file. The tide at Nelson for the same morning is open above](img/06-fishing-meteogram.jpg)
+![A meteogram at a spot off Separation Point with two ECMWF IFS runs, 24 Nov 18Z (blue) and 27 Nov 06Z (red): wind speed with gusts dashed and arrows for where the wind goes, then rain. The newer run starts later; both have a quiet spell under 10 kn before the wind builds past 20 kn, and that spell is the window](img/06-fishing-meteogram.jpg)
 
 ## Worked example: a coastal race
 

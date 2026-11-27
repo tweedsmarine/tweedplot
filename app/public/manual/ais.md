@@ -95,7 +95,7 @@ TweedPlot has two internet feeds, set up separately in **Targets and fleets › 
 - **aisstream.io** needs a free key: sign in at aisstream.io with a GitHub account, paste the key in and press **Go online**.
 - **Open Waters** (openwaters.io/ais) needs a free token and no account: press **Get a token** and TweedPlot makes one and fills it in (or paste one from openwaters.io/ais/token). It is a community network of receivers that also lets you share your own. When you connect it sends each ship's last known position, name and type at once, so you don't wait for the slow static reports. It has no class information of its own: TweedPlot works the class out where it can, so a class B ship is shown as class B, but a class B+ ship from Open Waters may show as plain class B.
 
-![Targets and fleets › AIS, three times: Online: aisstream.io with its key and Go online; Online: Open Waters switched on with Get a token; and Online area asking for targets within 180 NM of the boat](img/36-ais-online.jpg)
+![Targets and fleets › AIS, three times: Online: aisstream.io with its key (hidden) and Go online; Online: Open Waters connected with 173 targets, with Go offline and Get a token; and Online area asking for targets within 180 NM of the boat](img/36-ais-online.jpg)
 
 A ship's info window says which feed it was heard on ("Heard by"), and the target list's source column shows it too. A ship heard by both shows both.
 
