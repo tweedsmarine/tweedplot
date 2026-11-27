@@ -43,7 +43,31 @@ const ICONS = {
 };
 for (const v of VIEWS) ICONS[`view-${v.id}`] = [null, null, v.icon];
 
+/** In the OpenBridge layout the drawers, views and toolbar buttons show OpenBridge icons
+ *  (obshell.js): elements that draw their SVG in their own shadow root. Where one is on the
+ *  screen, the manual copies it, so it shows the icon the user sees. */
+const OB_ICONS = {
+  ...Object.fromEntries(["weather", "course", "routing", "fleet", "library", "chart", "inst", "alarms", "settings"]
+    .map((p) => [p, `#ob-nav obc-navigation-item[data-pane="${p}"] [slot="icon"]`])),
+  manual: '#ob-nav obc-navigation-item[data-act="manual"] [slot="icon"]',
+};
+function obIconHtml(name) {
+  if (!document.documentElement.classList.contains("ob-shell")) return "";
+  const [sel, variant] = ICONS[name] ?? [];
+  const view = name.startsWith("view-") ? name.slice(5) : null;
+  let q = OB_ICONS[name] ?? (view ? `#ob-views [data-view-select="${view}"] .ob-ic` : null);
+  // a toolbar button: its OpenBridge icon, the "off" one for its off variant (paused)
+  if (!q && sel?.endsWith(" svg")) q = `${sel.slice(0, -4)} .ob-ic${["pause", "off"].includes(variant) ? ".ob-off" : ""}`;
+  const el = q ? document.querySelector(q) : null;
+  const svg = el?.shadowRoot?.querySelector("svg");
+  if (!svg) return "";
+  const body = svg.innerHTML.replace(/\s(id|style)="[^"]*"/g, "");
+  return `<span class="mi ob" aria-hidden="true"><svg viewBox="${svg.getAttribute("viewBox") || "0 0 24 24"}">${body}</svg></span>`;
+}
+
 function iconHtml(name) {
+  const ob = obIconHtml(name);
+  if (ob) return ob;
   const [sel, variant, inner] = ICONS[name] ?? [];
   const svg = sel ? document.querySelector(sel) : null;
   const body = (inner ?? svg?.innerHTML)?.replace(/\s(id|style)="[^"]*"/g, "");

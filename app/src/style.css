@@ -1185,6 +1185,7 @@ html.no-map #zoom-btns { display: none; }
 #manual .man-body .mi.ic .fill { fill: currentColor; stroke: none; }
 #manual .man-body .mi.v-ok .slash, #manual .man-body .mi.v-play .pause, #manual .man-body .mi.v-pause .play,
 #manual .man-body .mi.v-sun .moon, #manual .man-body .mi.v-moon .sun { display: none; }
+#manual .man-body .mi.ob svg { fill: currentColor; stroke: none; } /* OpenBridge icons are filled shapes */
 #manual .man-body .mi-img { vertical-align: middle; margin: 0 3px; }
 #manual .man-body td .mi, #manual .man-body td .mi-img { margin-right: 2px; }
 
@@ -1584,6 +1585,7 @@ html:is([data-palette^="night"], [data-palette="iho-night"]) [data-ncur="nwse"]:
   #man-print figcaption { font-size: 8.5pt; color: var(--element-neutral-color); margin-top: 1mm; }
   #man-print .mi { display: inline-block; width: 4mm; height: 4mm; vertical-align: -0.8mm; }
   #man-print .mi svg { width: 100%; height: 100%; display: block; fill: none; stroke: var(--element-active-color); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  #man-print .mi.ob svg { fill: var(--element-active-color); stroke: none; }
   #man-print .mi .fill { fill: var(--element-active-color); stroke: none; }
   #man-print .mi-img, #man-print .mi svg { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   #man-print code { font-size: 9pt; background: none; }
