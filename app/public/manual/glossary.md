@@ -9,7 +9,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Air draft | The height of the boat's highest point above the waterline, for bridges and overhead cables |
 | AIS | Automatic Identification System: ships and some buoys broadcast their identity, position, course and speed by VHF radio |
 | AIS-SART, EPIRB-AIS, MOB device | Distress transmitters that show on AIS: a search and rescue transmitter, an emergency position-indicating radio beacon with AIS, and a personal man-overboard beacon |
-| Alerts | The box at the bottom of the data panel where alarms, warnings and cautions appear |
+| Alerts | The alarms, warnings and cautions in force: counted on the alert button in the top bar, which opens their list |
 | Analysis | A model's best estimate of the weather at the start of a run, built from observations |
 | Apparent wind (AWA, AWS) | The wind felt on the moving boat: true wind combined with the boat's own motion |
 | Arrival radius | How close counts as reaching a mark |
@@ -43,7 +43,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Display base | The part of the chart an ECDIS never lets you remove: coastline, the safety contour, dangers, and the scale and north arrow |
 | Display category | How much of the chart an ECDIS shows: Base (the minimum, never reduced), Standard, or All |
 | Dock | The wide panel under the chart for tables and graphs |
-| Drawer | The panel that opens beside the rail when you click one of its icons |
+| Drawer | The panel that opens at the left of the chart when you choose it from ☰ in the top bar |
 | EBL, VRM | Electronic bearing line and variable range marker: a bearing line and a range ring from the boat (or another point), as on a radar |
 | ECDIS | Electronic Chart Display and Information System: the type-approved chart system ships carry in place of paper charts. TweedPlot follows its conventions but is not one |
 | ECMWF | European Centre for Medium-Range Weather Forecasts; its main model is the IFS |
@@ -118,7 +118,6 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Polar | A table of boat speed against true wind angle and speed |
 | Prohibition, restriction | In MPI's rules: a prohibition closes an area to a fishing method (or all fishing); a restriction only limits it |
 | Protected library (.tplib) | A library file locked with a passphrase, for sharing marks and tracks |
-| Rail | The column of icons down the left edge of the window; each opens a drawer |
 | Range rings | Circles at set distances round the boat or a mark |
 | Rate of turn | How fast a ship is turning, in degrees a minute, sent by class A AIS |
 | Relative motion (RM), true motion (TM) | RM: the boat stays put on the screen and the chart moves under it (Follow on). TM: the chart stays put and the boat moves across it |
@@ -160,6 +159,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Territorial sea | The sea within 12 NM of the baseline, part of the country |
 | TimeZero | A commercial chart plotter program; TweedPlot imports its marks, routes, tracks and personal bathymetry |
 | Toolbar | The strip of buttons down the chart's left edge |
+| Top bar | The bar across the top of the window: ☰ (the drawers), the views, the clock, the alerts, MOB and Drop |
 | Topo50 | LINZ's 1:50,000 topographic map series, the source of the detailed coastline and the sheet layout of the high-resolution depths |
 | Tp | Peak wave period: the period of the most energetic waves |
 | Transducer depth | How far below the waterline the depth sounder's transducer is; added to its reading to give the depth of water |
@@ -171,7 +171,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | UTC, Z | Coordinated Universal Time; weather model times are given in UTC ("12Z") |
 | View | An arrangement of the screen: Navigation, Planning or Instruments |
 | VMC, VMG | Speed made good towards the mark (course), or directly upwind or downwind |
-| Watchdog | The time after which a silenced alarm sounds again if its cause still lasts |
+| Watchdog | The time after which an acknowledged alarm sounds again if its cause still lasts |
 | Waypoint | A position on a route; in TweedPlot, a mark used as one |
 | WMM | World Magnetic Model (WMM2025): the standard model of the Earth's magnetic field, used for variation anywhere |
 | XTE | Cross-track error: how far the boat is off the line between marks |

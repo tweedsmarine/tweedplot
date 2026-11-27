@@ -24,7 +24,7 @@ This manual is for anyone who plans a passage and then makes it: racing and crui
 
 - **Bold** is a label you can see on the screen: a button, a tick box, a card.
 - **Chart › Layers › Own ship** is a path: open the Chart drawer, then the Layers card, then find the Own ship group.
-- *Rail*: the column of icons down the left edge of the window. *Drawer*: the panel that opens beside the rail when you click one of them. *Card*: a titled part of a drawer that opens and closes.
+- *Top bar*: the bar across the top of the window, with ☰, the views, the alerts, MOB and Drop. *Drawer*: the panel that opens at the left of the chart when you choose one from ☰. *Card*: a titled part of a drawer that opens and closes.
 - *Toolbar*: the strip of buttons down the chart's left edge.
 - *Data panel*: the column of readings beside the chart.
 - *Dock*: the wide panel under the chart for tables and graphs.
@@ -41,7 +41,7 @@ TweedPlot is an aid to navigation, not a certified navigation system: it is not 
 
 The manual is built into TweedPlot, so the copy you read always matches the version you run, with or without an internet connection.
 
-- **Open it** with {icon:manual} **Manual** at the bottom of the rail, or **F1**. The **?** in a drawer's title bar opens the manual at that drawer's section.
+- **Open it** with ☰ › {icon:manual} **Manual**, or **F1**. The **?** in a drawer's title bar opens the manual at that drawer's section.
 - **Find your way**: the tabs along the top switch between the parts listed above; **Contents** lists the sections of the open tab; the search box finds a word in every tab.
 - **Pictures**: click one to see it full size. The button icons and chart symbols in the text are drawn by the same code as the ones on the screen, so they look exactly as they do there.
 - **Wide** gives the manual most of the window; **✕** or **Esc** closes it.
@@ -78,10 +78,10 @@ Type that into the address bar of File Explorer to open it. You rarely need to: 
 | `marine` | Maritime boundaries (LINZ) and fishing rules (MPI) | Chart › Get data |
 | `publications` | LINZ's Annual Notices to Mariners and Nautical Almanac | Chart › Nautical publications |
 | `grib` | Weather files | Downloaded in the Weather drawer, or copied in. If qtVlm is installed, its GRIB folder is read too |
-| `tides` | LINZ tide tables | Weather › Tides › Download LINZ tides |
+| `tides` | LINZ tide tables | Weather and tides › Tides › Download LINZ tides |
 | `polars` | Your boat speed tables (polars) | Settings › Vessel › Performance › Import polar…, or copied in |
 | `library` | `library.gpkg`: marks, routes, tracks, trips, the catch log, saved routings and barriers in one database. `export`: GPX files TweedPlot writes. `backups`: its daily copies | Made by TweedPlot. Close TweedPlot before copying `library.gpkg`, and keep it out of Dropbox or OneDrive folders while TweedPlot is open |
-| `tracking` | YB race tracking data, one sub-folder per race | Targets & fleets › YB race |
+| `tracking` | YB race tracking data, one sub-folder per race | Targets and fleets › YB race |
 | `logs` | `activity.log`: what TweedPlot has done and how each job went | Made by TweedPlot; also shown in Settings › Diagnostics |
 
 **First start checklist**
@@ -98,50 +98,64 @@ Type that into the address bar of File Explorer to open it. You rarely need to: 
 
 ## The screen
 
-Nothing covers the chart. The rail, the open drawer, the toolbar, the data panel and the dock sit beside it, and the chart narrows to make room for them. Only things you ask for float over it, and they can be moved or closed.
+Nothing covers the chart. The top bar, the open drawer, the toolbar, the data panel and the dock sit round it, and the chart narrows to make room for them. Only things you ask for float over it, and they can be moved or closed.
 
-![screen layout · rail, drawer, toolbar, chart, data panel, dock](fig/layout.svg)
+![screen layout · top bar, drawer, toolbar, chart, data panel, dock](fig/layout.svg)
 
-![The Navigation view under way through French Pass: the rail and toolbar, the route being navigated with its marks and leg courses, the COG vector ahead of the boat, the tidal stream arrows, and the data panel with own ship and the highway to the next mark](img/12-navigation.jpg)
+![The Navigation view under way through French Pass: the top bar, the toolbar, the route being navigated with its marks and leg courses, the COG vector ahead of the boat, the tidal stream arrows, and the data panel with own ship and the highway to the next mark](img/12-navigation.jpg)
 
 | Where | What | How to use it |
 | --- | --- | --- |
-| Left edge | **The rail**: the drawers, then Manual and Settings at the bottom | Click an icon to open its drawer; click it again or press Esc to close it. One drawer is open at a time |
-| Beside the rail | **The drawer** that is open | The chart narrows while it is open. **?** in its title bar opens the manual at its section |
+| Across the top | **The top bar**: the menu, the views, the chart detail, the alerts, MOB, Drop and the anchor, the colours and the clock | See *The top bar* below. It is the same in every view |
+| Left, when open | **The drawer** that is open | Open one from ☰ or with its key (**W R G L C I A S**). The chart narrows while it is open. **?** in its title bar opens the manual at its section; **✕** or **Esc** closes it. One drawer is open at a time |
 | Chart's left edge | **The toolbar**: a strip of buttons, outside the chart | See *The toolbar* below. Hover a button for what it does and its key |
 | Middle | **The chart** | Drag to pan, scroll to zoom. Click a light, buoy, target or area for its details. Right-click for the chart menu |
 | On the chart, left | The scale bar and north arrow | See *Scale bar, north arrow and overscale* under Charts |
-| Beside the chart, on the right | **The data panel**: status, Base / Standard / All, MOB and Drop, own ship, readings, the cursor readout and the alerts | **O** hides it to one line under the chart; **✎** changes what it shows. It can go on the left: Settings › Display › **Data panel side** |
-| Under the chart | **The dock**: Compare routings, Gates, Fleet, Meteogram, Verify, Weather on route | Opens from buttons in the drawers or Weather on route in the Planning data panel; drag its top edge to resize; **✕** closes it |
-| Over the chart, when asked for | Info windows, the target list, history cards, the own soundings card and activity cards | Drag one by its title bar or grip; **✕** closes it. Each remembers where you put it |
+| Beside the chart, on the right | **The data panel**: status, own ship, readings for the view, the cursor readout and a line for the alerts | **O** hides it to one line under the chart; **✎** changes what it shows. It can go on the left: Settings › Display › **Data panel side** |
+| Under the chart | **The dock**: Compare routings, Gates, Fleet, Meteogram, Verify, Weather on route and the ocean views | Opens from buttons in the drawers or Weather on route in Planning; drag its top edge to resize; **✕** closes it |
+| Over the chart, when asked for | Info windows, the target list, the readout, history cards, the own soundings card and activity cards | Drag one by its title bar or grip; **✕** closes it. Each remembers where you put it |
 | Bottom centre of the chart | **Zoom out** and **Zoom in**, two round buttons well apart | Off unless you choose Show in Settings › Display › Screen controls (for a trackball or a mouse without a wheel) |
 | Right-click the chart | **The chart menu** | Move the boat, start a route or add a mark to it, a new library mark, record soundings, drop anchor, go to, laylines, EBL/VRM, centre the chart, a meteogram, a ruler. On a mark, ruler, barrier or EBL/VRM: the actions for it |
 
-**The rail**
+**The top bar**
 
-| | Button | What it opens |
+From left to right:
+
+| | What | How to use it |
 | --- | --- | --- |
-| {icon:weather} | **Weather** | *Weather and tides*: GRIBs (load, download, what the chart shows), the time slider, Saildocs, tides, weather stations and buoys |
-| {icon:course} | **Route** | **Navigate** (the mark you are steering to), then **Plan**: the route being built, its start, marks and how each is rounded |
-| {icon:routing} | **Wx routing** | *Weather routing*: compute and compare routings, limits and barriers, the gate sweep |
-| {icon:fleet} | **Targets & fleets** | AIS targets and how they are shown, your own fleet, YB race tracking |
-| {icon:library} | **Library** | Marks, routes, tracks, trips, the catch log, saved weather routings and barriers; import and export |
-| {icon:chart} | **Chart** | Layers (everything that can be drawn on the chart, own ship's lines included), safety depth and contour, chart display, getting chart data, encrypted charts, chart notes and nautical publications |
-| {icon:inst} | **Instr.** | *Instruments*: the data panel's settings, the Instruments view, monitor windows and history |
-| {icon:alarms} | **Alarms** | Every alarm in one place: the active ones, and each alarm's settings |
-| {icon:manual} | **Manual** | This manual (also **F1**) |
-| {icon:settings} | **Settings** | Vessel (identity, dimensions, GPS antenna, polar, laylines, fishing methods), Connections (Signal K, NMEA, replay, damping), Display (colours, Use, screen calibration and controls), Diagnostics |
+| ☰ | **The menu** | The views (Navigation, Planning, Environment, Instruments, Live data), then the drawers (below), then {icon:manual} Manual, {icon:settings} Settings and About TweedPlot. Click a drawer to open it; **Esc** or a click outside closes the menu |
+| {icon:view-nav} {icon:view-plan} {icon:view-env} {icon:view-inst} | **The views** | Navigation, Planning, Environment and Instruments. The one in use is underlined; hover for its name. Also **F2**, **F3**, **F6**, **F4** |
+| | **Chart detail** | **Base**, **Standard** or **All** for this view (see *Chart display*). **Std** appears beside it when the view isn't on Standard: one press puts it back |
+| | **The alerts** | The most important alert not yet acknowledged, as a message, and the alert button: the number in force and the highest level (alarm, warning, caution), flashing while any is unacknowledged. Click it for the list of active alerts, each with **Acknowledge**, and a way to the alarm settings. See *Alarms* |
+| | **MOB**, **Drop** and the anchor | In the top bar in every view. **MOB** marks the man overboard position at once; **Drop** puts a mark at the boat; the anchor button (if turned on in Settings › Display) drops anchor at the bow, pressed twice when anchored weighs it. See *MOB, Drop and anchoring* |
+| | **Colours** (the sun) | The colour schemes for the light (bright, day, dusk, night) and the brightness. Also **N**, which steps through them, and Settings › Display › Colours |
+| | **The clock** | UTC. Local time is in the data panel |
+
+**The drawers** (from ☰, or their keys):
+
+| | Drawer | What it has |
+| --- | --- | --- |
+| {icon:weather} | **Weather and tides** (W) | GRIBs (load, download, what the chart shows), the time slider, Saildocs, tides, weather stations and buoys |
+| {icon:course} | **Route** (R) | **Navigate** (where navigation starts, or the mark you are steering to), then **Plan**: the route being built, its start, marks and how each is rounded |
+| {icon:routing} | **Weather routing** (G) | Compute and compare routings, limits and barriers, the gate sweep |
+| {icon:fleet} | **Targets and fleets** | AIS targets and how they are shown, your own fleet, YB race tracking |
+| {icon:library} | **Library** (L) | Marks, routes, tracks, trips, the catch log, saved weather routings and barriers; import and export |
+| {icon:chart} | **Chart** (C) | Layers (everything that can be drawn on the chart, own ship's lines included), safety depth and contour, chart display, getting chart data, encrypted charts, chart notes and nautical publications |
+| {icon:inst} | **Data panel and instruments** (I) | The data panel's settings, the Instruments view, monitor windows and history |
+| {icon:alarms} | **Alarms** (A) | Every alarm in one place: the active ones, and each alarm's settings |
+| {icon:manual} | **Manual** (F1) | This manual |
+| {icon:settings} | **Settings** (S) | Vessel (identity, dimensions, GPS antenna, polar, laylines, fishing methods), Connections (Signal K, NMEA, replay, damping), Display (colours, Use, screen calibration and controls), Diagnostics |
 
 **Drawers and cards.** Most drawers are divided into **cards**: click a card's heading to open it (one is open at a time). The line under a closed card's heading shows its current state, for example the safety depth and contour under Safety. The grey explanatory notes are tucked away to keep the drawers short: hover the **ⓘ** on a card to read them, or click it to open the card with its notes showing.
 
 **The toolbar**
 
-From top to bottom. Every button has a short label under its icon (**North**, **LIVE**, **Ruler**, **Targets**, **Left**, **Right**…), and the three groups (status, tools, display) are set apart by a wider line:
+From top to bottom. Every button has a short label under its icon (**North**, **LIVE**, **Ruler**, **Targets**, **Right**…), and the three groups (status, tools, display) are set apart by a wider line. A button that is on is filled. When the window is too short for all of them, scroll the toolbar.
 
 | | Button | What it does |
 | --- | --- | --- |
 | {icon:north} | **North up** | The needle shows which way north is; click to turn the chart north up again (also **U**) |
-| {icon:sk} {icon:sk-off} | **Live data** | Green, labelled **DATA**: data arriving. Amber, **QUIET**: connected but nothing for 10 s. Red with a slash, **NO LINK**: not connected. Hover for details, click for **Settings › Connections** |
+| {icon:sk} {icon:sk-off} | **Live data** | **DATA**: data arriving. **QUIET**: connected but nothing for 10 s. **NO LINK**: not connected. Hover for details, click for **Settings › Connections** |
 | {icon:live} {icon:paused} | **Live / Paused** | Live: the boat follows the instruments. Paused: planning, the boat stays where you put it (right-click › **Move boat here**). Also **Space** |
 | {icon:follow} | **Follow** | Keeps the boat in the same place on the screen (centred to begin with); dragging the chart turns it off. Drag the boat to put it anywhere you like, to see more chart ahead; double-click the boat to centre it again (also **F**) |
 | {icon:ruler} | **Ruler** | Measure: click points on the chart, double-click to finish, Esc to stop (also **M**; see Measuring) |
@@ -150,14 +164,12 @@ From top to bottom. Every button has a short label under its icon (**North**, **
 | {icon:haul} | **Haul** | Opens the haul box for the gear. Right-click to choose the gear. Fishing use only |
 | {icon:rec} | **Record soundings** | Starts and stops recording your own soundings from the depth sounder; the dot is red while it records (also **D**). Shown in the Fishing use, in every use if you tick it in Settings › Display, and always while recording |
 | {icon:soundings} | **Own soundings** | Shows or hides your soundings as a seabed in this view, with the depth range card. Fishing use only (in other uses: Chart › Layers › Own soundings) |
+| | **Readout** | What the loaded GRIBs say at the cursor, in a small panel over the chart that follows the cursor; you choose the readings (also **Q**; **Shift+Q** pins it where the cursor is). Right-click the chart › **GRIB values at cursor** opens it there |
 | {icon:targets} | **Target list** | Opens the AIS target list over the chart (also **T**) |
 | {icon:clear-track} | **Clear track** | Clears the short trail behind the boat |
 | {icon:screenshot} | **Capture** | Saves a screenshot of this window (also **Ctrl+Shift+S**) in the screenshots folder, for your own records or to send for support. The first time it asks where (TweedPlot-Screenshots on the Desktop to begin with); right-click opens the folder. See *Screenshots* under Settings |
-| {icon:view-nav} {icon:view-plan} {icon:view-inst} | **View** | Lists Navigation, Planning and Instruments and **Show the chart in this view**. The icon shows the view you are in (also **F2**, **F3**, **F4**) |
+| | **View** | Lists the views and **Show the chart in this view**. The icon shows the view you are in |
 | {icon:side} | **Right** | The right panel: shows the data panel beside the chart, or hides it to a line under the chart (also **O**). Labelled **Data** when the panel is on the left |
-| {icon:day} {icon:night} | **Colours** | Steps through day, dusk, night (IHO), night red and night green (also **N**). Right-click it for all five and the brightness at once |
-
-In the Instruments view, three buttons at the top right (Navigation, Planning, Environment) return you to those views. In Environment the chart background (depth shading) is switched off while weather is shaded, so the colours are true; the key always shows the same bands as the chart, with round numbers when a filter is set.
 
 With no GRIB loaded, the chart-time slider, transport buttons, Weather on route and the compare controls are hidden. A new information window opens beside any already open instead of over it.
 
@@ -171,15 +183,15 @@ A **view** is an arrangement of the same screen. Every drawer and tool is availa
 | --- | --- | --- |
 | {icon:view-nav} **Navigation** (F2) | The chart, with the data panel's Navigation layout: route, marks ahead, targets, wind | Under way |
 | {icon:view-plan} **Planning** (F3) | The chart, with the data panel's Planning layout: the cursor and the forecast at the cursor | Routes, weather and routing, at the chart table |
-| **Environment** | The chart and a workspace for layers, chart time, cursor readings and GRIB data | Weather, ocean and seabed exploration |
+| {icon:view-env} **Environment** (F6) | The chart and a workspace for layers, chart time, cursor readings and GRIB data | Weather, ocean and seabed exploration |
 | {icon:view-inst} **Instruments** (F4) | A screen of large single readings and dials, with no chart | A helm display or a second screen |
 
-Use the view buttons at the top of the data panel or the toolbar's View button. The current panel button has a check mark and a highlighted border. The NMEA monitor is under **Settings › Diagnostics › Live NMEA data**. Open it in a separate window with **Pop out** there or **Settings › Connections › NMEA 0183 inputs › Pop out live NMEA data**.
+Choose a view in the top bar, from ☰, with its key, or with the toolbar's View button. The NMEA monitor is under **Settings › Diagnostics › Live NMEA data**. Open it in a separate window with **Pop out** there or **Settings › Connections › NMEA 0183 inputs › Pop out live NMEA data**.
 
 - TweedPlot always starts in the Navigation view.
 - Each view remembers, in each window, whether the data panel is shown, and whether own soundings are shown. Survey depths and survey outlines also have separate visibility choices for each view. The dock opens and closes independently.
 - Navigation, Planning and Environment remember their chart centre and zoom independently while the window is open. The first time you enter a view it starts at the current centre and zoom; switching back restores that view's last centre and zoom, including when returning from Instruments or after the inactivity timeout. Follow is shared between views: if it is on, subsequent boat position updates move the chart to follow the boat.
-- AIS chart visibility is selected per view in **Targets & fleets** or **Chart › Layers**. Planning starts with AIS hidden; the other views keep the previous AIS setting until changed. Reception, target lists and AIS alarms continue when chart symbols are hidden.
+- AIS chart visibility is selected per view in **Targets and fleets** or **Chart › Layers**. Planning starts with AIS hidden; the other views keep the previous AIS setting until changed. Reception, target lists and AIS alarms continue when chart symbols are hidden.
 - **Settings › Display › Return to Navigation after Planning inactivity** also applies to Environment. It defaults to five minutes, and can be set from one to ten minutes or Off for this window. Mouse, wheel and keyboard input in that window resets the timer. It applies only while a live position is arriving, so nothing happens at the desk. For the last 30 seconds a notice counts down at the top of the window; **Stay**, or any input, cancels it. The switch occurs even with an edit or dialog open; check any unfinished work afterwards. Other windows have their own timers.
 - Navigation, Planning and Environment each keep their own chart display: **Base**, **Standard** or **All**, and the switches of Chart › Chart display (light sectors, names and labels, soundings, information symbols, important and other text, date-dependent symbols). Environment starts with Base; other views start with the display of the view you came from. Changes are remembered per view. Base is not sufficient for navigation: use Standard or All for planning and monitoring. The symbols, their size and the safety depth and contour are the same in every view.
 - **Esc** leaves the Instruments or Live data view for the view you came from.
@@ -187,10 +199,10 @@ Use the view buttons at the top of the data panel or the toolbar's View button. 
 
 ![The Planning view: the route from Nelson to Wellington with its marks and leg courses, the wind at the chart time, and the Plan section in the data panel](img/24-planning.jpg)
 
-**Monitor windows.** **Instruments › New monitor window** opens another full TweedPlot window for another screen, showing any view you choose. Open as many as you like: the Navigation view on two bridge displays, the Instruments view at the helm, Planning at the chart table. Drag each window to its screen and press **Full screen** (F11).
+**Monitor windows.** **Data panel and instruments › New monitor window** opens another full TweedPlot window for another screen, showing any view you choose. Open as many as you like: the Navigation view on two bridge displays, the Instruments view at the helm, Planning at the chart table. Drag each window to its screen and press **Full screen** (F11).
 
 - Each window has its own view, colours (day, dusk, night), size and position. Monitor windows reopen where you left them when TweedPlot starts.
-- Live data, alarms, marks, routes and the library are shared. Any window can silence or accept an alarm, press **MOB** or **Drop**, set or clear the anchor watch, and pan and zoom its own chart. A mark or route saved in one window appears in every other within a moment, and the route being edited in the Route drawer is shown and followed in every window. Keep the route editing to one window at a time, normally the Planning window.
+- Live data, alarms, marks, routes and the library are shared. Any window can acknowledge an alarm, press **MOB** or **Drop**, set or clear the anchor watch, and pan and zoom its own chart. A mark or route saved in one window appears in every other within a moment, and the route being edited in the Route drawer is shown and followed in every window. Keep the route editing to one window at a time, normally the Planning window.
 - Closing a monitor window closes only that window. Closing the main window closes the whole program.
 - Each window can be closed, minimised, maximised and restored with the normal window buttons.
 - The main window does the work that must happen once, whatever the number of windows: it checks the alarms, plays their sound, and keeps the MOB and the anchor watch. Keep it open.
@@ -222,8 +234,6 @@ The boat's numbers are in the **data panel**, a column beside the chart that nev
 From top to bottom:
 
 - **Status line**: **GO TO** while a Go to is set; **LIVE**, **PAUSED** or **REPLAY**; the orientation (**N UP**, or **ROT 045°** when the chart is turned); the motion (**RM**, relative motion: Follow is on and the chart moves under the boat; **TM**, true motion: the boat moves across the chart); and the display scale on this screen. **✎** edits the panel; **⟩** hides it.
-- **MOB**, **Drop** and (when switched on) the **anchor** button, at the top in Navigation, Planning and Environment alike (on the line under the chart when the panel is hidden).
-- The **view icons**: Navigation (compass), Planning (route), Environment (waves) and Instruments (dial); the current one is lit, and hovering names it (F2, F3, F6, F4). Beside them, the **chart detail** list: **Base**, **Standard** or **All** (see *Display: Base, Standard and All* under Charts).
 - In Environment and Planning, **Chart time** shows the time, with **Loaded GRIBs** folded under it: its summary line gives how many and the one shown, amber when the chart time is outside it or the run is old; open it for each file's times and run.
 - **Own ship**, always shown, in the order IMO's S-Mode guidelines give: HDG (°T), COG, SOG, STW (boat speed through the water), depth, position, and the date and time, local and UTC. A reading with no data shows a dash, and one from live data that has stopped greys out after 10 seconds, so a failed sensor is seen, not hidden.
 - **Man overboard**, while a MOB is set: the highway steering back to it (course to steer and distance), the time since, and where and when it was pressed, in red, whatever the layout.
@@ -231,30 +241,30 @@ From top to bottom:
   - Navigation · Cruising starts with Route (BTW, DTW, XTE, VMC), Marks ahead, Targets, Wind and Weather.
   - Navigation · Racing starts with Performance (boat speed against target, % of target, TWA against target, VMG, VMC), the wind dial, Route, Marks ahead, Weather and Targets.
   - Navigation · Fishing starts with Sea (water temperature, trip, pressure and its 3-hour change), Wind, Route and Targets.
-  - Planning puts own-ship readings, safety buttons and alerts in the bar below the chart, leaving room for Chart time and the shared route's editing controls in the panel. Navigation keeps the active-route controls in the Route drawer. Cruising and Racing also have Route and marks; Racing adds routing targets. Use Environment for detailed weather controls and GRIB cursor readings, and Environment › Get data to manage GRIB files.
+  - Planning puts the own-ship readings in the line below the chart, leaving room for Chart time and the route's editing controls in the panel. Navigation keeps the active-route controls in the Route drawer. Cruising and Racing also have Route and marks; Racing adds routing targets. Use Environment for detailed weather controls and GRIB cursor readings, and Environment › Get data to manage GRIB files.
   - Click a section's title to fold it.
 - **Marks ahead**: the route's next marks, in order, with the distance to each along the route (from the boat to the next mark, then mark to mark) and the time you would get there at the present speed over ground. "and 3 more" says how many are left. Click a mark to show it on the chart.
 - **Targets**: the AIS targets that matter most: distress beacons (SART, MOB, EPIRB) first, then dangerous targets (inside your CPA and TCPA limits, in red), then targets closing on you by CPA (CPA and TCPA shown), then the rest by range. A lost target is crossed out. Click one to show it on the chart and open its info window. The full list is the target list (T).
 - **Trend lines**: in sections with ∿ switched on (Wind and Weather to begin with), a reading that has a history gets a thin line under it: the last 3 hours from the history record, so a rising wind, a veer or a falling barometer can be seen at a glance. Right-click the reading for its full history.
 - **Clicks**: outside editing, clicking a reading can show its place on the chart: Position centres on the boat (and follows it); the next mark's readings (BTW, DTW, TTG, ETA) show the mark; XTE shows the leg being sailed; the MOB readings show the MOB position; the cursor's position shows the cursor. Showing a place turns Follow off; B or Position brings the boat back.
-- **Cursor readout**: the position under the cursor, its depth, and bearing and range from the boat, on one line above the alerts (on the line under the chart when the panel is hidden).
-- **Alerts**, always at the bottom. New alarms appear here with **Silence** and the other buttons, and the edge of the chart flashes red while an alarm is unacknowledged. Silenced alarms are one steady line; click it for the Alarms drawer.
+- **Cursor readout**: the position under the cursor, its depth, and bearing and range from the boat, on one line above the alerts line (on the line under the chart when the panel is hidden).
+- **Alerts line**, always at the bottom: the alerts in force, or "No active alerts". The alerts themselves, with **Acknowledge**, are under the alert button in the top bar (see *Alarms*); the edge of the chart flashes red while an alarm is unacknowledged.
 
-![The data panel hidden: one line under the chart keeps the display, HDG, COG, SOG, depth, position, the time, the cursor readout, MOB, Drop, the anchor and ⟨ Panel](img/14-panel-hidden.jpg)
+![The data panel hidden: one line under the chart keeps HDG, COG, SOG, depth, position, the time, the cursor readout and ⟨ Panel](img/14-panel-hidden.jpg)
 
 **Narrow screens.** On a screen under 1000 pixels wide (a tablet, or a small window) a panel beside the chart would leave too little chart, so the line under the chart stays and **O** (or **⟨ Panel**) slides the panel over the chart's edge; ⟩ or O puts it away again. That is the only time the panel covers the chart.
 
-**Hide it** with **O**, the panel button in the toolbar or **⟩**. Hidden, the panel leaves one line under the chart: HDG, COG, SOG, depth, position and time, with MOB and Drop, and **⟨ Panel** to bring it back. When the readings are wider than the room (a narrow window, or the wide Environment panel) their type shrinks a little, to 60 %, so the position and time are not cut off; below that the line scrolls sideways. Each window remembers for each view whether its panel is shown. A new MOB brings the panel back. In a view without a chart (Instruments, Live data) there is no data panel: MOB is at the top right of the screen, Drop at the bottom right, and the alerts at the top.
+**Hide it** with **O**, the panel button in the toolbar or **⟩**. Hidden, the panel leaves one line under the chart: HDG, COG, SOG, depth, position and time, and **⟨ Panel** to bring it back (MOB and Drop stay in the top bar). When the readings are wider than the room (a narrow window, or the wide Environment panel) their type shrinks a little, to 60 %, so the position and time are not cut off; below that the line scrolls sideways. Each window remembers for each view whether its panel is shown. A new MOB brings the panel back. In a view without a chart (Instruments, Live data) there is no data panel; the top bar, with MOB, Drop and the alerts, is still there.
 
-**Edit it** with **✎** (or **Instruments › Edit the data panel**; **Reset this layout** beside it goes back to the starting layout). Each section gets ▲ ▼ to move it, **1 col / 2 col** for one or two columns, **∿** for trend lines, **＋ −** for a graphic's height (or how many marks or targets a list shows), ✕ to remove it, and a box for its name. Click a reading to change it, move it or remove it; **+ Add a reading** adds one at the end. At the bottom, **+ Add a section** adds a section of readings, the marks ahead, the AIS targets, a graphic (wind dial, compass, highway, sounder history) or a history plot. **Reset** goes back to the starting layout for this view and Use. **Done** finishes. Your changes are kept for that view and Use, and are shared by every window.
+**Edit it** with **✎** (or **Data panel and instruments › Edit the data panel**; **Reset this layout** beside it goes back to the starting layout). Each section gets ▲ ▼ to move it, **1 col / 2 col** for one or two columns, **∿** for trend lines, **＋ −** for a graphic's height (or how many marks or targets a list shows), ✕ to remove it, and a box for its name. Click a reading to change it, move it or remove it; **+ Add a reading** adds one at the end. At the bottom, **+ Add a section** adds a section of readings, the marks ahead, the AIS targets, a graphic (wind dial, compass, highway, sounder history) or a history plot. **Reset** goes back to the starting layout for this view and Use. **Done** finishes. Your changes are kept for that view and Use, and are shared by every window.
 
-**Chart time** and **Weather layers and filters** are separate sections: use ▲ ▼ to reposition them, ✕ to remove them, and **+ Add a section** to add them back. Planning starts with Chart time pinned above the scrolling panel, except while editing; its detailed weather sections are optional. The toolbar Weather button opens Environment; load, choose or unload files in Environment › Get data.
+**Chart time** and **Weather layers and filters** are separate sections: use ▲ ▼ to reposition them, ✕ to remove them, and **+ Add a section** to add them back. Planning starts with Chart time pinned above the scrolling panel, except while editing; its detailed weather sections are optional. For the weather in detail, choose Environment in the top bar; load, choose or unload files in Environment › Get data.
 
 ![The data panel being edited (✎): each section has its name, ▲ ▼, columns, trend lines and ✕, and + Add a reading](img/15-panel-edit.jpg)
 
 **Right-click** a reading for its history in a card (see *History plots*).
 
-**Sizes.** The panel's text is sized in millimetres from the screen calibration (Settings › Display), as the chart symbols are, so it is the same size on every screen. It is one fixed size, matching the rest of TweedPlot; for reading from further away, use the Instruments view, whose readings are much larger. Choose **Instruments › Panel width** for narrow, normal or wide, or drag the panel's inner edge; it snaps to the nearest. **Side** (Instruments, or Settings › Display › **Data panel side**) puts it to the right of the chart (to begin with) or the left, between the drawers and the chart.
+**Sizes.** The panel's text is sized in millimetres from the screen calibration (Settings › Display), as the chart symbols are, so it is the same size on every screen. It is one fixed size, matching the rest of TweedPlot; for reading from further away, use the Instruments view, whose readings are much larger. Choose **Data panel and instruments › Panel width** for narrow, normal or wide, or drag the panel's inner edge; it snaps to the nearest. **Side** (Instruments, or Settings › Display › **Data panel side**) puts it to the right of the chart (to begin with) or the left, between the drawers and the chart.
 
 **The Instruments view**
 
@@ -263,10 +273,10 @@ The Instruments view is one screen of tiles, each a single reading, on a grid of
 - **Move**: drag a tile. A tile dropped under another locks to that tile's column; it does not shuffle to the left. Tiles snap to the grid and cannot overlap or leave the screen.
 - **Resize**: drag the handle in a tile's bottom right corner. Text and dials scale to fill the tile.
 - **Change a reading**: click (tap) a tile to choose what it shows, or remove it.
-- **Instruments › Add an instrument** puts a new tile in the first free space. **Reset Instruments screen** returns to the default arrangement.
-- **Names and headings.** Click a tile › **Give this instrument its own name…** to label it your way ("Port engine", "Mast TWS"); an empty name goes back to the reading's own. **Instruments › Add a heading** puts a heading across the first free row to name a group of instruments (Engine, Wind, Tanks); drag and size it like a tile, and click it to rename or remove it.
+- **Data panel and instruments › Add an instrument** puts a new tile in the first free space. **Reset Instruments screen** returns to the default arrangement.
+- **Names and headings.** Click a tile › **Give this instrument its own name…** to label it your way ("Port engine", "Mast TWS"); an empty name goes back to the reading's own. **Data panel and instruments › Add a heading** puts a heading across the first free row to name a group of instruments (Engine, Wind, Tanks); drag and size it like a tile, and click it to rename or remove it.
 - Night colours show red (or green) readings on black.
-- **Instruments › Lock layout** stops the screen being changed by accident.
+- **Data panel and instruments › Lock layout** stops the screen being changed by accident.
 
 ![The Instruments view: the wind dial, TWD and TWS history, SOG, COG and the sounder with the water temperature](img/25-instruments.jpg)
 
@@ -300,7 +310,7 @@ Some readings are drawn, not written. They are in the Graphic group of a tile's 
 
 **History plots**
 
-TweedPlot keeps a record of the boat's readings for nowcasting: watching the barometer and the wind for the weather coming, as you would with a barograph. It records TWS, TWD, AWS, AWA, SOG, boat speed, barometric pressure, air temperature, humidity, water temperature and depth from the live data, for 24 hours to begin with (6, 12, 24, 48 or 72 hours: **Instruments › History › Keep history for**; **Clear** beside it empties the record). Each minute keeps the average and, for speeds and the other readings, the lowest and highest, so the wind plot shows the gusts and lulls as a band around the average; directions are averaged as directions (350° and 010° average to 000°, not 180°). The last hour is also kept in five-second steps, so a short window shows the detail. A day of every reading is about 16,000 small records: recording, keeping and drawing it takes very little of the PC. The record is kept when TweedPlot closes (written every five minutes and on closing), and the time it was closed shows as a gap; a replay and stale data are not recorded.
+TweedPlot keeps a record of the boat's readings for nowcasting: watching the barometer and the wind for the weather coming, as you would with a barograph. It records TWS, TWD, AWS, AWA, SOG, boat speed, barometric pressure, air temperature, humidity, water temperature and depth from the live data, for 24 hours to begin with (6, 12, 24, 48 or 72 hours: **Data panel and instruments › History › Keep history for**; **Clear** beside it empties the record). Each minute keeps the average and, for speeds and the other readings, the lowest and highest, so the wind plot shows the gusts and lulls as a band around the average; directions are averaged as directions (350° and 010° average to 000°, not 180°). The last hour is also kept in five-second steps, so a short window shows the detail. A day of every reading is about 16,000 small records: recording, keeping and drawing it takes very little of the PC. The record is kept when TweedPlot closes (written every five minutes and on closing), and the time it was closed shows as a gap; a replay and stale data are not recorded.
 
 - **Right-click a reading** in the data panel or on the Instruments screen (TWS, TWD, Pressure, SOG…) for its history in a card. Drag the card by its title and size it by its corner; choose how much history it shows (15 minutes to 72 hours); ✕ closes it. Cards stay open where they were when TweedPlot starts again. **Show … history** in a reading's menu does the same.
 - **The History group** of a tile's menu puts a plot on the Instruments screen (a plot gets a tile 4 × 2 to begin with; size it as you like); in the data panel, **+ Add a section** offers the same plots. The small button in its corner steps through the time shown.
@@ -310,7 +320,7 @@ TweedPlot keeps a record of the boat's readings for nowcasting: watching the bar
 
 ## MOB, Drop and anchoring
 
-**MOB**, **Drop** and the optional **anchor** button are together near the top of the data panel, under Base / Standard / All. With the panel hidden they are on the line under the chart. In the views without a chart (Instruments, Live data) MOB is at the top right of the screen and Drop at the bottom right. They are in every window, and work the same from any of them.
+**MOB**, **Drop** and the optional **anchor** button are together in the top bar, in every view (the Instruments and Live data views too), whether the data panel is shown or hidden. They are in every window, and work the same from any of them.
 
 **Man overboard**
 
@@ -322,7 +332,7 @@ TweedPlot marks the boat's position (or where it was put when planning) and rais
 - **Since MOB**, in minutes and seconds;
 - **MOB at**: the position and the time it was pressed, local and UTC, for the log and a distress call.
 
-![A man overboard: the chart's edge in red, the MOB mark with its time, and the red Man overboard section in the data panel with the highway steering back (CTS 225°), the distance, TTG Opening while the boat still heads away, and Silence and Clear MOB in the alerts](img/13-mob.jpg)
+![A man overboard: the chart's edge in red, the MOB mark with its time, and the red Man overboard section in the data panel with the highway steering back (CTS 225°), the distance, TTG Opening while the boat still heads away, and ACK and Clear MOB in the alert list](img/13-mob.jpg)
 
 Bearing and range to the MOB are also readings you can add anywhere (the Man overboard group). The data panel is shown again if it was hidden, and the section goes when the MOB is cleared. Every window shows the same readings for as long as the MOB is set, and the MOB can be cleared in any window. The position is also saved as a library mark in the group "MOB". **Clear MOB** in the alerts, pressed twice, ends it.
 
@@ -336,7 +346,7 @@ The anchor is a mark you drop, drag to where it really lies, and watch: the **an
 
 1. **Drop it.** Press the **anchor button** (beside **Drop**: ↓ and an anchor; it's optional, turn it on in Settings › Display › **Anchor button beside MOB and Drop**), or **K**, or right-click the chart and choose **Drop anchor here**. From the button it goes at the bow: the GPS position moved forward along the heading by the antenna's distance from the bow, and across by its offset from the centreline (Settings › Vessel; the antenna of the receiver in use). From the menu it goes where you clicked. The anchor symbol (orange) and its swing circle (dashed) appear, and a dotted line joins the anchor to the bow.
 2. **Put it where it lies.** You can rarely press the button at the moment the anchor goes down. During the pull test, drag the anchor on the chart: the readout says how far it is from the bow and on what bearing ("34 m at 012°T from the bow"). Or type it on the anchor's card: **30 m at 012°T from the bow** (**Dead ahead** fills in the heading), then **Move the anchor there**.
-3. **Set the swing circle.** On the card, type the **Radius**, or the **Scope** (chain or rode out) and press **Radius = scope**: the bow can't swing further from the anchor than the rode is long. The circle is round the anchor, and the anchor alarm measures from the **bow**, as the anchor was placed: the GPS position moved forward along the heading by the antenna's distance from the bow (Settings › Vessel › Position and GPS antenna; with that unset, or no heading, it measures from the GPS antenna). The anchor alarm sounds when the bow goes outside the circle, with its own sound (Alarms › Sound › **Anchor alarm sound**). It is a watchdog alarm: silenced, it sounds again after the watchdog time while the bow is still outside. Typed or spun numbers on the card take effect when you stop changing them.
+3. **Set the swing circle.** On the card, type the **Radius**, or the **Scope** (chain or rode out) and press **Radius = scope**: the bow can't swing further from the anchor than the rode is long. The circle is round the anchor, and the anchor alarm measures from the **bow**, as the anchor was placed: the GPS position moved forward along the heading by the antenna's distance from the bow (Settings › Vessel › Position and GPS antenna; with that unset, or no heading, it measures from the GPS antenna). The anchor alarm sounds when the bow goes outside the circle, with its own sound (Alarms › Sound › **Anchor alarm sound**). It is a watchdog alarm: acknowledged, it sounds again after the watchdog time while the bow is still outside. Typed or spun numbers on the card take effect when you stop changing them.
 4. **Note the anchorage.** The card also keeps the **Name**, the **Bottom** (sand, mud, clay, shingle, weed, shell, rock, coral), the **Holding** (1 poor to 5 excellent) and **Notes**, with the depth and time it was dropped.
 5. **Weigh anchor** (on the card, the right-click menu, Alarms › Anchor watch, or the anchor button, which turns red with ↑ and an anchor while anchored: press it twice, as it flashes, or **K** twice) ends the watch. The anchor stays: it's a mark of type *Anchor* in the **Anchorages** group of the Library, so over time the group becomes your own record of where you've anchored and how it held. Click one on the chart to open its card, and **Anchor here again** to watch it once more.
 
@@ -344,20 +354,21 @@ Click the anchor any time to open its card. **Alarms › Anchor watch** sets the
 
 ## Alarms
 
-Alarms appear in the **alerts** at the bottom of the data panel and sound until silenced; the edge of the chart flashes red while one is unacknowledged. With the panel hidden, the alerts are on the line under the chart: the newest alarm with its buttons, and "+ more" when there are others. In the Instruments and Live data views, which have no chart, they appear at the top of the screen. The alerts are in every window; **Silence**, accept and **Clear MOB** work from any of them. They work from live data (or a replay), not in planning.
+Alarms show in the **top bar**, in every view and every window: the most important one not yet acknowledged as a message, and the **alert button** beside it with the number in force, coloured for the highest level (alarm red, warning orange, caution yellow) and flashing while any is unacknowledged. They sound until acknowledged, and the edge of the chart flashes red while one is unacknowledged. The alerts line at the foot of the data panel repeats them. They work from live data (or a replay), not in planning.
 
-- **New alarms** stack in the alerts, one under another, so none is ever hidden. Click an alarm's text to show its place on the chart.
-- **Silence** stops the sound only: the alarm moves to the **Active** list in the Alarms drawer (one steady line in the alerts shows how many are silenced) and stays while its cause lasts. It clears when the cause ends or you change the limits.
-- **Dismiss** (collision risk) quiets an alarm for a minute: it stays on the **Active** list (marked "dismissed"), comes back into the alerts sounding if the risk lasts, and sounds again at once if it gets worse.
-- **Clear** (a source changed, a lost distress beacon) removes an alarm that reports an event, not a lasting cause.
+- **The alert list**: click the alert button. Every alert in force, newest first among those not yet acknowledged, each with its time. Click an alert's text to show its place on the chart; click the message in the top bar to do the same for the one it shows.
+- **ACK** (acknowledge) stops the sound only: the alarm stays in the list, marked acknowledged, while its cause lasts. It clears when the cause ends or you change the limits. **ACK all** acknowledges every one shown; **Shift+A** does it from the keyboard.
+- **Dismiss** (collision risk) quiets an alarm for a minute: it stays in the list (marked "dismissed for a minute"), sounds again if the risk lasts, and at once if it gets worse.
+- **Clear** (a source changed, a lost distress beacon) removes an alarm that reports an event, not a lasting cause. **Clear MOB** ends a man overboard.
+- **Alarm settings**, at the foot of the list, opens the Alarms drawer.
 - **Alarms that escalate.** A collision alarm sounds again when TCPA or CPA falls to half, then a quarter, of your limit. So do the safety contour ahead, a closed area ahead and the approach to a mark (by the time left), and the off-track alarm (at twice, then four times, your limit).
-- **Watchdog.** Shallow water, air draft, the anchor alarm, man overboard, AIS-SART, MOB device and EPIRB alarms, position lost and being inside a closed area don't escalate; but if you silence one and its cause still lasts, it sounds again after the **Watchdog** time (Alarms › Sound; 1 to 20 minutes, 5 to begin with).
+- **Watchdog.** Shallow water, air draft, the anchor alarm, man overboard, AIS-SART, MOB device and EPIRB alarms, position lost and being inside a closed area don't escalate; but if you acknowledge one and its cause still lasts, it sounds again after the **Watchdog** time (Alarms › Sound; 1 to 20 minutes, 5 to begin with).
 
-![An alarm: Approaching Off Cape Soucis, a warning in the alerts at the foot of the data panel and in Alarms › Active, each with Silence](img/19-alarm.jpg)
+![An alarm: Approaching Off Cape Soucis, a warning in the top bar, and the alert list open under the alert button with ACK](img/19-alarm.jpg)
 
 **The Alarms drawer**
 
-{icon:alarms} **Alarms** is the one place for every alarm, as IMO's bridge alert management asks: no alarm is set up anywhere else. At the top, **Active** lists everything raised now, silenced ones included, with when it started and a **Silence** button. Below it, each alarm with its settings:
+{icon:alarms} **Alarms** is the one place for every alarm's settings, as IMO's bridge alert management asks: no alarm is set up anywhere else. (The alarms in force are in the alert list under the alert button.) Each alarm with its settings:
 
 | Group | Alarm | Raised when | Settings |
 | --- | --- | --- | --- |
@@ -372,7 +383,7 @@ Alarms appear in the **alerts** at the bottom of the data panel and sound until 
 | | **AIS-SART, MOB device, EPIRB** | One is heard (a test transmission is a caution only); not heard for 6 minutes it becomes a warning you can clear | Always on |
 | Areas | **Closed area** | The boat is inside, or within the time you choose of, an area closed to your methods (Settings › Vessel › Fishing) (see *Boundaries and fishing rules*) | On or off; look-ahead time |
 
-**Alarms › Sound** has the **Watchdog** time, the **Alarm volume** with **Test**, and the **sounds**: **Alarm sound** for alarms (red: shallow water, safety contour, air draft, off track, collision, distress), which repeat until silenced; **Warning sound** for warnings (amber: approaching a mark, position lost, closed area); and **Anchor alarm sound**, so a dragging anchor sounds different from everything else. Each has a choice of triple beep, chime, siren, pulse, whoop, bell, low tone and horn, and a ▶ button to hear it.
+**Alarms › Sound** has the **Watchdog** time, the **Alarm volume** with **Test**, and the **sounds**: **Alarm sound** for alarms (red: shallow water, safety contour, air draft, off track, collision, distress), which repeat until acknowledged; **Warning sound** for warnings (amber: approaching a mark, position lost, closed area); and **Anchor alarm sound**, so a dragging anchor sounds different from everything else. Each has a choice of triple beep, chime, siren, pulse, whoop, bell, low tone and horn, and a ▶ button to hear it.
 
 ## Charts
 
@@ -456,7 +467,7 @@ Wharves, breakwaters, jetties, pontoons, floating docks and causeways are drawn 
 
 | Part | Settings |
 | --- | --- |
-| **Layers** | At the top, **Chart**: **Base**, **Standard** or **All** (below), and **Standard** to go back to the standard display. Then the layers, in groups: **Depths and land** (high-resolution depths, survey depths and their outlines, NIWA bathymetry, own soundings, detailed depths, world depths, world coastline); **Tides and observations** (tide stations, tide gauges, tidal streams, weather stations and buoys); **Weather and ocean** (a shortcut to the data panel's weather controls); **Boundaries and fishing** (see *Boundaries and fishing rules*); **My things** (marks, barriers, AIS targets, laylines, tacking cone); **Own ship** (heading line, COG line, beam bearing line, range rings, wind arrows); **Images** (raster charts and satellite images, below); **Online maps**. The **⚙** at the end of a row opens that layer's settings, wherever they are (the tide settings in Weather, say), and **Get…** shows on a layer whose data you haven't downloaded yet: it takes you to **Get data**. Other switches are also in the drawers they belong to (the tides in Weather › Tides, marks in the Library…): ticking one ticks the other |
+| **Layers** | At the top, **Chart**: **Base**, **Standard** or **All** (below), and **Standard** to go back to the standard display. Then the layers, in groups: **Depths and land** (high-resolution depths, survey depths and their outlines, NIWA bathymetry, own soundings, detailed depths, world depths, world coastline); **Tides and observations** (tide stations, tide gauges, tidal streams, weather stations and buoys); **Weather and ocean** (a shortcut to the data panel's weather controls); **Boundaries and fishing** (see *Boundaries and fishing rules*); **My things** (marks, barriers, AIS targets, laylines, tacking cone); **Own ship** (heading line, COG line, beam bearing line, range rings, wind arrows); **Images** (raster charts and satellite images, below); **Online maps**. The **⚙** at the end of a row opens that layer's settings, wherever they are (the tide settings in Weather, say), and **Get…** shows on a layer whose data you haven't downloaded yet: it takes you to **Get data**. Other switches are also in the drawers they belong to (the tides in Weather and tides › Tides, marks in the Library…): ticking one ticks the other |
 | **Safety** | **Safety depth** and **safety contour** (below), **Isolated dangers in shallow water** (see Isolated dangers), **Depth shades** (four: drying, shallow, safety and deep contours; or two, as S-52: shallower or deeper than the safety contour), **Shallow water pattern** (the S-52 grid of small diamonds over water shallower than the safety contour) and **Contour labels** |
 | **Chart display** | **Display**: Base, Standard or All (below); **Reset to standard**; **Light sectors**, **Sector lines to full range**, **Names and labels**, **Soundings**, **Information symbols**, **Important text**, **Other text**, **Date-dependent symbols**, **Chart date**; **Symbols**: IHO (S-52) with paper-chart or simplified symbols, or TweedPlot paper chart (below); **Area boundaries**; **Chart symbol size**. To make the IHO symbols their true size, calibrate the screen in **Settings › Display › Screen calibration** |
 | **Get data** | Every download and import: world coastline, detailed depths, high-resolution depths, survey depths, NIWA bathymetry, own soundings, maritime boundaries, fishing rules, and the LINZ and ENC charts. Each layer that needs data says **Get…** in Layers until it's here |
@@ -590,7 +601,7 @@ To compare tracks with the seabed, or one trip with another, colour the tracks b
 The depths are **reduced to chart datum**, as charted depths are:
 
 - **What they are measured below.** Each track with depths says what they are measured below: the transducer (plus its depth, from Settings › Vessel or a figure for the track), the surface, or the keel (plus the draft). Tracks TweedPlot records note it from the data (Signal K's below-transducer or below-surface depth). When an imported file doesn't say (a spreadsheet, say), TweedPlot asks after the import, and again before **Add my tracks** if any track still doesn't say. Change it any time in **Library › Tracks › Depth reference…**; soundings already built change only when they are built again (Clear, then Add my tracks).
-- **The tide.** The height of tide above chart datum at the sounding's place and time comes from the LINZ ports near it: one port within 2 km, else up to three within 30 km, the nearest counting most. A port's tides come from its LINZ daily table, or from LINZ's harmonic constituents for any other year (Weather › Tides › Download fetches both). Further than 30 km from a port, or with no tide data, a sounding stays below the surface, and the report says how many.
+- **The tide.** The height of tide above chart datum at the sounding's place and time comes from the LINZ ports near it: one port within 2 km, else up to three within 30 km, the nearest counting most. A port's tides come from its LINZ daily table, or from LINZ's harmonic constituents for any other year (Weather and tides › Tides › Download fetches both). Further than 30 km from a port, or with no tide data, a sounding stays below the surface, and the report says how many.
 - **TimeZero.** Depths from TimeZero (PBG files and its tracks) are already reduced, and go in as they are. So do XYZ files.
 - **Live soundings** are reduced as they arrive.
 
@@ -815,7 +826,7 @@ For a power boat, see *Making a power polar* in the Route planning tutorial.
 
 ## Targets and fleets
 
-{icon:fleet} **Targets & fleets › AIS** shows ships, aids to navigation, SAR aircraft and AIS distress beacons on the chart, from these sources merged by MMSI:
+{icon:fleet} **Targets and fleets › AIS** shows ships, aids to navigation, SAR aircraft and AIS distress beacons on the chart, from these sources merged by MMSI:
 
 - **Signal K**: whatever an AIS receiver or transponder on board passes to the Signal K server.
 - **Online (aisstream.io)**: what volunteer shore stations hear. Get a free API key by signing in at aisstream.io with a GitHub account, paste it in and press **Go online**.
@@ -845,11 +856,11 @@ Other AIS targets:
 - <span class="mi"><svg viewBox="0 0 20 20"><rect x='4' y='4' width='12' height='12' fill='none' stroke='#5d6d7e' stroke-width='2'/></svg></span> AIS base station
 - <span class="mi"><svg viewBox="0 0 20 20"><path d='M10 2 L11 8 L17 11 L17 13 L11 11 L11 15 L13 17 L7 17 L9 15 L9 11 L3 13 L3 11 L9 8 Z' fill='#e67e22'/></svg></span> Search and rescue aircraft
 
-**Sleeping targets.** A busy harbour fills the chart with ships that are tied up or far away. **Targets & fleets › AIS › Sleeping targets** chooses how those are drawn: **Show all as active**, **Small, no vectors** (the small ring) or **Hide**. A target is asleep when it is slower than **Asleep when slower than** (kn), or further away than **Asleep when further than** (NM; 0 for no limit). Dangerous targets, the one you have selected and own-fleet boats are never asleep.
+**Sleeping targets.** A busy harbour fills the chart with ships that are tied up or far away. **Targets and fleets › AIS › Sleeping targets** chooses how those are drawn: **Show all as active**, **Small, no vectors** (the small ring) or **Hide**. A target is asleep when it is slower than **Asleep when slower than** (kn), or further away than **Asleep when further than** (NM; 0 for no limit). Dangerous targets, the one you have selected and own-fleet boats are never asleep.
 
 **Not heard: crossed through.** A target that hasn't been heard for a while is drawn crossed through {img:ais-lostx} at its last known position, with no course vector, as radar and ECDIS displays show a lost target (IEC 62288). "A while" is six of the target's reporting intervals (ITU-R M.1371), as shipborne radars and ECDIS count it: a class A ship is lost after 60 seconds up to 14 kn, 36 seconds at 14–23 kn, 12 seconds over 23 kn, and 18 minutes at anchor or moored; a class B (carrier-sense) after 3 minutes when moving faster than 2 kn and 18 minutes slower; a class B+ (SOTDMA) after 3 minutes, 90 seconds over 14 kn and 30 seconds over 23 kn; an AtoN after 18 minutes; a SART, MOB or EPIRB after 6 minutes. Targets heard only over the internet arrive less often, so they are lost after 3 minutes moving and 10 minutes stopped (20 for an AtoN or base station). Targets go after 20 minutes. In the target list its age shows in red with a ✕.
 
-**Navigational status.** With **Day shapes for navigational status** ticked in Targets & fleets › AIS (off by default: crews set the status by hand and often don't change it, so don't trust it), a small white tag beside a ship shows the day shape it would show for the status it sends, so it reads as it would on the water (from zoom 8 in):
+**Navigational status.** With **Day shapes for navigational status** ticked in Targets and fleets › AIS (off by default: crews set the status by hand and often don't change it, so don't trust it), a small white tag beside a ship shows the day shape it would show for the status it sends, so it reads as it would on the water (from zoom 8 in):
 
 | Tag | Status | Tag | Status |
 | --- | --- | --- | --- |
@@ -864,11 +875,11 @@ A line ahead of a moving ship shows where it will be in 6 minutes (**Course vect
 
 **CPA lines** draw, for dangerous targets and the one you clicked (or every target closing within the time limit), dashed lines from your boat and the target to where each will be at the closest point of approach, joined by the CPA line with its distance and time: red inside the alarm limits, amber outside.
 
-**Target list**: {icon:targets} **Target list** in the toolbar, **Target list** in Targets & fleets › AIS, or **T** opens a list over the chart with name, type (with the status, such as "Fishing · anchored" or "Cargo · RAM"), range, bearing, CPA, TCPA, speed, course, the age of the last position (✕ in red when not heard for a while) and the source. Click a heading to sort (again to reverse); distress beacons and dangerous targets always come first. The filter shows all targets, vessels only, those under way, those closing, or only dangerous ones. Click a row to centre the chart on the target and open its details. Drag the list by its title bar and resize it from the corner; it stays where you leave it. The list under the settings in the drawer sorts by range, CPA or name.
+**Target list**: {icon:targets} **Target list** in the toolbar, **Target list** in Targets and fleets › AIS, or **T** opens a list over the chart with name, type (with the status, such as "Fishing · anchored" or "Cargo · RAM"), range, bearing, CPA, TCPA, speed, course, the age of the last position (✕ in red when not heard for a while) and the source. Click a heading to sort (again to reverse); distress beacons and dangerous targets always come first. The filter shows all targets, vessels only, those under way, those closing, or only dangerous ones. Click a row to centre the chart on the target and open its details. Drag the list by its title bar and resize it from the corner; it stays where you leave it. The list under the settings in the drawer sorts by range, CPA or name.
 
 **Alarms**: the collision alarm (CPA and TCPA limits, anchored and moored ships ignored or not, internet-only targets) and the distress beacon alarm are set in {icon:alarms} **Alarms › Targets (AIS)**. Chart visibility, fleet-only and target-list display filters do not exclude received targets from collision checks. If an alarming target is hidden by the primary window's display settings, its alarm says so; click the alarm in the primary window for its details. Internet-only targets remain excluded unless their alarm option is enabled. An AIS-SART, MOB device or EPIRB always raises an alarm, with its bearing and distance.
 
-- **While it is heard** the alarm stays: **Silence** stops the sound, and the watchdog sounds it again after the watchdog time (Alarms › Sound) for as long as it is heard. It can't be cleared while it is heard: someone may be in the water.
+- **While it is heard** the alarm stays: **ACK** stops the sound, and the watchdog sounds it again after the watchdog time (Alarms › Sound) for as long as it is heard. It can't be cleared while it is heard: someone may be in the water.
 - **Not heard for 6 minutes** (these transmitters send every minute): the alarm becomes an amber warning, "not heard for n min", with the last position. It no longer sounds, and **Clear** removes it. The target stays on the chart, crossed out, until it hasn't been heard for 20 minutes. If it is heard again, the alarm comes back and sounds, even after Clear.
 - **Active or test?** An active transmitter sends navigational status 14 and the safety message "SART ACTIVE" (or "MOB ACTIVE", "EPIRB ACTIVE"); one being tested sends status 15 and "… TEST". TweedPlot reads both (the safety message is AIS message 14), and the target's card shows **Mode** (ACTIVE, TEST, or not known), the **Navigational status** and the **Safety message**. A test transmission is an amber caution, not an alarm, with **Clear**. If neither has been received yet, it is treated as active.
 - **Heard over the internet only** (online AIS, not your own receiver): an amber warning with how old it is, not a distress alarm, and it can be cleared. Internet AIS can be minutes late and is not for navigation; your own receiver hearing it raises the full alarm.
@@ -881,11 +892,11 @@ A line ahead of a moving ship shows where it will be in 6 minutes (**Course vect
 
 **Tracking, own fleet and groups are set from the target list.** Each row has a **Track** tick and a group menu (No group, Friends, Company, Race fleet, Other). Choosing a group puts the target in your own fleet; tracking a target does not.
 
-**Own fleet** (Targets & fleets › Own fleet): a list of boats to pick out, such as friends, your company's vessels or a race fleet. Add an MMSI with a name and a group, set a group from the target list or the info window, or click a boat on the chart and press **Add to own fleet**. Own-fleet boats have a filled stern in their group's colour and are named at every zoom; each has a **Track** tick, **Track all** draws them all, and **Only these on the chart** hides other AIS targets on the chart and in target lists, but does not exclude them from collision alarms. The list shows each boat's speed, distance and how long since it was heard; click one to show it.
+**Own fleet** (Targets and fleets › Own fleet): a list of boats to pick out, such as friends, your company's vessels or a race fleet. Add an MMSI with a name and a group, set a group from the target list or the info window, or click a boat on the chart and press **Add to own fleet**. Own-fleet boats have a filled stern in their group's colour and are named at every zoom; each has a **Track** tick, **Track all** draws them all, and **Only these on the chart** hides other AIS targets on the chart and in target lists, but does not exclude them from collision alarms. The list shows each boat's speed, distance and how long since it was heard; click one to show it.
 
 **YB race tracking**
 
-In **Targets & fleets › YB race**, type the race's YB name (as in `yb.tl/<race>`, for example `ggr2026`) and **Open**. TweedPlot downloads the race setup, every boat's published track, then the latest positions every 5 minutes to 3 hours.
+In **Targets and fleets › YB race**, type the race's YB name (as in `yb.tl/<race>`, for example `ggr2026`) and **Open**. TweedPlot downloads the race setup, every boat's published track, then the latest positions every 5 minutes to 3 hours.
 
 - Boats show at their latest fix, or where they were at the weather slider time, so you can replay a race against the forecast.
 - ★ follows a boat (thicker track, name kept first when names would overlap). Choose a class, tracks for all or followed boats, names, and the YB course.
@@ -894,7 +905,7 @@ In **Targets & fleets › YB race**, type the race's YB name (as in `yb.tl/<race
 
 Positions may be delayed by the race organiser.
 
-![Targets & fleets › YB race with the Golden Globe Race open: each boat's last fix, speed, course and distance to finish, with Route to plan from its position](img/28-yb-race.jpg)
+![Targets and fleets › YB race with the Golden Globe Race open: each boat's last fix, speed, course and distance to finish, with Route to plan from its position](img/28-yb-race.jpg)
 
 ## Routes
 
@@ -954,7 +965,7 @@ With **Chart › Chart display › Symbols** set to one of the IHO sets, the rou
 
 Everything you make and keep is in the **library**: marks, routes, tracks, trips, the catch log, saved weather routings and barriers.
 
-**The Library drawer.** {icon:library} **Library** opens on its tabs: **Marks**, **Routes**, **Tracks**, **Trips**, **Catch log** (shots, hauls and catch), **Wx routings** (saved weather routings) and **Barriers**. Under them, each tab has a **Find** box, the order, and **Filters**. With Filters closed, only the filters in use show, each with **✕** to clear it, so it's always clear why something isn't listed; open, every filter shows: the tab's own (group, type, tag…) and the **Whole library** ones (saved filters, dates, months, trip, in chart view), which apply to every tab and to the chart. The drawer's header shows the library in use and opens the **Library menu** (below).
+**The Library drawer.** {icon:library} **Library** opens on its tabs: **Marks**, **Routes**, **Tracks**, **Trips**, **Catch log** (shots, hauls and catch), **Weather routings** (saved weather routings) and **Barriers**. Under them, each tab has a **Find** box, the order, and **Filters**. With Filters closed, only the filters in use show, each with **✕** to clear it, so it's always clear why something isn't listed; open, every filter shows: the tab's own (group, type, tag…) and the **Whole library** ones (saved filters, dates, months, trip, in chart view), which apply to every tab and to the chart. The drawer's header shows the library in use and opens the **Library menu** (below).
 
 **From the chart.** Double-click a library mark, a barrier (its line, edge or a point), a track or the route on the chart to open it in the Library: its tab, its row (flashed; the search and filters are cleared if they hid it) and, for marks and tracks, its editor. Right-click it for **Edit in the library**, which does the same. A route not saved yet opens in the Route drawer.
 
@@ -1056,7 +1067,7 @@ Barriers are places routings must keep out of, beyond what the chart already avo
 
 **Hatch zones** (beside **Show**, on to begin with) fills every zone, clearing bearing and barrier mark's circle with a red cross hatch. Zoomed in until a zone's edges are off the screen, the hatch is what tells you the chart view is inside one. A barrier that isn't in use has a fainter hatch. Untick it for a plain tint.
 
-Untick a barrier to keep it but not use it; rename it in the list; move its points like marks; right-click it to delete a point, delete it, or switch it off. Wx routing › Run › Limits and barriers › **Keep off barriers** turns them all on or off for routings.
+Untick a barrier to keep it but not use it; rename it in the list; move its points like marks; right-click it to delete a point, delete it, or switch it off. Weather routing › Run › Limits and barriers › **Keep off barriers** turns them all on or off for routings.
 - **Clearing bearings** (**Clearing bearing**): click the mark, then a point out to sea along the bearing; the danger side is where you click third. It is labelled "Clearing bearing xxx°T xxx°M" and, as a barrier, the router avoids its danger side.
 
 ![Library › Barriers with a zone drawn round a marine reserve, filled with the cross hatch (Hatch zones)](img/10-barriers.jpg)
@@ -1178,7 +1189,7 @@ In Planning, forecast time stays above the scrolling panel. Cursor values identi
 | Isobars | Pressure lines at 1 to 10 hPa intervals (2 hPa suits the tropics, 4 hPa higher latitudes); **Auto** widens the interval when zoomed out |
 | Display | Barb density and size, shading opacity and steps (smooth, or 1, 2 or 5 kn bands), shading under the land or under the coastline only |
 
-The data panel offers layers and overlays supplied by the loaded GRIBs, and a wave-only GRIB switches to wave height by itself. Isobar spacing and other display settings are in Weather › **Advanced display and verification**.
+The data panel offers layers and overlays supplied by the loaded GRIBs, and a wave-only GRIB switches to wave height by itself. Isobar spacing and other display settings are in Weather and tides › **Advanced display and verification**.
 
 **Weather in the data panel**
 
@@ -1213,7 +1224,7 @@ Pacific bluefin and broadbill swordfish have no preset: neither has a surface te
 
 The Weather drawer manages the loaded files; the data panel controls how their weather is viewed. Presets and the picture button are in the data panel.
 
-**Downloading: Weather › Download GRIBs**
+**Downloading: Weather and tides › Download GRIBs**
 
 | Source | Models | Notes |
 | --- | --- | --- |
@@ -1296,19 +1307,19 @@ Ocean data for fishing is explained, with worked examples, in the **Fishing tool
 
 **Tides**
 
-In **Weather › Tides**, tick **Tide stations** and press **Download LINZ tides** once a year: TweedPlot fetches the LINZ tide tables for this year and next (about 90 standard ports plus the secondary ports). Tide stations then appear on the chart with the ECDIS tide symbol (IMO SN.1/Circ.243), a diamond with T in it: {img:tide:daily} a standard port (daily LINZ tables), {img:tide:sec} a secondary port (worked from a standard port, a little smaller, from about 1:1,000,000 in), {img:tide:levels} dashed, a place with mean levels only (LINZ gives no times). Click one and its info window shows the day's tide curve, with high and low times and heights, a marker at the current time (or the weather time when planning) and arrows to step through the days. Times are New Zealand time (Chatham Islands time for Chatham ports). Secondary ports are worked from their LINZ time and height differences. These are predictions, not official tide tables, and weather (wind and pressure) can raise or lower the actual tide by several decimetres.
+In **Weather and tides › Tides**, tick **Tide stations** and press **Download LINZ tides** once a year: TweedPlot fetches the LINZ tide tables for this year and next (about 90 standard ports plus the secondary ports). Tide stations then appear on the chart with the ECDIS tide symbol (IMO SN.1/Circ.243), a diamond with T in it: {img:tide:daily} a standard port (daily LINZ tables), {img:tide:sec} a secondary port (worked from a standard port, a little smaller, from about 1:1,000,000 in), {img:tide:levels} dashed, a place with mean levels only (LINZ gives no times). Click one and its info window shows the day's tide curve, with high and low times and heights, a marker at the current time (or the weather time when planning) and arrows to step through the days. Times are New Zealand time (Chatham Islands time for Chatham ports). Secondary ports are worked from their LINZ time and height differences. These are predictions, not official tide tables, and weather (wind and pressure) can raise or lower the actual tide by several decimetres.
 
 **Tide gauges.** With **Tide gauges** ticked, a small bar beside each station shows where the tide is (at the chart time in Planning and Environment, now in Navigation and Instruments, or the planning time when paused) between low water (empty) and high water (full), filled with chevrons that point up while the tide rises {img:tg:3:u} and down while it falls {img:tg:6:d}. This is the "tidal gauge" part of the ECDIS tide symbol.
 
 **Tidal streams.** With **Tidal streams (chart tidal diamonds)** ticked, the tidal diamonds of the LINZ charts show from about 1:500,000 in, as on a paper chart {img:tsd:A}, each with the stream it predicts (at the chart time in Planning and Environment, now in Navigation and Instruments, or the planning time when paused): a dashed line with three arrowheads {img:tsa} pointing the way the stream runs, the rate on one side and the time on the other (HW+2 is two hours after high water at the diamond's reference port), as the ECDIS symbol for a predicted tidal stream (IMO SN.1/Circ.243). Each diamond's table gives the direction and spring rate for every hour from six hours before to six hours after high water at a reference port (Port Taranaki, Auckland, Nelson ...). TweedPlot finds that port's nearest high water in the LINZ tide tables, takes the direction and rate for the hour, and scales the rate by the tide's range against the mean spring range (neaps run at about half). Click a diamond for its whole table, with the current hour marked. The charted flood {img:tsf:1} and ebb {img:tsf:2} arrows show too, with their rates. They come from LINZ's "Tidal stream panel data points" and "Tidal stream - flood/ebb points" layers, in the hydrographic downloads (see Getting the New Zealand data); the tide tables must be downloaded for the predictions. Wind, pressure and river flow change real streams, and the diamonds only cover the places the charts have them. Cook Strait streams are too irregular for LINZ to predict.
 
-Ocean currents (not tidal streams) come from the ECMWF 0.1° and HYCOM downloads; **Use GRIB currents** in Wx routing › Run › Settings includes them in a routing.
+Ocean currents (not tidal streams) come from the ECMWF 0.1° and HYCOM downloads; **Use GRIB currents** in Weather routing › Run › Settings includes them in a routing.
 
 **Saildocs email request** (its own fold-out, after Download GRIBs): for boats on email-only links (satellite or HF radio). It builds the request line from the area, length and step set in Download GRIBs, for GFS, ICON (0.125°) or the free part of ECMWF (0.4°), with a size estimate. **Email** opens a message to query@saildocs.com in your mail program; **Copy** copies the line. Save the GRIB that comes back attached into the GRIB folder. Keep requests small over satellite: fewer fields, a coarser grid, a shorter forecast.
 
 **Weather on route**
 
-**Weather on route** opens the forecast the boat meets along the way in the dock. In Planning the button is below the forecast time controls: it highlights while the view is open and toggles it closed. It is also in the Route drawer and under a routing's summary in Wx routing. Hiding the rail does not hide the dock; **✕** closes it too.
+**Weather on route** opens the forecast the boat meets along the way in the dock. In Planning the button is below the forecast time controls: it highlights while the view is open and toggles it closed. It is also in the Route drawer and under a routing's summary in Weather routing. Hiding the rail does not hide the dock; **✕** closes it too.
 
 - **Wind**: true wind speed (solid) and gusts (dashed), with arrows along the top pointing where the wind blows.
 - **Waves**: significant height Hs (solid, left scale) and peak period Tp (dotted, right scale), with arrows for the wave direction.
@@ -1385,7 +1396,7 @@ The boat's sensor reads the water 0.5–2 m down; satellites read the skin or a 
 
 **Weather stations and buoys**
 
-**Weather › Weather stations and buoys** shows what the wind is actually doing at stations around the chart, the quickest way to see which forecast is right today. Tick **Show observations** and the sources:
+**Weather and tides › Weather stations and buoys** shows what the wind is actually doing at stations around the chart, the quickest way to see which forecast is right today. Tick **Show observations** and the sources:
 
 | Source | What | Updates |
 | --- | --- | --- |
@@ -1406,7 +1417,7 @@ A routing is the fastest way from the start through your marks, given a forecast
 - **Weather**: a GRIB covering the area and the time of the passage.
 - **Chart › Safety**: the safety depth.
 
-**The Wx routing drawer: Run**
+**The Weather routing drawer: Run**
 
 | Control | What it does |
 | --- | --- |
@@ -1489,7 +1500,7 @@ The data panel shows the cursor's position, the depth there, and the bearing and
 | **Vessel identity** | Vessel name, IMO number, call sign, **MMSI** | The MMSI keeps your own boat from showing as an AIS target |
 | **Vessel dimensions** | **Draft**, **Length overall**, **Breadth**, **Air draft**, **Transducer depth** (metres) | The boat drawn to scale, the fishing rules for vessels over 46 m, the air draft alarm; the transducer depth is added to the sounder's depth for own soundings |
 | **Position and GPS antenna** | Reference latitude and longitude; GPS antenna aft of the bow and off the centre line; one row per receiver when there are several | Where the chart opens without a GPS fix; placing the boat's outline round the antenna; the bow for the anchor |
-| **Performance (polar)** | **Polar**, **View and edit…**, **Import polar…**, **Open folder**, **Polar efficiency**, **Tack costs**, **Gybe costs** | Weather routing and the target speeds (see Polars, under Your boat). Wx routing shows the boat it routes, with a **change** link here |
+| **Performance (polar)** | **Polar**, **View and edit…**, **Import polar…**, **Open folder**, **Polar efficiency**, **Tack costs**, **Gybe costs** | Weather routing and the target speeds (see Polars, under Your boat). Weather routing shows the boat it routes, with a **change** link here |
 | **Laylines** | **Show laylines**, **Show tacking cone**, the tacking and gybing angles without a polar, the cone's half-angle | Laylines and the tacking cone (also switched in Chart › Layers › My things and the right-click menu; not drawn in the Fishing use) |
 | **Fishing** | The methods the boat fishes (bottom trawl, longline, potting…) | Chart › Layers › Fishing closures with **My methods**, and the closed-area alarm |
 
@@ -1519,10 +1530,11 @@ Laylines and the tacking cone are not drawn in the Fishing use. Everything else 
 
 **Screen calibration.** A bar that is 50 mm long on a typical screen: measure it on yours with a ruler and enter what you measure. The IHO chart symbols and the data panel's text are then drawn true to size in millimetres (see *Chart symbols at a glance* under Charts).
 
-**Colours: day, dusk and night.** The colours button {icon:day} in the toolbar (or **Settings › Display › Colours**) steps through five sets of colours; it shows a moon {icon:night} while dusk or night colours are on. Right-click it for all five and the brightness in one small panel:
+**Colours: bright, day, dusk and night.** The colours button (the sun) in the top bar opens the colours menu: **Bright**, **Day**, **Dusk** and **Night**, with the brightness under them. Night there is Night (IHO); Night (red) and Night (green) are in **Settings › Display › Colours**. **N** steps through all six:
 
 | Colours | Use |
 | --- | --- |
+| **Bright** | The OpenBridge bright colours, for full sun |
 | **Day** | Normal colours |
 | **Dusk** | With **Symbols: IHO (S-52)**: the chart in the IHO dusk colours, as on an ECDIS (dark background), with dark drawers and data panel. With the paper chart symbols: dimmer, a little less colour |
 | **Night (IHO)** | With **Symbols: IHO (S-52)**: the chart in the IHO night colours, very dark, as on an ECDIS at night. The rest of the screen (the toolbar, the MOB and Drop buttons, the drawers, the data panel, the line under the chart, the scale, the attribution, the own soundings card, info windows and the target list) is shown in the same dim red as Night (red), so nothing bright is left. With the paper chart symbols: dark colours throughout |
@@ -1537,7 +1549,7 @@ With the IHO dusk and night colours, what TweedPlot draws over the chart (routes
 
 **Night cursors.** In the night modes the mouse pointer is drawn in the night colour (an arrow, a ring over things you can click, a cross while drawing and a four-way mark for dragging the chart), because the system's white pointer would spoil night vision. The pointer is drawn at a fixed brightness; the resize pointers and the text caret stay as Windows draws them.
 
-![Night (IHO): the chart in the IHO night colours and the rail, toolbar and data panel in dim red, with the colours menu open](img/18-night-iho.jpg)
+![Night (IHO): the chart in the IHO night colours and the top bar, toolbar and data panel in dim red, with the colours menu open](img/18-night-iho.jpg)
 
 In Night (IHO), AIS targets are a dim grey with a dark outline, and the selection brackets and course lines are dimmed to match.
 

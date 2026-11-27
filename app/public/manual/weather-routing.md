@@ -171,7 +171,7 @@ When you can choose when to leave (cruising, delivery, fishing), set a fixed sta
 
 **The gate sweep**
 
-When routings split between options, put a row of gates across the split (Wx routing › Gates): along a meridian or a parallel, through the options. TweedPlot routes through each gate with each GRIB and ranks them by the average time lost against the best gate under each forecast. A gate that is never more than an hour off the best is a safer choice than one that is best under one model and four hours off under another. This is the same idea as an ocean racer's "gates" or waypoint tests, automated.
+When routings split between options, put a row of gates across the split (Weather routing › Gates): along a meridian or a parallel, through the options. TweedPlot routes through each gate with each GRIB and ranks them by the average time lost against the best gate under each forecast. A gate that is never more than an hour off the best is a safer choice than one that is best under one model and four hours off under another. This is the same idea as an ocean racer's "gates" or waypoint tests, automated.
 
 **Re-route as the forecast updates**
 
@@ -209,7 +209,7 @@ To see when the engine pays, make a copy of your polar with a minimum speed at e
 **Days before**
 
 - [ ] Route drawer: the route with every mark's rounding and radius; barriers for exclusion zones and reserves.
-- [ ] Chart › Safety: safety depth and contour; Wx routing › Limits and barriers: route round dangers and farms on.
+- [ ] Chart › Safety: safety depth and contour; Weather routing › Limits and barriers: route round dangers and farms on.
 - [ ] Settings › Vessel › Performance: polar, efficiency, tack and gybe costs.
 - [ ] Weather: download GFS and ECMWF (and waves) for the whole area and longer than the trip; then each new run.
 - [ ] Look at the weather before the routing: isobars, fronts, the meteogram at key points, the agreement displays.

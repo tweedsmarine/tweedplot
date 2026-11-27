@@ -99,7 +99,7 @@ When wind and stream oppose each other, waves grow steeper and closer together, 
 
 **Where the route is edited**
 
-The route is planned in **Route › Plan**. In the Planning view it sits in the data panel beside the chart, so the chart stays clear; in the other views it is in the Route drawer (rail › Route). Opening the Route drawer in the Planning view, or choosing **Edit the route** when you right-click the route, takes you to it.
+The route is planned in **Route › Plan**. In the Planning view it sits in the data panel beside the chart, so the chart stays clear; in the other views it is in the Route drawer (☰ › Route). Opening the Route drawer in the Planning view, or choosing **Edit the route** when you right-click the route, takes you to it.
 
 - **Set start** then click the chart (or a library mark), or **From boat** to start from the boat's position, leaving now.
 - **Add marks**, then click the chart in order; click a library mark to reuse it. **Undo** takes off the last one.
@@ -109,7 +109,7 @@ The route is planned in **Route › Plan**. In the Planning view it sits in the 
 
 The route you are navigating can't be changed: press **Stop navigating**, change it, then **Start navigating** again. While it is navigated the editing buttons are greyed out and a note says why.
 
-![Planning a trip from Nelson to The Anchorage in Torrent Bay: Wx routing › Run starts at the route's departure, and Route › Plan in the data panel holds the departure, the planning speed and the anchorage set to As close as possible](img/35-route-plan.jpg)
+![Planning a trip from Nelson to The Anchorage in Torrent Bay: Weather routing › Run starts at the route's departure, and Route › Plan in the data panel holds the departure, the planning speed and the anchorage set to As close as possible](img/35-route-plan.jpg)
 
 **Good waypoints**
 
@@ -153,7 +153,7 @@ Plan with the speed you average, not the speed you touch. A yacht averages perha
 
 **Departure and planning speed**
 
-In Route › Plan, **Departure** is **Now** or **Set a time**, and **Planning speed** is the speed you expect to average. **From boat** always departs now. **Weather on route** uses them to show the wind, gusts and sea you will meet on each leg at the time you get there, and weather routing starts at the route's departure unless you choose another start time in Wx routing › Run › **Start time**. Once a route is being navigated, Weather on route uses the boat's real speed over ground instead.
+In Route › Plan, **Departure** is **Now** or **Set a time**, and **Planning speed** is the speed you expect to average. **From boat** always departs now. **Weather on route** uses them to show the wind, gusts and sea you will meet on each leg at the time you get there, and weather routing starts at the route's departure unless you choose another start time in Weather routing › Run › **Start time**. Once a route is being navigated, Weather on route uses the boat's real speed over ground instead.
 
 **Daylight**
 
@@ -171,9 +171,9 @@ A window is a period when wind and sea stay inside your limits for the whole tri
 2. Close the drawers and use the time slider with the forecast at the cursor in the data panel (Planning view): scrub through the trip at the places that matter (the exposed headland, the bar, the fishing spot).
 3. Right-click › **Meteogram here** at the most exposed point: when does the wind ease, when does it build again, do the models agree? Add the plots you need with **Plots ▾** (waves are on by default; rain or air temperature if they matter) and drag along the graph to read the values.
 4. Load a second model, or a newer run, and compare. If they disagree about the timing of a front, your window is the time both agree is safe.
-5. For a sailing boat, run routings at several start times and compare them (Wx routing › Routings › Compare table).
+5. For a sailing boat, run routings at several start times and compare them (Weather routing › Routings › Compare table).
 
-Every routing you compute is listed in Wx routing › **Routings**: tick it to show it on the chart, ✕ to discard it. While a routing is shown the route's dashed legs are hidden. Right-click a routing's line or boat on the chart to find it on the list, hide it or discard it.
+Every routing you compute is listed in Weather routing › **Routings**: tick it to show it on the chart, ✕ to discard it. While a routing is shown the route's dashed legs are hidden. Right-click a routing's line or boat on the chart to find it on the list, hide it or discard it.
 
 **Your limits**
 
@@ -196,18 +196,18 @@ On the day, look again: the latest forecast, a fresh GRIB, the actual conditions
 - In live mode TweedPlot shows the boat, its track and the route; the Route instruments give the next mark's bearing and distance, cross-track error, time to go and ETA.
 - Compare progress against the plan at each mark: ahead or behind the timetable? Is the weather what was forecast?
 - Record the track (Library › Tracks › Record): afterwards it shows how the plan and reality differed, the best way to plan the next trip better.
-- When conditions or progress drift from the plan, re-plan: while a route is being navigated, Wx routing › Run › **Compute** routes from the boat's position, now, through the marks still ahead (the routing's name says *from boat*); the route itself stays as it is. To go to a bolt hole instead, press **Stop navigating**, change the route, and **Start navigating** again.
+- When conditions or progress drift from the plan, re-plan: while a route is being navigated, Weather routing › Run › **Compute** routes from the boat's position, now, through the marks still ahead (the routing's name says *from boat*); the route itself stays as it is. To go to a bolt hole instead, press **Stop navigating**, change the route, and **Start navigating** again.
 
 ## Worked example: a cruise across Tasman Bay
 
 *A yacht leaves Nelson for a night at anchor on the Abel Tasman coast.*
 
 1. **Appraise.** Load the forecast (Weather and tides › Download GRIBs, GFS or ECMWF, Tasman Bay, 3 days). The cruising guide notes which bays shelter from which winds; the chart shows the Boulder Bank, the harbour entrance and the shoals off the river mouths.
-2. **Set margins.** Chart › Safety: safety depth = draft 1.9 m + 1 m = 3 m; safety contour 5 m. In Wx routing › Limits and barriers, turn on Route round dangers and Route round marine farms (there are farms in the bay).
+2. **Set margins.** Chart › Safety: safety depth = draft 1.9 m + 1 m = 3 m; safety contour 5 m. In Weather routing › Limits and barriers, turn on Route round dangers and Route round marine farms (there are farms in the bay).
 3. **Sketch the route.** Ruler from the harbour entrance across the bay to the anchorage, double-click, right-click › Save ruler as route. In Route › Plan name it "Nelson to Torrent Bay", then right-click the anchorage mark on the chart › **As close as possible**.
 4. **Mark the bolt holes.** Add points of interest for one or two sheltered bays you could reach if the wind turns onshore, with notes on which winds they suit.
 5. **Choose the day and time.** Close the drawers, scrub the time slider and watch the forecast at the cursor in the data panel at mid-bay: you want 8–18 kn from a reaching angle, not a building sea breeze on the nose for the last hours. A meteogram at the anchorage shows whether the night will stay settled.
-6. **Route it.** Settings › Vessel › Performance (polar): your polar, with Polar efficiency 85 %. Set **Departure** in Route › Plan to the time you mean to leave, then Wx routing › Run › Compute (its start time is the route's departure). Then With each GRIB if you have two models: if both give a similar route and ETA, the plan is robust.
+6. **Route it.** Settings › Vessel › Performance (polar): your polar, with Polar efficiency 85 %. Set **Departure** in Route › Plan to the time you mean to leave, then Weather routing › Run › Compute (its start time is the route's departure). Then With each GRIB if you have two models: if both give a similar route and ETA, the plan is robust.
 7. **Check the anchorage.** Click the tide station nearest the anchorage for the evening's low water; the depth where you plan to anchor must still be enough at low tide.
 8. **Go, and monitor.** Record the track; in live mode watch XTE and TTG. If the breeze builds onshore, the bolt holes are on the chart.
 
@@ -237,9 +237,9 @@ On the day, look again: the latest forecast, a fresh GRIB, the actual conditions
 3. **Weather.** From about five days out, download each new GFS and ECMWF run. Load several and use the agreement displays and Verify runs to see where the models disagree and which has been doing better lately.
 4. **Polar and efficiency.** In Settings › Vessel › Performance (polar): your polar at 90–95 % for a well-sailed race boat; tack and gybe times for your crew.
 5. **Route it many ways.** With each GRIB at the planned start; then several runs as each new forecast arrives. Watch the compare table: is the route the same (go and sail it) or does it flip between two sides of the course (the decision that matters)?
-6. **Test the big decision.** Where the routings split, put a row of gates across the split with the gate sweep (Wx routing › Gates), with each GRIB. The gate that is nearly best under every model is the one to aim for.
+6. **Test the big decision.** Where the routings split, put a row of gates across the split with the gate sweep (Weather routing › Gates), with each GRIB. The gate that is nearly best under every model is the one to aim for.
 7. **Night and safety.** Note the bolt holes, the times you'll pass the headlands, and the forecast at each.
-8. **In the race.** Re-route from the boat at each new forecast: while you navigate the course, Wx routing › Run › **Compute** starts from the boat, now, through the marks still to round, and follow the fleet in Targets & fleets › YB race if the race is on YB tracking: Route on a rival shows what the router would have them do.
+8. **In the race.** Re-route from the boat at each new forecast: while you navigate the course, Weather routing › Run › **Compute** starts from the boat, now, through the marks still to round, and follow the fleet in Targets and fleets › YB race if the race is on YB tracking: Route on a rival shows what the router would have them do.
 
 ![A Coastal Classic course from Auckland: the clearance ring round Little Barrier, and two saved routings for starts at 18:00 and 20:00 on Thursday, each boat's position at the chart time and the isochrones of the active one](img/07-race.jpg)
 

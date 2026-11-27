@@ -6,7 +6,7 @@ How to use TweedPlot's sea and weather tools to decide where to fish. The **Refe
 
 ## The short version
 
-1. In **Weather › Download GRIBs** fetch, for your area: **MUR sea temperature**, **Chlorophyll-a**, and **HYCOM** with **Surface currents**, **Sea surface height** and **Temperature and salinity at a depth** ticked. Add a wind GRIB (ECMWF or GFS) for the day's weather.
+1. In **Weather and tides › Download GRIBs** fetch, for your area: **MUR sea temperature**, **Chlorophyll-a**, and **HYCOM** with **Surface currents**, **Sea surface height** and **Temperature and salinity at a depth** ticked. Add a wind GRIB (ECMWF or GFS) for the day's weather.
 2. Press the **Weather** button in the toolbar. The data panel opens its **Weather** controls.
 3. In the panel choose the **Fishing** preset (sea temperature shaded, current arrows, contours and temperature breaks on). Drag the filter's three pointers to bracket the water you want, with the target in the middle.
 4. Click through the other layers (chlorophyll, sea surface height, temperature at depth) and look for places where several of them agree.

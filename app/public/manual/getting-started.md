@@ -13,7 +13,7 @@ The chart has the middle of the screen. Nothing is drawn over it: everything els
 - **☰** opens the menu: the views, the drawers ({icon:weather} Weather and tides, {icon:course} Route, {icon:routing} Weather routing, {icon:fleet} Targets and fleets, {icon:library} Library, {icon:chart} Chart, {icon:inst} Data panel and instruments, {icon:alarms} Alarms), then {icon:manual} Manual, {icon:settings} Settings and About TweedPlot. A drawer opens beside the chart; **Esc** closes it. The **?** in a drawer's title bar opens the manual at that drawer.
 - **The views**: {icon:view-nav} Navigation, {icon:view-plan} Planning, {icon:view-env} Environment and {icon:view-inst} Instruments. Hover one for its name; the one in use is underlined.
 - **Chart detail**: **Base**, **Standard** or **All**, as on an ECDIS. **Std** appears beside it when you are not on Standard, and puts it back in one press.
-- **The alerts**: the bell, with the number of alarms and warnings in force. Click it for the list.
+- **The alerts**: the alert button in the top bar, with the number of alarms and warnings in force. Click it for the list, where **ACK** stops the sound.
 - **MOB** and **Drop** (a mark at the boat), and the anchor button if you turn it on (Settings › Display). They are in the top bar in every view.
 - **The colours**: the sun button opens day, dusk and night colours, and the brightness.
 - **The clock**: the time in UTC. Local time is in the data panel.
@@ -96,7 +96,7 @@ Your own depth soundings build up into a seabed, as on Olex or TimeZero.
 ## AIS and alarms
 
 - ☰ › {icon:fleet} **Targets and fleets › AIS**: AIS from your receiver arrives through Signal K or NMEA; **online AIS** (aisstream.io or Open Waters, both free) fills in the ships round you. **T**, or **Targets** on the toolbar, opens the target list.
-- ☰ › {icon:alarms} **Alarms**: shallow water, the safety contour ahead, off track, arrival at the next mark, air draft, AIS collision risk, closed fishing areas. An alarm shows on the bell in the top bar and sounds until you acknowledge it. One that has been silenced stays listed while its cause lasts.
+- ☰ › {icon:alarms} **Alarms**: shallow water, the safety contour ahead, off track, arrival at the next mark, air draft, AIS collision risk, closed fishing areas. An alarm shows in the top bar and sounds until you acknowledge it (**ACK** in the alert list). One that has been acknowledged stays listed while its cause lasts.
 - **MOB** in the top bar marks the position at once, and the data panel steers you back to it.
 
 ## Anchoring
@@ -126,6 +126,6 @@ Your own depth soundings build up into a seabed, as on Olex or TimeZero.
 | D | Record soundings on or off |
 | K | Drop anchor (twice when anchored: weigh it) |
 | Ctrl+M | Man overboard |
-| Shift+A | Silence the alarms |
+| Shift+A | Acknowledge the alarms (stop the sound) |
 
 TweedPlot is an aid to navigation. It doesn't replace official charts, a proper lookout or good seamanship.
