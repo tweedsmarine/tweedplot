@@ -176,3 +176,24 @@ export function bowOf(pos, v = {}, gpsFromBow = 0, gpsFromCentre = 0) {
   if (gpsFromCentre) p = rhumbDestination(p, (hdg + (gpsFromCentre > 0 ? 270 : 90)) % 360, Math.abs(gpsFromCentre) / 1852);
   return { pos: p, heading: hdg };
 }
+
+/** The next mark from where the boat is: the mark at the end of the leg nearest it (flat, scaled
+ *  for latitude: legs are short next to the earth). r: { start, marks } as navigated; b: [lon, lat].
+ *  On a tie the earlier leg wins, so a boat at the start of a round trip goes to the first mark. */
+export function nearestLeg(r, b) {
+  const k = Math.cos((b[1] * Math.PI) / 180);
+  const P = (q) => [q[0] * k, q[1]];
+  const segDist = (a, c) => {
+    const [ax, ay] = P(a), [cx, cy] = P(c), [bx, by] = P(b);
+    const dx = cx - ax, dy = cy - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((bx - ax) * dx + (by - ay) * dy) / l2)) : 0;
+    return Math.hypot(ax + t * dx - bx, ay + t * dy - by);
+  };
+  let best = Infinity, ahead = 0;
+  r.marks.forEach((m, i) => {
+    const from = i > 0 ? [r.marks[i - 1].lon, r.marks[i - 1].lat] : r.start ?? [m.lon, m.lat];
+    const d = segDist(from, [m.lon, m.lat]);
+    if (d < best) { best = d; ahead = i; }
+  });
+  return ahead;
+}

@@ -1,6 +1,7 @@
 // Course panel: the route being edited (start + marks, saved in the library)
 // and navigation to the next mark. Routing lives in routing.js.
 import * as maplibregl from "maplibre-gl";
+import { nearestLeg } from "./navmath.js";
 import { invoke } from "@tauri-apps/api/core";
 import { PRIMARY } from "./role.js";
 import { distNm } from "./instruments.js";
@@ -110,8 +111,11 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     layout: { "icon-image": ["get", "icon"], "icon-allow-overlap": true, "icon-ignore-placement": true } });
   // mark names give way to each other (zoomed out, a crowded route would otherwise be one pile of names); the
   // marks themselves always show
+  // labels mustn't overlap, so where marks are close (French Pass) some go: the next mark's name is
+  // kept first, then the marks nearest it along the route (prio)
   map.addLayer({ id: "rt-labels", type: "symbol", source: "rt-marks", filter: ["!=", ["get", "name"], ""],
-    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 12], "icon-allow-overlap": false, "icon-padding": 2 } });
+    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 12], "icon-allow-overlap": false, "icon-padding": 2,
+      "symbol-sort-key": ["coalesce", ["get", "prio"], 0] } });
   // with the IHO symbols: each leg's course and distance (S-52 planned route), beside its middle
   map.addSource("s52-rt-leglbl", { type: "geojson", data: empty });
   // under the mark names, so where they clash the name stays and the leg's course and distance give way
@@ -127,7 +131,8 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
   map.addLayer({ id: "rt-act-marks", type: "circle", source: "rt-act-marks",
     paint: { "circle-radius": ["case", ["get", "next"], 7, 5], "circle-color": ["case", ["get", "next"], "#c2185b", "#ffffff"], "circle-stroke-color": "#c2185b", "circle-stroke-width": ["case", ["get", "sel"], 5, 2] } });
   map.addLayer({ id: "rt-act-labels", type: "symbol", source: "rt-act-marks",
-    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 12], "icon-allow-overlap": false, "icon-padding": 2 } });
+    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 12], "icon-allow-overlap": false, "icon-padding": 2,
+      "symbol-sort-key": ["coalesce", ["get", "prio"], 0] } });
   // The navigated route's marks can't be moved: stop navigating, change the route, and start again.
   let actSel = -1;
   map.on("click", (e) => {
@@ -146,7 +151,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     }
     map.getSource("rt-act-legs").setData({ type: "FeatureCollection", features: legs });
     map.getSource("rt-act-marks").setData({ type: "FeatureCollection", features: show
-      ? active.marks.map((m, i) => pt([m.lon, m.lat], { i, sel: i === actSel, next: i === active.nav, name: `${i + 1}${m.name ? ` ${m.name}` : ""}` })) : [] });
+      ? active.marks.map((m, i) => pt([m.lon, m.lat], { i, sel: i === actSel, next: i === active.nav, prio: Math.abs(i - active.nav), name: `${i + 1}${m.name ? ` ${m.name}` : ""}` })) : [] });
     map.setPaintProperty("rt-legs", "line-color", show ? "#e07b00" : "#c2185b");
   }
 
@@ -203,9 +208,11 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     const f = [];
     // IHO: waypoint circles (the next one doubled), numbers and names in the route colour
     const ihoLabel = (n, name) => `s52m:t:PLRTE:${n}${name ? ` ${name}` : ""}`;
-    if (start) f.push(pt(start, iho ? { icon: "s52m:wp:PLRTE", sel: -1, name: "", lbl: ihoLabel("S", startRef?.name) } : { icon: "mk:S", sel: -1, name: startRef?.name || "" }));
-    marks.forEach((m, i) => f.push(pt([m.lon, m.lat], iho ? { icon: linked() && i === navIndex ? "s52m:wpn:PLRTE" : "s52m:wp:PLRTE", sel: i, name: "", lbl: ihoLabel(i + 1, m.name) }
-      : { icon: `mk:${i + 1}`, sel: i, name: m.name || "" })));
+    // label priority (rt-labels): navigated, the next mark first, then those nearest it; else in order
+    const prio = (i) => (linked() ? Math.abs(i - navIndex) : i);
+    if (start) f.push(pt(start, iho ? { icon: "s52m:wp:PLRTE", sel: -1, name: "", lbl: ihoLabel("S", startRef?.name), prio: marks.length + 1 } : { icon: "mk:S", sel: -1, name: startRef?.name || "", prio: marks.length + 1 }));
+    marks.forEach((m, i) => f.push(pt([m.lon, m.lat], iho ? { icon: linked() && i === navIndex ? "s52m:wpn:PLRTE" : "s52m:wp:PLRTE", sel: i, name: "", lbl: ihoLabel(i + 1, m.name), prio: prio(i) }
+      : { icon: `mk:${i + 1}`, sel: i, name: m.name || "", prio: prio(i) })));
     map.getSource("rt-marks").setData({ type: "FeatureCollection", features: f });
     drawLegLabels();
     // legs, the one being sailed drawn heavier
@@ -551,6 +558,12 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
   $("nav-go").onclick = () => {
     if (!active && !marks.length) return;
     const was = active?.name;
+    // a route not started yet (or stopped at its first mark): to the next mark from where the
+    // boat is, not the first mark when the boat is already along the route
+    if (!active && navIndex === 0 && marks.length > 1) {
+      const b = getBoat();
+      if (b) navIndex = nearestLeg({ start, marks }, b);
+    }
     if (active) active = null; else begin();
     persist(); drawMarks();
     for (const f of listeners) f();
@@ -760,24 +773,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     held: () => {
       if (!held) return null;
       const b = getBoat();
-      let ahead = held.nav ?? 0;
-      if (b) {
-        // the leg nearest the boat (flat, scaled for latitude: legs are short next to the earth)
-        const k = Math.cos((b[1] * Math.PI) / 180);
-        const P = (q) => [q[0] * k, q[1]];
-        const segDist = (a, c) => {
-          const [ax, ay] = P(a), [cx, cy] = P(c), [bx, by] = P(b);
-          const dx = cx - ax, dy = cy - ay, l2 = dx * dx + dy * dy;
-          const t = l2 ? Math.max(0, Math.min(1, ((bx - ax) * dx + (by - ay) * dy) / l2)) : 0;
-          return Math.hypot(ax + t * dx - bx, ay + t * dy - by);
-        };
-        let best = Infinity;
-        held.marks.forEach((m, i) => {
-          const from = i > 0 ? [held.marks[i - 1].lon, held.marks[i - 1].lat] : held.start ?? [m.lon, m.lat];
-          const d = segDist(from, [m.lon, m.lat]);
-          if (d < best) { best = d; ahead = i; }
-        });
-      }
+      const ahead = b ? nearestLeg(held, b) : held.nav ?? 0;
       return { name: held.name || "The route", marks: held.marks.map((m, i) => m.name || `Mark ${i + 1}`), nav: held.nav ?? 0, ahead };
     },
     /** Navigate the held route again, to mark `index` (or forget it: `index` null). */

@@ -36,3 +36,18 @@ test("the bow is found from the antenna's distance aft and its offset off the ce
   // no heading: the antenna itself
   assert.deepEqual(bowOf(p, {}, 10, 2).pos, p);
 });
+
+test("the next mark from the boat: the end of the leg nearest it", async () => {
+  const { nearestLeg } = await import("./navmath.js");
+  // Nelson towards French Pass: start, then three marks going north-east
+  const r = { start: [173.25, -41.2], marks: [{ lon: 173.4, lat: -41.1 }, { lon: 173.6, lat: -41.0 }, { lon: 173.8, lat: -40.9 }] };
+  assert.equal(nearestLeg(r, [173.26, -41.19]), 0, "at the start: the first mark");
+  assert.equal(nearestLeg(r, [173.5, -41.06]), 1, "on the second leg");
+  assert.equal(nearestLeg(r, [173.75, -40.93]), 2, "on the last leg");
+  // a round trip, the boat at the start (= the last mark): the first mark, not the last
+  const loop = { start: [173.0, -41.0], marks: [{ lon: 173.2, lat: -41.0 }, { lon: 173.1, lat: -40.9 }, { lon: 173.0, lat: -41.0 }] };
+  assert.equal(nearestLeg(loop, [173.0, -41.0]), 0);
+  // no start set: the first leg is the first mark itself
+  assert.equal(nearestLeg({ start: null, marks: r.marks }, [173.3, -41.15]), 0, "no start: short of the first mark");
+  assert.equal(nearestLeg({ start: null, marks: r.marks }, [173.45, -41.07]), 1, "no start: past the first mark");
+});

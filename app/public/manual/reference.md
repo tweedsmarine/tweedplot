@@ -966,7 +966,7 @@ Everything you make and keep is in the **library**: marks, routes, tracks, trips
 - **Each tab's own filters**, as buttons under its search: each opens its choices, with how many each has; a filter in use is highlighted and has ✕ to clear it; **Clear filters** clears the tab's own.
   - Marks: Group, Type, Tag, TimeZero symbol, **Near the boat** (within 0.5, 1, 2, 5, 10, 20 or 50 NM; with Nearest the boat or this filter the list follows the boat, re-sorted every 15 seconds while it moves), Routes (in a saved route or not), **Duplicates** (marks that repeat another: the same name within 30 m, or unnamed within 5 m; the oldest of each is left out, so Select these then Delete keeps one of each), Date unknown.
   - Tracks: From (logged here, GPX, TimeZero), Sea temperature, Depth (logged along it), On the chart.
-  - Routes: From a file. Barriers: Kind, Not used, Imported.
+  - Routes: Imported (from GPX or TimeZero files). Barriers: Kind, Not used, Imported.
   - When a route has been brought in more than once (the same name and the same marks in the same order), **Remove duplicates** shows in the Routes tab: it keeps the oldest copy of each.
 - **★ Saved**, the first button of Whole library, keeps every filter set now (the Whole library ones and each tab's own) under a name, such as Tuna season or Last trip, and brings them all back in one press. The button shows the name while those filters are in use; ✕ beside one in its list forgets it. Saved filters are the same in every library.
 - **Months** picks months of the year, any year: Nov, Dec and Jan shows only what was made in the tuna season, whatever the year.

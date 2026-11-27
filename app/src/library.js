@@ -258,7 +258,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
       { key: "len", label: "Longest first", cmp: (a, b) => routeLength(b) - routeLength(a) },
     ],
     filters: [
-      { key: "imported", label: "From a file", type: "toggle", title: "Only routes brought in from GPX or TimeZero", test: (r) => !!r.import_id || /^Rte |^Imported route/.test(r.name) },
+      { key: "imported", label: "Imported", type: "toggle", title: "Only routes brought in from GPX or TimeZero files", test: (r) => !!r.import_id || /^Rte |^Imported route/.test(r.name) },
     ],
     row: {
       render(r, el) {

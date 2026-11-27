@@ -2977,3 +2977,15 @@ html[data-palette="iho-night"] {
 .sp-table input, .sp-table select { font-size: 14px; padding: 3px 5px; }
 .sp-table tr.sp-edited td:first-child { font-weight: 600; }
 .sp-table tr.sp-edited td:first-child::after { content: " (yours)"; font-weight: 400; opacity: .7; }
+
+/* A name edited in place in a library row (barriers): a line of text, not a full-height box, so
+   the row's description fits under it in the list's fixed 42 px rows */
+html.ob-shell #drawer .ll-body .main input.nm, #drawer .ll-body .main input.nm {
+  min-height: 0; height: 22px; padding: 0 3px; line-height: 20px; font-size: 14px; font-weight: 600;
+  border: 1px solid transparent; background: transparent; border-radius: 3px; }
+html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-body .main input.nm:is(:hover, :focus) {
+  border-color: var(--normal-enabled-border-color, var(--line)); background: var(--in-bg, var(--normal-enabled-background-color)); }
+
+/* the Library's shared filters: a heading on its own line, then the chips */
+.lf-bar .lf-head { flex: 1 0 100%; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--quiet, inherit); margin: 0 0 2px 2px; }
+#drawer .ll-body .main input.nm + small { padding-left: 4px; } /* under the name, not under the box's edge */
