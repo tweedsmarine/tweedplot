@@ -48,6 +48,24 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
   let routeId = work.routeId;
   let dirty = work.dirty;
   let navIndex = work.nav || 0;
+  // Where navigation starts, while not navigating: the mark chosen with ◀ ▶ (startPick), else the
+  // next mark from the boat (the end of the leg nearest it; the last mark navigated to on a near tie,
+  // as when legs lie on top of each other), else the last mark navigated to. So a route left part
+  // way, the boat since hand steered or moved, picks up again where the boat is.
+  let startPick = null;
+  const startIndex = () => {
+    if (!marks.length) return 0;
+    if (startPick != null) return Math.min(startPick, marks.length - 1);
+    const b = getBoat();
+    return b && marks.length > 1 ? nearestLeg({ start, marks }, b, navIndex) : Math.min(navIndex, marks.length - 1);
+  };
+  const showStart = () => {
+    if (active || !marks.length) return;
+    const i = startIndex();
+    $("nav-to").textContent = `Start at ${i + 1}. ${marks[i]?.name || `Mark ${i + 1}`}`;
+    $("nav-to").title = startPick != null ? "Where navigation starts: the mark you chose with ◀ ▶"
+      : "Where navigation starts: the next mark from where the boat is. Choose another with ◀ ▶";
+  };
   // The route being navigated (route monitoring), as its own copy: { routeId, name, start, startRef, startRings,
   // marks, greatCircle, nav (index of the next mark), linked }. `linked`: it is the route in the editor, so edits
   // there change it; opening another route or New unlinks it, and it stays navigated while the other is planned.
@@ -300,7 +318,11 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     go.textContent = !active ? "Start navigating" : apart ? `Stop navigating ${active.name || "the other route"}` : "Stop navigating";
     go.classList.toggle("on", !!active);
     go.disabled = !active && !marks.length;
-    $("nav-prev").disabled = $("nav-next").disabled = !active;
+    $("nav-prev").disabled = $("nav-next").disabled = !active && !marks.length;
+    if (active) $("nav-to").title = "The mark being navigated to: change it with ◀ ▶";
+    $("nav-prev").title = active ? "Previous mark" : "Start at the mark before";
+    $("nav-next").title = active ? "Next mark" : "Start at the mark after";
+    showStart();
     $("nav-apart").hidden = !apart;
     $("nav-swap").disabled = !marks.length;
     // the route being navigated can't be changed: its editing buttons are off, with the reason under them
@@ -536,14 +558,17 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     } catch (e) { status(`Could not save: ${e}`); }
   };
   $("rt-new").onclick = () => {
-    start = null; startRef = null; startRings = null; marks = []; routeId = null; dirty = false; navIndex = 0; startBoat = false; unlink(); $("rt-name").value = "";
+    start = null; startRef = null; startRings = null; marks = []; routeId = null; dirty = false; navIndex = 0; startPick = null; startBoat = false; unlink(); $("rt-name").value = "";
     arm(null); deselect(); persist(); drawMarks();
     for (const f of listeners) f();
   };
 
   // ---------- navigation ----------------------------------------------------------
-  $("nav-prev").onclick = () => setActiveIndex((active?.nav ?? 0) - 1);
-  $("nav-next").onclick = () => setActiveIndex((active?.nav ?? 0) + 1);
+  // navigating: the next mark; not navigating: where navigation will start
+  const pickStart = (d) => { startPick = Math.min(Math.max(0, startIndex() + d), marks.length - 1); renderList(); };
+  setInterval(showStart, 3000);
+  $("nav-prev").onclick = () => (active ? setActiveIndex(active.nav - 1) : pickStart(-1));
+  $("nav-next").onclick = () => (active ? setActiveIndex(active.nav + 1) : pickStart(1));
 
   const begin = () => { active = { ...snapshot(), nav: navIndex, linked: true }; stoppedHere = null; };
   // the note's own buttons: the same Stop and Start as the navigation controls, where the route is edited
@@ -558,12 +583,8 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
   $("nav-go").onclick = () => {
     if (!active && !marks.length) return;
     const was = active?.name;
-    // a route not started yet (or stopped at its first mark): to the next mark from where the
-    // boat is, not the first mark when the boat is already along the route
-    if (!active && navIndex === 0 && marks.length > 1) {
-      const b = getBoat();
-      if (b) navIndex = nearestLeg({ start, marks }, b);
-    }
+    // starting: from the mark shown (the one chosen with ◀ ▶, or the next from the boat)
+    if (!active) { navIndex = startIndex(); startPick = null; }
     if (active) active = null; else begin();
     persist(); drawMarks();
     for (const f of listeners) f();
@@ -709,7 +730,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
       $("rt-name").value = name || "";
       dirty = true;
       startBoat = false;
-      navIndex = 0; unlink();
+      navIndex = 0; startPick = null; unlink();
       persist();
       drawMarks();
       for (const f of listeners) f();
@@ -732,7 +753,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
       $("rt-name").value = req.course_name || "";
       dirty = !routeId;
       startBoat = false;
-      navIndex = 0; unlink();
+      navIndex = 0; startPick = null; unlink();
       persist();
       drawMarks();
     },
@@ -749,7 +770,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
         .map(([x, m]) => ({ id: m.id, name: m.name, lon: m.lon, lat: m.lat, rounding: x.rounding || "", radius_nm: x.radius_nm || 0 }));
       dirty = false;
       startBoat = false;
-      navIndex = 0; unlink();
+      navIndex = 0; startPick = null; unlink();
       persist();
       drawMarks();
       for (const f of listeners) f();
@@ -773,7 +794,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     held: () => {
       if (!held) return null;
       const b = getBoat();
-      const ahead = b ? nearestLeg(held, b) : held.nav ?? 0;
+      const ahead = b ? nearestLeg(held, b, held.nav ?? null) : held.nav ?? 0;
       return { name: held.name || "The route", marks: held.marks.map((m, i) => m.name || `Mark ${i + 1}`), nav: held.nav ?? 0, ahead };
     },
     /** Navigate the held route again, to mark `index` (or forget it: `index` null). */

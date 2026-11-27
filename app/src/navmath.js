@@ -179,8 +179,10 @@ export function bowOf(pos, v = {}, gpsFromBow = 0, gpsFromCentre = 0) {
 
 /** The next mark from where the boat is: the mark at the end of the leg nearest it (flat, scaled
  *  for latitude: legs are short next to the earth). r: { start, marks } as navigated; b: [lon, lat].
- *  On a tie the earlier leg wins, so a boat at the start of a round trip goes to the first mark. */
-export function nearestLeg(r, b) {
+ *  On a tie the earlier leg wins, so a boat at the start of a round trip goes to the first mark.
+ *  prefer: the mark last navigated to, kept when its leg is within 0.1 NM of the nearest (legs on
+ *  top of each other, out and back the same way). */
+export function nearestLeg(r, b, prefer = null) {
   const k = Math.cos((b[1] * Math.PI) / 180);
   const P = (q) => [q[0] * k, q[1]];
   const segDist = (a, c) => {
@@ -190,10 +192,12 @@ export function nearestLeg(r, b) {
     return Math.hypot(ax + t * dx - bx, ay + t * dy - by);
   };
   let best = Infinity, ahead = 0;
-  r.marks.forEach((m, i) => {
+  const dist = r.marks.map((m, i) => {
     const from = i > 0 ? [r.marks[i - 1].lon, r.marks[i - 1].lat] : r.start ?? [m.lon, m.lat];
     const d = segDist(from, [m.lon, m.lat]);
     if (d < best) { best = d; ahead = i; }
+    return d;
   });
+  if (Number.isInteger(prefer) && prefer >= 0 && prefer < dist.length && dist[prefer] <= best + 0.1 / 60) return prefer;
   return ahead;
 }

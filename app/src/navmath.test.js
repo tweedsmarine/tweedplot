@@ -51,3 +51,15 @@ test("the next mark from the boat: the end of the leg nearest it", async () => {
   assert.equal(nearestLeg({ start: null, marks: r.marks }, [173.3, -41.15]), 0, "no start: short of the first mark");
   assert.equal(nearestLeg({ start: null, marks: r.marks }, [173.45, -41.07]), 1, "no start: past the first mark");
 });
+
+test("the next mark from the boat keeps the last one navigated to where legs lie on top of each other", async () => {
+  const { nearestLeg } = await import("./navmath.js");
+  // out to an island and back the same way: legs 1 and 2 lie on top of each other
+  const r = { start: [173.0, -41.0], marks: [{ lon: 173.3, lat: -41.0 }, { lon: 173.0, lat: -41.0 }] };
+  const b = [173.15, -41.0];
+  assert.equal(nearestLeg(r, b), 0, "no preference: the earlier leg");
+  assert.equal(nearestLeg(r, b, 1), 1, "on the way back: still the way back");
+  // a preference far from the boat doesn't hold
+  const r2 = { start: [173.0, -41.0], marks: [{ lon: 173.2, lat: -41.0 }, { lon: 173.4, lat: -41.0 }, { lon: 173.6, lat: -41.0 }] };
+  assert.equal(nearestLeg(r2, [173.1, -41.0], 2), 0, "back before the first mark: the first mark, not the one last navigated to");
+});

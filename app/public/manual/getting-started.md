@@ -84,7 +84,7 @@ Your own depth soundings build up into a seabed, as on Olex or TimeZero.
 - **A mark**: right-click the chart › **New library mark here**, or Library › Marks › **+ Add mark**. Marks are kept in the ☰ › {icon:library} **Library**, with routes, tracks, trips, the catch log, saved routings and barriers.
 - **Find one**: the **Find** box in each Library tab. **Filters** narrows the list (group, type, dates, trip…); filters in use always show, with **✕** to clear them.
 - **A route**: ☰ › {icon:course} **Route › Plan**: **Set start**, then **Add marks** and click the chart (or choose library marks). Choose how each mark is passed, name the route and **Save**.
-- **Sail it**: **Route › Navigate** › **Start navigating**. **◀ ▶** choose the next mark; the data panel shows the bearing, distance and cross-track error to it. A route being navigated can't be changed: stop navigating, change it, then start again. TweedPlot never starts navigating by itself: at start-up it asks whether to carry on.
+- **Sail it**: **Route › Navigate** shows where it will start, *Start at …*: the next mark from where the boat is, so a route left part way picks up again where you are now. **◀ ▶** choose another mark. Then **Start navigating**; while navigating, **◀ ▶** change the next mark. The data panel shows the bearing, distance and cross-track error to it. A route being navigated can't be changed: stop navigating, change it, then start again. TweedPlot never starts navigating by itself: at start-up it asks whether to carry on.
 - **Go to here** (right-click): one point to steer to instead of the route. The data panel, highway, laylines and alarms work to it until **Cancel go to**.
 
 ## Weather routing
