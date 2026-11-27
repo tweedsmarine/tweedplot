@@ -905,7 +905,7 @@ In **Targets and fleets › YB race**, type the race's YB name (as in `yb.tl/<ra
 
 Positions may be delayed by the race organiser.
 
-![Targets and fleets › YB race with the Golden Globe Race open: each boat's last fix, speed, course and distance to finish, with Route to plan from its position](img/28-yb-race.jpg)
+![Targets and fleets › YB race with the Golden Globe Race open: how often to download, the boats and tracks to show, the Fleet table, and each boat's last fix, speed, course and distance to finish, with ★ to follow it and Route to plan from its position](img/28-yb-race.jpg)
 
 ## Routes
 
@@ -1145,7 +1145,7 @@ The fishing tools that log what the boat does are here. Ocean data, own sounding
 
 **Environment** brings the GRIB controls together: **Get data** downloads and manages files and makes Saildocs requests; **Explore** shows chart time, cursor readings, layers and filters. Get data replaces the Explore panes until you return to Explore. Weather and ocean GRIB overlays are off in Navigation until you switch them on there: add **Weather layers and filters** to the Navigation data panel (✎ › **+ Add a section**) and press **Show weather on chart**. What Planning or Environment shows never switches them on in Navigation, and each view keeps its own layer, overlays and filter. The chart time is one time for the window, whichever view is shown; the vessel is always drawn where it is now. A colour key for the shaded layer sits under the Chart time buttons. 
 
-![The Environment view: wind speed shaded with arrows, the chart time and GRIB in the panel (marked old at 41 h, with a prompt to download a fresh run), and the weather layers and filters](img/21-environment.jpg)
+![The Environment view south of Australia: wind speed shaded with wind barbs, current arrows and animated current flow from ECMWF IFS, the Golden Globe Race boats and weather stations; in the panel, Explore and Get data, the chart time with its controls, the colour bar and filters, Weather on route, and the layers and overlays](img/21-environment.jpg)
 
 In Environment the panel is one list that scrolls as a whole, with Chart time held at the top. **Explore** and **Get data** are two tabs under the view icons. In Chart time, play and **now** sit beside the time, and back (start, previous step) and forward (next step, end) either side of the slider. Under the time slider a timeline shows the days, a mark at now, and a bar for each loaded GRIB over the times it covers (the shown GRIB brighter); click it to go to a time. The **Showing** list picks **Weather**, **Ocean** or **Seabed**. They are modes: each remembers its own layer, sources, overlays and filter and puts them back when you return to it. The layer is chosen from chips grouped as Weather, Sea state and Ocean, one for each layer a loaded GRIB has, with **None** for the overlays alone; the line under the chips says which GRIB the layer comes from and lets you change it when more than one has it. The colour bar and filter come straight after, then Overlays, Compare GRIBs and the presets. The values at the cursor are in the readout over the chart (**Readout** in the toolbar, or Q: see Chart › Cursor readout). **Use latest past analysis outside chart time** is in Chart time, under the slider; in the Fishing use it starts ticked, so a satellite sea temperature from yesterday shows at today's chart time; the tick is remembered. If a GRIB cannot be read while drawing, a red line under the key says why. While another route is in the editor, a mark of the navigated route can still be moved: click it, then drag it.
 
@@ -1155,7 +1155,7 @@ The Weather drawer continues to provide tides and live observations.
 
 Weather comes from GRIB files: gridded forecasts from computer models, one value per grid point per forecast time. TweedPlot downloads them, reads files from other sources, shows them on the chart, compares several at once, and routes through them. The Weather routing tutorial explains models, resolution and how much to trust them.
 
-![Environment › Get data: the GRIB files with Load, Unload and Update, and a newer ECMWF IFS run downloading](img/23-grib-update.jpg)
+![Environment › Get data: the GRIB files, each with its run, time span, area, contents, size and age, and Load, Unload and Update; the ECMWF IFS run is the one shown on the chart](img/23-grib-update.jpg)
 
 **Loading GRIBs**
 
@@ -1242,7 +1242,7 @@ The Weather drawer manages the loaded files; the data panel controls how their w
 3. Choose the forecast length and time step; check the size estimate.
 4. **Download**. TweedPlot finds the newest complete run, downloads it, saves it in the GRIB folder and loads it.
 
-![Environment › Get data › Download GRIBs: GFS 0.25° for the chart view, 3 days at 1-hour steps, with waves in the same file, downloading](img/22-grib-download.jpg)
+![Environment › Get data › Download GRIBs: ECMWF IFS 0.1° for the chart view (outlined dashed on the chart), 3 days at 3-hour steps, with gusts, pressure, surface currents and waves in the same file, and the size of the file and of the download before Download](img/22-grib-download.jpg)
 
 **ECMWF 0.1° product coverage**
 
@@ -1344,7 +1344,7 @@ Click or tap a strip, or use **Previous / Next**, to select an estimated positio
 
 Values come from the GRIB shown on the chart, with missing fields filled from other loaded files. The sources and run times are listed above the graph, and the selected point lists its contributing sources. Missing fields or sampled coverage are reported; gaps are not calm conditions. When the route, routing or loaded forecast changes, old results are hidden while the new calculation runs. An error is shown with **Retry**, not as a valid empty forecast. Forecasts and fixed-speed passage times are estimates, not observations.
 
-![Weather on route beside the chart for the planned route from Nelson to Wellington by French Pass at 6 kn: wind, waves and rain running down the screen, the coverage note above, and the cursor at 20:37](img/11-weather-on-route.jpg)
+![Weather on route in the dock for the best gate's routing to Hobart (2012 NM): the wind the boat meets, with gusts dashed and its direction, then the waves, along the way; the coverage note above says where a field ends early. Plots beside puts them in a column beside the chart](img/11-weather-on-route.jpg)
 
 **Meteogram**
 
@@ -1355,7 +1355,7 @@ Right-click the chart › **Meteogram here**: the forecast at that point over ti
 - **Waves, rain, temperatures and current** come from the first loaded GRIB that has them, the shown one first (so a separate wave GRIB fills in the waves); the legend says which file each came from.
 - **Press on the plots and drag** to move along the forecast: the violet line shows the values at that time, and the chart's weather follows. **◀ Previous** and **Next ▶** step an hour (three hours for long forecasts), **Now** goes to the time now. Moving the time slider elsewhere moves the line too.
 
-![A meteogram in Tasman Bay with ECMWF IFS: wind speed with gusts dashed, direction and pressure, the violet line at the chart time, while a newer run downloads in the background](img/04-meteogram.jpg)
+![A meteogram on the way to Hobart, at 46°37′S 137°55′E (the ring on the chart), with ECMWF IFS: wind speed with gusts dashed and arrows for where the wind goes, then rain, with the violet line at the chart time](img/04-meteogram.jpg)
 
 **Wind and waves in one file**
 
@@ -1455,7 +1455,7 @@ Every routing of this session and the saved ones are listed; tick to show, click
 
 The automated gate method: one routing through each of a row of points ("gates") on the way to a mark, to see how much each option costs. Choose the mark the gates come before, a line along a meridian (e.g. 5°E) or a parallel, the range (e.g. 30°S to 40°S) and the number of gates; the gates show as violet dots. **Run gate sweep** uses the same start time and settings as Compute, with the GRIB shown or with each loaded GRIB. The Gates table in the dock gives each gate's arrival and the time lost against the best gate; with several GRIBs, the mean and worst time lost, ranked by the mean. The gate that is nearly best under every GRIB is the robust choice when the models disagree.
 
-![A gate sweep for the Coastal Classic: five gates across 36°S between 174°37′E and 175°00′E before Russell, one routing through each with ECMWF IFS from a Thursday 20:00 start, and the Gates table ranking them by time lost: 174°54.3′E is best and one gate is blocked by land](img/09-gate-sweep.jpg)
+![A gate sweep for the Golden Globe Race leg to Hobart: six gates along 129°E between 44°S and 48°S, one routing through each with ECMWF IFS from a Friday 13:00 start, and the Gates table and plot in the dock ranking them by time lost: 46°24′S is best, and the northernmost gate costs nearly four hours](img/09-gate-sweep.jpg)
 
 **Power boats**
 
