@@ -332,7 +332,7 @@ TweedPlot marks the boat's position (or where it was put when planning) and rais
 - **Since MOB**, in minutes and seconds;
 - **MOB at**: the position and the time it was pressed, local and UTC, for the log and a distress call.
 
-![A man overboard: the chart's edge in red, the MOB mark with its time, and the red Man overboard section in the data panel with the highway steering back (CTS 225°), the distance, TTG Opening while the boat still heads away, and ACK and Clear MOB in the alert list](img/13-mob.jpg)
+![A man overboard: the chart's edge in red, the MOB mark with its time, and the red Man overboard section in the data panel with the highway steering back (CTS 253°), the distance, TTG Opening while the boat still heads away, the time since the MOB and where it was; the alarm in the top bar, with ACK there and Clear MOB in the alert list](img/13-mob.jpg)
 
 Bearing and range to the MOB are also readings you can add anywhere (the Man overboard group). The data panel is shown again if it was hidden, and the section goes when the MOB is cleared. Every window shows the same readings for as long as the MOB is set, and the MOB can be cleared in any window. The position is also saved as a library mark in the group "MOB". **Clear MOB** in the alerts, pressed twice, ends it.
 
