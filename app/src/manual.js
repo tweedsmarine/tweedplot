@@ -61,7 +61,9 @@ function obIconHtml(name) {
   const el = q ? document.querySelector(q) : null;
   const svg = el?.shadowRoot?.querySelector("svg");
   if (!svg) return "";
-  const body = svg.innerHTML.replace(/\s(id|style)="[^"]*"/g, "");
+  // on one line: the icon goes into the markdown before it is parsed, and a line break in the
+  // SVG (OpenBridge's icons have them) ends a table row there, leaving rows of empty cells
+  const body = svg.innerHTML.replace(/\s(id|style)="[^"]*"/g, "").replace(/\s*\n\s*/g, " ");
   return `<span class="mi ob" aria-hidden="true"><svg viewBox="${svg.getAttribute("viewBox") || "0 0 24 24"}">${body}</svg></span>`;
 }
 
@@ -70,7 +72,7 @@ function iconHtml(name) {
   if (ob) return ob;
   const [sel, variant, inner] = ICONS[name] ?? [];
   const svg = sel ? document.querySelector(sel) : null;
-  const body = (inner ?? svg?.innerHTML)?.replace(/\s(id|style)="[^"]*"/g, "");
+  const body = (inner ?? svg?.innerHTML)?.replace(/\s(id|style)="[^"]*"/g, "").replace(/\s*\n\s*/g, " ");
   if (!body) return "";
   return `<span class="mi ic${variant ? ` v-${variant}` : ""}" aria-hidden="true"><svg viewBox="0 0 24 24">${body}</svg></span>`;
 }
