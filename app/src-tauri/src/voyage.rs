@@ -294,7 +294,7 @@ fn instruments_line(now: i64, s: &signalk::VesselState) -> String {
     let f = |x: Option<f64>, d: usize| x.map(|x| format!("{x:.d$}")).unwrap_or_default();
     let depth = s.depth_surface.or(s.depth);
     let t = chrono::DateTime::from_timestamp(now, 0).map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_default();
-    let row = [
+    [
         t,
         f(s.lat, 6),
         f(s.lon, 6),
@@ -323,8 +323,7 @@ fn instruments_line(now: i64, s: &signalk::VesselState) -> String {
         f(s.sats, 0),
         f(s.hdop, 1),
     ]
-    .join(",");
-    row
+    .join(",")
 }
 
 fn ais_rows(id: &str, now: i64, s: &signalk::VesselState) {
