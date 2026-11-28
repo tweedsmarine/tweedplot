@@ -804,7 +804,8 @@ html[data-view="inst"] #itiles { display: grid; }
 .itile:not(.graphic) .v { line-height: 1; }
 .itile.highway-card { padding: 2px; }
 .itile.highway-card .v { position: relative; overflow: hidden; contain: strict; }
-.itile.highway-card { min-height: 0; }
+/* (.tile.highway-card asks for 470 px, for the old fixed drawing: a tile is as tall as its grid rows) */
+.tile.itile.highway-card { min-height: 0; }
 /* the highway fills its tile (fitHighway sets --u from the tile's size) */
 .itile.highway-card .v.hw-fluid .hw-dashboard { position: absolute; inset: 0; width: auto; height: auto; }
 /* a heading naming a group of instruments (A9) */
@@ -2819,6 +2820,8 @@ html.ob-shell .itile .v { color: var(--instrument-enhanced-secondary-color); fon
 html.ob-shell .itile .v .u { color: var(--element-inactive-color); font-weight: var(--font-weight-regular, 370); }
 html.ob-shell .itile .v > obc-compass { display: block; width: 100%; height: 100%; }
 html.ob-shell .itile:has(> .v > obc-compass) .v { position: absolute; inset: 22px 4px 4px; }
+/* the rudder angle fills the tile under its name (its .v otherwise has no height to fill) */
+.itile:has(> .v > .rud-wrap) .v { position: absolute; inset: 36px 6px 6px; }
 html.ob-shell .dial :is(.ring, .tk, .hull) { stroke: var(--element-neutral-color); }
 html.ob-shell .dial .tk2 { stroke: var(--element-active-color); }
 html.ob-shell .dial :is(text, .num, .card) { font-family: var(--global-typography-font-family, "Noto Sans"), sans-serif; }
