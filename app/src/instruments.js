@@ -200,19 +200,52 @@ ITEMS.RUDDER = { label: "Rudder angle", unit: "°", group: "Graphic", live: true
   render(host, a) {
     let el = host.querySelector("obc-rudder");
     if (!el) {
-      host.innerHTML = `<div class="rud-wrap"><obc-rudder variant="bar"></obc-rudder><div class="rud-num"></div></div>`;
+      host.innerHTML = `<div class="rud-wrap"><div class="rud-arc"><obc-rudder variant="bar"></obc-rudder></div><div class="rud-num"></div></div>`;
       el = host.querySelector("obc-rudder");
       el.maxAngle = 45;
       el.showLabels = true;
     }
-    if (a == null) { el.state = "off"; host.querySelector(".rud-num").textContent = "—"; return; }
-    el.state = "active";
-    if (el.angle !== a) el.angle = a;
-    const t = Math.abs(a) < 0.5 ? "0°" : `${Math.abs(a).toFixed(0)}° ${a < 0 ? "port" : "stbd"}`;
-    const n = host.querySelector(".rud-num");
-    if (n.textContent !== t) n.textContent = t;
+    if (a == null) { el.state = "off"; host.querySelector(".rud-num").textContent = "—"; }
+    else {
+      el.state = "active";
+      if (el.angle !== a) el.angle = a;
+      const t = Math.abs(a) < 0.5 ? "0°" : `${Math.abs(a).toFixed(0)}° ${a < 0 ? "port" : "stbd"}`;
+      const n = host.querySelector(".rud-num");
+      if (n.textContent !== t) n.textContent = t;
+    }
+    const box = el.parentElement;
+    const key = `${box.clientWidth}x${box.clientHeight}`;
+    if (el._fitKey !== key) { el._fitKey = key; el.updateComplete.then(() => requestAnimationFrame(() => fitRudder(el))); }
   },
 };
+/** OpenBridge draws the rudder's arc inside the whole dial's square, with room kept for labels round
+ *  it, so the ±45° arc came out a thin strip in a big empty box. Measure what it actually draws and
+ *  enlarge that to fill the box. */
+function fitRudder(el) {
+  const box = el.parentElement;
+  const svg = el.shadowRoot?.querySelector("obc-watch")?.shadowRoot?.querySelector("svg");
+  if (!box || !svg || !box.clientWidth || !box.clientHeight) return;
+  el.style.transform = "";
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const c of svg.children) {
+    // the masked layers (the face, the bar) lie inside the arc's outline; masks and clips draw nothing
+    if (["mask", "clipPath", "defs"].includes(c.tagName) || c.hasAttribute("mask")) continue;
+    let b;
+    try { b = c.getBBox(); } catch { continue; }
+    if (!b.width && !b.height) continue;
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height);
+  }
+  const vb = svg.viewBox.baseVal;
+  if (!Number.isFinite(x0) || !vb?.width) return;
+  // the drawing as shown now (viewBox fitted, centred, into the element), in px from the element's corner
+  const w = el.clientWidth, h = el.clientHeight;
+  const k = Math.min(w / vb.width, h / vb.height);
+  const ox = (w - vb.width * k) / 2, oy = (h - vb.height * k) / 2;
+  const bx = ox + (x0 - vb.x) * k, by = oy + (y0 - vb.y) * k, bw = (x1 - x0) * k, bh = (y1 - y0) * k;
+  const s = Math.min(box.clientWidth / bw, box.clientHeight / bh) * 0.94;
+  const tx = (box.clientWidth - bw * s) / 2 - bx * s, ty = (box.clientHeight - bh * s) / 2 - by * s;
+  el.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${s.toFixed(3)})`;
+}
 ITEMS.HIGHWAY = {
   label: "Highway", unit: "", group: "Graphic", live: true, graphic: true, wide: true, highway: true,
   get: highwayData, fmt: highwayMarkup, render: renderHighway,
