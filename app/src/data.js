@@ -268,7 +268,11 @@ export function setupData(map, { toast, reloadTiles } = {}) {
     say(`Downloading depths for ${fmtArea(area)}…`);
     try {
       await invoke("data_etopo", { area, arcsec: +$("data-etopo-res").value });
-      say("Depths downloaded: drawn under the charts from zoom 4, contours from zoom 7.", "good");
+      // shown at once: the layer may have been turned off in Chart › Layers
+      const lv = $("lv-etopo");
+      const turnedOn = lv && !lv.checked;
+      if (turnedOn) { lv.checked = true; lv.dispatchEvent(new Event("change")); }
+      say(`Depths downloaded${turnedOn ? ", and Detailed depths (ETOPO) turned on in Chart › Layers" : ""}. They show offshore and where there are no charts (the charts' own depth areas cover them), from about 1:15 million, with contours from about 1:2 million.`, "good");
       toast?.("Detailed depths added", 3000);
     } catch (e) {
       say(String(e) === "cancelled" ? "Download cancelled." : `Download failed: ${e}`, String(e) === "cancelled" ? "warn" : "bad");
