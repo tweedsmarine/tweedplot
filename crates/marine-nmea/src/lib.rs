@@ -234,6 +234,10 @@ impl Observation {
             }
             "GGA" if f.len() >= 9 => {
                 if number(&f[5]).is_some_and(|quality| quality > 0.0) {
+                    // a fix: any "no fix" an earlier GSA claimed no longer stands
+                    if self.fix_dim == Some(1.0) {
+                        self.fix_dim = None;
+                    }
                     self.position(&f[1], &f[2], &f[3], &f[4]);
                     put(&mut self.sats, number(&f[6]));
                     put(&mut self.hdop, number(&f[7]).filter(|h| *h > 0.0 && *h < 99.0));
@@ -241,13 +245,13 @@ impl Observation {
             }
             // fix mode (1 no fix, 2 2D, 3 3D), the satellites in use, PDOP, HDOP, VDOP
             "GSA" if f.len() >= 17 => {
-                // "1, no fix" with dilutions of precision and no satellites listed is not believed:
-                // a receiver without a fix has no DOP to give. Some instruments and recorders send a
-                // GSA like that beside a good GGA/RMC fix (seen from a B&G system: GGA quality 2)
+                // "1, no fix" is believed only when the sentence has nothing a fix would give: no
+                // satellites in use and no dilution of precision. Some instruments and recorders send
+                // mode 1 with satellites and DOPs beside a good GGA/RMC fix (seen with GGA quality 2)
                 let mode = number(&f[1]).filter(|d| (1.0..=3.0).contains(d));
                 let listed = f[2..14].iter().any(|s| !s.is_empty());
                 let dop = number(&f[15]).is_some_and(|h| h > 0.0 && h < 99.0);
-                if !(mode == Some(1.0) && dop && !listed) {
+                if !(mode == Some(1.0) && (dop || listed)) {
                     put(&mut self.fix_dim, mode);
                 }
                 put(&mut self.hdop, number(&f[15]).filter(|h| *h > 0.0 && *h < 99.0));
@@ -929,7 +933,10 @@ mod tests {
         o.apply(&sentence("GPGGA,034212,1747.0981,S,15004.5029,W,2,5,1.2,20.3,M,,M"));
         o.apply(&sentence("GPGSA,A,1,,,,,,,,,,,,,2.1,1.2,1.8"));
         assert_eq!((o.fix_dim, o.sats, o.hdop), (None, Some(5.0), Some(1.2)));
-        // a real "no fix": no DOPs
+        // mode 1 listing satellites, as the same system also sends: not believed either
+        o.apply(&sentence("GPGSA,A,1,08,14,16,23,26,27,31,,,,,,2.1,1.2,1.8"));
+        assert_eq!(o.fix_dim, None);
+        // a real "no fix": no satellites, no DOPs
         o.apply(&sentence("GPGSA,A,1,,,,,,,,,,,,,,,"));
         assert_eq!(o.fix_dim, Some(1.0));
         o.apply(&sentence("GPGST,172814.0,0.006,0.023,0.020,273.6,3.0,4.0,0.033"));
