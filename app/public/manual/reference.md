@@ -656,7 +656,9 @@ MPI's maps are a guide to the regulations, not the regulations: the legal descri
 
 **Images: raster charts, MBTiles, pictures and satellite images**
 
-Chart › Layers › Images. Pictures placed on the chart: KAP raster charts, GeoTIFF images, MBTiles, your own pictures placed by a world file or calibrated by hand, and Sentinel-2 satellite images. Where the charts are old or the survey is thin, a satellite image shows the reefs, passes and sand bars that matter; with your own soundings on top it is often the best picture of an anchorage you can have.
+Pictures placed on the chart: KAP raster charts, GeoTIFF images, MBTiles, your own pictures placed by a world file or calibrated by hand, and Sentinel-2 satellite images. Where the charts are old or the survey is thin, a satellite image shows the reefs, passes and sand bars that matter; with your own soundings on top it is often the best picture of an anchorage you can have.
+
+They are added in **Chart › Get data › Satellite images and raster charts** (**Import…** and **Satellite image…**), and shown, hidden, ordered and faded in **Chart › Layers › Images**, whose **Get images…** goes to Get data.
 
 - **Import…** adds charts and pictures. It asks how, and what to pick:
   - **Copy into TweedPlot's images folder** (`%APPDATA%\nz.tweedsmarine.tweedplot\images`): the file you imported from can then be moved or deleted, and the images stay when a USB stick or drive is taken away.

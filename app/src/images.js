@@ -189,6 +189,10 @@ export function setupImages(map, { tileUrl, toast }) {
   function head() {
     const shown = list.filter((e) => e.visible && !e.missing).length;
     const away = list.filter((e) => e.missing).length;
+    // Get data's line for them (they are added there, shown and hidden in Layers)
+    const st = $("data-img-state"), dot = $("data-img-dot");
+    if (st) st.textContent = list.length ? `${list.length} image${list.length === 1 ? "" : "s"}, ${shown} shown` : "none (import a chart or picture, or get a Sentinel-2 image of the chart view)";
+    if (dot) dot.className = `dot${list.length ? " ok" : ""}`;
     $("img-count").textContent = list.length ? `${list.length} image${list.length === 1 ? "" : "s"}, ${shown} shown${away ? `, ${away} not found` : ""}` : "";
     $("img-fold").textContent = folded ? "▸" : "▾";
     $("img-fold").setAttribute("aria-expanded", String(!folded));

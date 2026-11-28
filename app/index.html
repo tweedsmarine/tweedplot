@@ -581,21 +581,7 @@
           </div>
           <div id="img-list" class="img-list"></div>
           </div>
-          <div id="img-wait" class="img-wait" hidden></div>
-          <div class="wx-row"><button id="img-import" type="button" title="Add charts and pictures from this computer, as files or a whole folder: KAP raster charts, GeoTIFFs, MBTiles, and PNG or JPEG pictures (with a world file they are placed; without, you calibrate them). Copied into TweedPlot's images folder, or used where they are (charts already installed for another program, or on an external drive)">Import…</button><button id="img-s2-toggle" type="button" title="Find a Sentinel-2 satellite image of the area on the screen (free, from Earth Search on AWS; uses the internet)">Satellite image…</button></div>
-          <div id="img-s2" class="img-s2" hidden>
-            <div id="img-s2-area" class="wx-note"></div>
-            <div class="wx-row"><label for="img-s2-from">From</label> <input id="img-s2-from" type="date" /> <label for="img-s2-to">to</label> <input id="img-s2-to" type="date" /></div>
-            <div class="wx-row"><label class="grow" for="img-s2-cloud" title="Cloud cover of the whole scene (a 110 km tile): a scene with cloud elsewhere can still be clear over your area, so look at the previews">Cloud at most</label>
-              <select id="img-s2-cloud"><option value="5">5%</option><option value="10">10%</option><option value="20" selected>20%</option><option value="50">50%</option><option value="100">Any</option></select>
-              <button id="img-s2-search" type="button">Search</button></div>
-            <div class="wx-row"><label class="grow" for="img-s2-size" title="The largest image kept, in pixels each way. A larger area is kept at a coarser resolution (20 m, 40 m…) so the file stays this size">Largest image</label>
-              <select id="img-s2-size"><option value="2048">2048 px (20 km at 10 m)</option><option value="4096" selected>4096 px (40 km at 10 m)</option><option value="8192">8192 px (80 km, large file)</option></select></div>
-            <div id="img-s2-status" class="wx-note"></div>
-            <div id="img-s2-results" class="img-s2-results"></div>
-            <div class="wx-row" id="img-s2-prog" hidden><progress id="img-s2-bar" class="grow" max="1" value="0"></progress><button id="img-s2-stop" type="button">Stop</button></div>
-            <div class="wx-note">The area is the chart on the screen: zoom to it first. Sentinel-2 true colour, 10 m pixels, from Earth Search on AWS (Element 84). Copernicus licence: free to use, credited on the chart.</div>
-          </div>
+          <div class="wx-row"><span class="grow wx-note">Show, hide, order and fade the images here; add them in Get data.</span><button type="button" data-go="chart|Get data|img-import" title="Import charts and pictures, or download a satellite image: Chart › Get data">Get images…</button></div>
           <div class="wx-note">Images are not surveyed: a satellite image or raster chart is only as good as its georeferencing. Check it against your GPS and your depth sounder.</div>
         </div>
         <div class="ly-group"><h4>Online maps</h4>
@@ -693,6 +679,23 @@
             <input id="pb-fill-m" type="range" min="0" max="9" step="1" /><span id="pb-fill-v" class="val"></span></div>
           <ul id="pb-sources" class="data-sets"></ul>
           <div class="wx-row"><span id="pb-note" class="grow wx-note">Your own soundings, reduced to chart datum: each track says what its depths are measured below (the transducer, surface or keel), and the tide comes from LINZ (tables, and harmonic constituents for any year). TimeZero's are already reduced. More than 30 km from a LINZ port they stay below the surface. Kept on this computer only. Not for navigation.</span></div>
+          <div class="data-item"><span class="dot" id="data-img-dot"></span><span class="grow"><b>Satellite images and raster charts</b>: <span id="data-img-state">—</span></span></div>
+          <div class="wx-row"><span class="grow"></span><button id="img-import" type="button" title="Add charts and pictures from this computer, as files or a whole folder: KAP raster charts, GeoTIFFs, MBTiles, and PNG or JPEG pictures (with a world file they are placed; without, you calibrate them). Copied into TweedPlot's images folder, or used where they are (charts already installed for another program, or on an external drive)">Import…</button><button id="img-s2-toggle" type="button" title="Find a Sentinel-2 satellite image of the area on the screen (free, from Earth Search on AWS; uses the internet)">Satellite image…</button></div>
+          <div id="img-wait" class="img-wait" hidden></div>
+          <div id="img-s2" class="img-s2" hidden>
+            <div class="wx-note">Shown and hidden in Chart › Layers › Images.</div>
+            <div id="img-s2-area" class="wx-note"></div>
+            <div class="wx-row"><label for="img-s2-from">From</label> <input id="img-s2-from" type="date" /> <label for="img-s2-to">to</label> <input id="img-s2-to" type="date" /></div>
+            <div class="wx-row"><label class="grow" for="img-s2-cloud" title="Cloud cover of the whole scene (a 110 km tile): a scene with cloud elsewhere can still be clear over your area, so look at the previews">Cloud at most</label>
+              <select id="img-s2-cloud"><option value="5">5%</option><option value="10">10%</option><option value="20" selected>20%</option><option value="50">50%</option><option value="100">Any</option></select>
+              <button id="img-s2-search" type="button">Search</button></div>
+            <div class="wx-row"><label class="grow" for="img-s2-size" title="The largest image kept, in pixels each way. A larger area is kept at a coarser resolution (20 m, 40 m…) so the file stays this size">Largest image</label>
+              <select id="img-s2-size"><option value="2048">2048 px (20 km at 10 m)</option><option value="4096" selected>4096 px (40 km at 10 m)</option><option value="8192">8192 px (80 km, large file)</option></select></div>
+            <div id="img-s2-status" class="wx-note"></div>
+            <div id="img-s2-results" class="img-s2-results"></div>
+            <div class="wx-row" id="img-s2-prog" hidden><progress id="img-s2-bar" class="grow" max="1" value="0"></progress><button id="img-s2-stop" type="button">Stop</button></div>
+            <div class="wx-note">The area is the chart on the screen: zoom to it first. Sentinel-2 true colour, 10 m pixels, from Earth Search on AWS (Element 84). Copernicus licence: free to use, credited on the chart.</div>
+          </div>
           <div class="data-item"><span class="dot" id="data-mb-dot"></span><span class="grow"><b>Maritime boundaries</b> (LINZ): <span id="data-mb-state">—</span></span>
             <button id="data-mb" title="Download the territorial sea, contiguous zone and EEZ limits from LINZ (under 1 MB)">Download</button></div>
           <div class="data-item"><span class="dot" id="data-mpi-dot"></span><span class="grow"><b>Fishing rules</b> (MPI): <span id="data-mpi-state">—</span></span>
