@@ -878,7 +878,7 @@ map.on("load", () => {
   setInterval(() => laylines.refresh(), 20000);
   const trips = setupTrips(map, { ui, library, tracks });
   // Record: the voyage (track, instruments, events, AIS, raw NMEA as set), main window only
-  if (PRIMARY) setupVoyage({ toast, openTracks: () => ui.openTab("library", "tracks") });
+  if (PRIMARY) setupVoyage({ toast, openTracks: () => ui.openTab("library", "tracks"), alarms: () => alarms });
   setupOverlays(map, { library });
   setupEvents(map, { ui, getBoat: () => ({ pos: live ? lastBoat : null, v: vessel }) });
   listen("library-changed", () => { clearTimeout(tripsTimer); tripsTimer = setTimeout(() => trips.refresh(), 200); });
@@ -1416,6 +1416,7 @@ function setNmeaNavigationSource(payload) {
   }
   nmeaNavigationSourceId = id;
   nmeaNavigationSourceName = payload?.name ?? "";
+  if (!nmeaNavigationSourceId) inst.update({ groups: null });
   showStatus();
 }
 listen("nmea-navigation-source", ({ payload }) => setNmeaNavigationSource(payload));
@@ -1424,6 +1425,8 @@ listen("nmea-mux-status", ({ payload }) => {
   const nextSources = payload.groupSources || {};
   if (JSON.stringify(nextSources) !== JSON.stringify(activeNmeaGroupSources)) damping.clear();
   activeNmeaGroupSources = nextSources;
+  // which data groups are arriving: a reading whose group stops is shown stale (instruments.js)
+  inst.update({ groups: nmeaNavigationSourceId ? new Set(Object.keys(nextSources)) : null });
   nmeaSeen = true;
   nmeaConnected = !!payload.connected;
   nmeaDetail = payload.detail || payload.state;

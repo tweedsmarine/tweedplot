@@ -284,7 +284,8 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     const sd = r.side === "port" ? "P" : r.side === "stbd" ? "S" : "";
     const s = el.querySelector(".sd");
     if (s.textContent !== sd) { s.textContent = sd; s.className = `sd ${r.side}`; }
-    el.classList.toggle("stale", r.stale);
+    // STALE marks a value that has stopped updating; with no value at all the dash says it
+    el.classList.toggle("stale", r.stale && r.html !== "—");
     el.classList.toggle("warn", r.state === "warn");
     el.classList.toggle("alarm", r.state === "alarm");
   }

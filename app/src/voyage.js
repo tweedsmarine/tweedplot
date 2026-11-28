@@ -26,7 +26,7 @@ export function fmtHours(h) {
 const fmtDate = (t) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const fmtBytes = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`);
 
-export function setupVoyage({ toast = () => {}, openTracks = () => {}, getBoat = () => null } = {}) {
+export function setupVoyage({ toast = () => {}, openTracks = () => {}, alarms = () => null } = {}) {
   const btn = document.getElementById("voy-btn");
   if (!btn) return;
   let st = { on: false, streams: {} };
@@ -50,6 +50,19 @@ export function setupVoyage({ toast = () => {}, openTracks = () => {}, getBoat =
   async function refresh() {
     try { st = await invoke("voyage_status"); } catch { return; }
     paint();
+    quiet();
+  }
+  /** Recording with nothing arriving for a minute: a caution (yellow, no sound), cleared when data
+   *  comes back or recording stops. */
+  const NO_DATA_S = 60;
+  function quiet() {
+    const a = alarms();
+    if (!a) return;
+    const gap = st.on ? (st.now ?? Date.now() / 1000) - (st.lastData ?? st.voyage?.last ?? 0) : 0;
+    if (st.on && gap >= NO_DATA_S) {
+      a.raise("voyage-quiet", { level: "caution", text: "RECORDING: NO DATA",
+        detail: `Recording "${st.voyage?.name ?? "the voyage"}" but nothing has arrived for ${fmtHours(gap / 3600)}: check the inputs (Settings › Connections)` });
+    } else a.clear("voyage-quiet");
   }
 
   /** Start: after a long gap, carry on the last voyage or start a new one? */
@@ -229,7 +242,7 @@ export function setupVoyage({ toast = () => {}, openTracks = () => {}, getBoat =
   });
 
   listen("voyage", ({ payload }) => { st = payload; paint(); }).catch(() => {});
-  setInterval(refresh, 30000);
+  setInterval(refresh, 15000);
   refresh().then(async () => {
     // recording carried on at start-up after a long gap: carry on, or a new voyage?
     if (st.on && st.resumedAfter && st.voyage) {

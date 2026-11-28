@@ -159,14 +159,16 @@ export function setupOwnStatus(el, { inst, skyEl = null }) {
       for (const [id, name] of names) {
         const s = inputs.get(id);
         const fresh = s && s.at && now - s.at < 3000;
-        const cls = fresh ? "live" : s && (s.state === "connected" || s.state === "receiving") ? "warn" : "bad";
+        // on while data arrives, off when nothing does (steady: movement and alert colours are for alerts)
+        const cls = fresh ? "live" : "off";
+        const connected = s && (s.state === "connected" || s.state === "receiving");
         const what = Object.entries(groupSources).filter(([, src]) => src === id).map(([gk]) => TAGS[gk]).filter(Boolean);
-        const title = `${name}: ${fresh ? "receiving data" : cls === "warn" ? "connected, no data for 3 s" : `not connected${s?.state ? ` (${s.state})` : ""}`}${what.length ? `\nIn use for ${what.join(", ")}` : "\nNothing taken from it now (another input is preferred, or it sends nothing used)"}`;
+        const title = `${name}: ${fresh ? "receiving data" : connected ? "connected, no data for 3 s" : `not connected${s?.state ? ` (${s.state})` : ""}`}${what.length ? `\nIn use for ${what.join(", ")}` : "\nNothing taken from it now (another input is preferred, or it sends nothing used)"}`;
         rows.push(`<span class="os-in" title="${esc(title)}">${light(cls, title)}${esc(name)}${what.length ? ` <span class="os-what">${what.join(" ")}</span>` : ""}</span>`);
       }
     } else {
       const fresh = now - sk.at < 3000;
-      const cls = fresh ? "live" : sk.connected ? "warn" : "bad";
+      const cls = fresh ? "live" : "off";
       const title = `Signal K: ${fresh ? "receiving data" : sk.connected ? "connected, no data for 3 s" : "not connected"}`;
       rows.push(`<span class="os-in" title="${esc(title)}">${light(cls, title)}Signal K</span>`);
     }

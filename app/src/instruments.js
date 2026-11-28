@@ -737,7 +737,7 @@ export function setupInstruments() {
     const side = has && it.side ? it.side(val) : "";
     sd.className = `sd ${side}`;
     sd.textContent = side === "port" ? "PORT" : side === "stbd" ? "STBD" : "";
-    t.classList.toggle("stale", stale);
+    t.classList.toggle("stale", stale && has);
     t.classList.toggle("warn", state === "warn");
     t.classList.toggle("alarm", state === "alarm");
     if (it.highway && fit) fitHighway(v);
@@ -873,10 +873,23 @@ export function readingState(it, ctx) {
   return { html, unit: has ? it.unit : "", stale, state, side };
 }
 
-function readingStale(it, ctx) {
-  if (it === ITEMS.POS) return ctx.positionAt == null || Date.now() - ctx.positionAt > STALE_S * 1000;
-  if (it === ITEMS.DPT || it === ITEMS.SOUNDER || it === ITEMS.H_DPT) return !depthFresh(ctx.v, ctx.depthAge ?? (() => null));
-  return Boolean(it.live) && ctx.age > STALE_S;
+export function readingStale(it, ctx) {
+  /** The NMEA multiplexer's data group for each sensor reading: with NMEA inputs, a reading whose
+   *  group has had nothing for 10 s is stale, even while other data keeps arriving. */
+  const GROUP_OF = {
+    HDG: "heading", HDM: "heading", COG: "motion", SOG: "motion", BSP: "speedThroughWater", POS: "position",
+    DPT: "depth", SOUNDER: "depth", H_DPT: "depth", ROT: "rateOfTurn", LOG: "log", TRIP: "log",
+    SET: "current", DRIFT: "current", AWS: "wind", AWA: "wind", TWS: "wind", TWA: "wind", TWD: "wind", VMG: "wind",
+    WTEMP: "waterTemperature", PRES: "weather", AIRT: "weather", HUM: "weather", HEEL: "attitude", PITCH: "attitude",
+    RUD: "rudder", RUDDER: "rudder", RPM: "engine", SATS: "gnssQuality", HDOP: "gnssQuality", POSERR: "gnssQuality", FIX: "gnssQuality",
+  };
+  const key = (it._key ??= Object.keys(ITEMS).find((k) => ITEMS[k] === it));
+  const group = GROUP_OF[key];
+  // NMEA inputs (not a replay): the group itself has stopped
+  const groupGone = !!(group && ctx.groups && !ctx.replay && (ctx.dataAt ?? 0) > 0 && !ctx.groups.has(group));
+  if (it === ITEMS.POS) return groupGone || ctx.positionAt == null || Date.now() - ctx.positionAt > STALE_S * 1000;
+  if (it === ITEMS.DPT || it === ITEMS.SOUNDER || it === ITEMS.H_DPT) return groupGone || !depthFresh(ctx.v, ctx.depthAge ?? (() => null));
+  return groupGone || (Boolean(it.live) && ctx.age > STALE_S);
 }
 
 function loadLayout() {

@@ -73,6 +73,8 @@ static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 /// Raw NMEA to the voyage: checked for every sentence, so an atomic.
 static NMEA_ON: AtomicBool = AtomicBool::new(false);
+/// When the boat's data last arrived (Unix s): recording with nothing arriving is a caution.
+static LAST_DATA: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 static NMEA_OUT: Mutex<Option<(String, std::io::BufWriter<std::fs::File>)>> = Mutex::new(None);
 /// Hours since the voyage was last recorded, when recording was carried on at start-up.
 static RESUMED_AFTER: Mutex<Option<f64>> = Mutex::new(None);
@@ -236,6 +238,7 @@ fn new_voyage(name: Option<String>) -> Result<Voyage, String> {
 /// entry, a new track at midnight.
 pub(crate) fn on_vessel(app: &tauri::AppHandle, s: &signalk::VesselState) {
     let now = chrono_now();
+    LAST_DATA.store(now, Ordering::Relaxed);
     let mut g = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(a) = g.as_mut() else { return };
     let st = state();
@@ -475,6 +478,8 @@ fn status_value() -> serde_json::Value {
         "askAfterHours": IDLE_ASK_H,
         "resumedAfter": *RESUMED_AFTER.lock().unwrap_or_else(|e| e.into_inner()),
         "track": rec_track_id(),
+        "lastData": Some(LAST_DATA.load(Ordering::Relaxed)).filter(|t| *t > 0),
+        "now": chrono_now(),
     })
 }
 

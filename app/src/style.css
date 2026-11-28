@@ -1792,7 +1792,10 @@ html.side-left .sp-grip { left: auto; right: 0; }
 .sp-row[data-k="TIME"] .v { font-size: calc(3.6 * var(--u) * var(--ss-k, 1)) !important; }
 .sp-row.wt-t .l { color: var(--wind-true); font-weight: 700; } .sp-row.wt-a .l { color: var(--wind-app); font-weight: 700; }
 .sp-row.stale .v { color: var(--tile-quiet); opacity: .6; }
-.sp-row.stale:is([data-k="POS"], [data-k="DPT"]) .l::after, .itile.stale:is([data-k="POS"], [data-k="DPT"]) .lbl span:first-child::after { content: " · STALE"; color: var(--base-orange-500); }
+/* a reading whose data has stopped (nothing for 10 s): its last value greyed, and STALE on a
+   yellow-orange chip, the ECDIS colour for invalid sensor data (red is for alarms) */
+.sp-row.stale .l::after, .itile.stale .lbl span:first-child::after { content: "STALE"; margin-left: .4em; padding: 0 .35em; border-radius: 3px;
+  font-size: .8em; font-weight: 700; letter-spacing: .03em; background: var(--alert-warning-color, #e98c00); color: var(--on-warning-color, #000); }
 .sp-row.warn .v { color: var(--base-orange-500); } .sp-row.alarm .v { color: var(--alert-alarm-color); }
 .sp-row.alarm { animation: alarm-flash 1s steps(2, start) infinite; }
 .sp-row.has-hist { cursor: context-menu; }
@@ -3034,18 +3037,18 @@ html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-bo
 html.ob-shell :is(#side, #work).sp-slim .sp-status { white-space: normal; overflow: visible; }
 .os-gnss { color: var(--element-active-color); font-variant-numeric: tabular-nums; border-radius: 3px; padding: 1px 4px; margin: 0 -4px; }
 .os-gnss .os-k { font-weight: 600; margin-right: 0.5em; color: var(--element-neutral-color, inherit); }
-.os-gnss.warn { background: var(--alert-warning-color); color: var(--on-warning-color, #000); }
-.os-gnss.alarm { background: var(--alert-alarm-color); color: var(--on-alarm-color, #fff); }
+/* degraded: caution yellow (low validity); can't be trusted: warning orange (invalid), as ECDIS
+   colour sensor data (Furuno: yellow low validity, yellow-orange invalid). Red is for alarms only */
+.os-gnss.warn { background: var(--alert-caution-color); color: var(--on-caution-color, #000); }
+.os-gnss.alarm { background: var(--alert-warning-color); color: var(--on-warning-color, #000); }
 .os-gnss.none { color: var(--element-disabled-color); }
 .os-gnss:is(.warn, .alarm) .os-k { color: inherit; }
 .os-inputs { display: flex; flex-wrap: wrap; gap: 2px calc(2.5 * var(--u)); margin-top: 2px; }
 .os-in { white-space: nowrap; }
 .os-what { opacity: 0.75; font-size: 0.9em; }
-.os-led { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; margin-right: 0.35em; vertical-align: 0.05em; background: var(--alert-alarm-color); }
-.os-led.warn { background: var(--alert-warning-color); }
-.os-led.live { background: var(--alert-running-color, #2a9d3c); animation: os-breathe 2.4s ease-in-out infinite; }
-@keyframes os-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .os-led.live { animation: none; } }
+/* an input's light: on (steady green) while data arrives, off (an empty ring) when nothing does */
+.os-led { display: inline-block; box-sizing: border-box; width: 0.7em; height: 0.7em; border-radius: 50%; margin-right: 0.35em; vertical-align: 0.05em; background: none; border: 1.5px solid var(--element-inactive-color, #999); }
+.os-led.live { background: var(--alert-running-color, #2a9d3c); border-color: var(--alert-running-color, #2a9d3c); }
 
 /* the satellites (folded away until opened): OpenBridge's sky plot and each satellite's signal */
 .sp-sky { border-bottom: 2px solid var(--border-outline-color); padding: 0 calc(1.5 * var(--u)); font-size: calc(2.9 * var(--u)); }

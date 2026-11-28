@@ -102,7 +102,8 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
    * starting (`soundReady`): the alarm is still raised and listed, and the repeat below sounds it
    * within a few seconds of the screen being ready if it hasn't been silenced. */
   const ring = (a) => {
-    if (!soundReady()) return;
+    // a caution has no sound (IMO bridge alert management)
+    if (!soundReady() || a.level === "caution") return;
     if (a.sound) snd.play(s[a.sound] ?? a.sound);
     else if (a.level === "alarm") sound.alarm();
     else sound.warn();
@@ -139,7 +140,8 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
         ring(a);
       }
     } else {
-      active.set(id, { ...entry, acked: false, since: Date.now() });
+      // a caution needs no acknowledgement: listed and shown, not flashing or sounding
+      active.set(id, { ...entry, acked: a.level === "caution", since: Date.now() });
       ring(a);
     }
     render();
@@ -202,12 +204,14 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
   let mobSureUntil = 0; // Clear MOB pressed once: "Sure?" until then (confirmMob)
   function render() {
     banner.innerHTML = "";
-    const byLevel = (a, b) => (a[1].level === b[1].level ? a[1].since - b[1].since : a[1].level === "alarm" ? -1 : 1);
+    const rank = { alarm: 0, warn: 1, caution: 2 };
+    const byLevel = (a, b) => (a[1].level === b[1].level ? a[1].since - b[1].since : (rank[a[1].level] ?? 1) - (rank[b[1].level] ?? 1));
     // Unacknowledged alarms (and the MOB) are stacked, never overlapping, so none is hidden.
     // Once silenced they move to the Alarms list; one steady row keeps them in view.
     const all = entries();
     const list = all.filter(([id, a]) => !a.acked || id === "mob").sort(byLevel);
-    const silenced = all.filter(([id, a]) => a.acked && id !== "mob").sort(byLevel);
+    // (cautions are never silenced: they are listed in the top bar and the Alarms list)
+    const silenced = all.filter(([id, a]) => a.acked && id !== "mob" && a.level !== "caution").sort(byLevel);
     banner.hidden = !list.length && !silenced.length;
     for (const [id, a] of list) {
       const row = document.createElement("div");
@@ -251,7 +255,7 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
       const li = document.createElement("li");
       li.className = `al-${a.level}${a.acked ? " acked" : ""}`;
       const t = new Date(a.since).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-      li.innerHTML = `<span class="al-lv">${a.level === "alarm" ? "Alarm" : "Warning"}</span><span class="grow"><b>${esc(a.text)}</b>${a.detail ? `<br><small>${esc(a.detail)}</small>` : ""}</span><span class="wx-note">${t}${a.heldUntil ? " · dismissed for a minute" : a.acked ? " · silenced" : ""}</span>` +
+      li.innerHTML = `<span class="al-lv">${a.level === "alarm" ? "Alarm" : a.level === "caution" ? "Caution" : "Warning"}</span><span class="grow"><b>${esc(a.text)}</b>${a.detail ? `<br><small>${esc(a.detail)}</small>` : ""}</span><span class="wx-note">${t}${a.heldUntil ? " · dismissed for a minute" : a.acked ? " · silenced" : ""}</span>` +
         (a.acked ? "" : '<button data-act="ack">Silence</button>') +
         (a.dismiss && id !== "mob" && !a.heldUntil ? `<button data-act="dismiss" title="${esc(a.dismissTitle || "Dismiss")}">${esc(a.dismissLabel || "Dismiss")}</button>` : "");
       li.querySelector('[data-act="ack"]')?.addEventListener("click", () => ack(id));
