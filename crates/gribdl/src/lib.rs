@@ -657,6 +657,17 @@ pub fn estimate_bytes(req: &Request) -> u64 {
     ((nx * ny * 1.4 + 200.0) * fields as f64 * steps) as u64
 }
 
+/// [`client`] over IPv4 only: for a server whose IPv6 address doesn't answer from some
+/// networks (a browser falls back to IPv4 by itself; this is the fallback here).
+pub(crate) fn client_v4() -> Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .user_agent(concat!("TweedPlot/", env!("CARGO_PKG_VERSION"), " (marine chart plotter; +https://tweedsmarine.nz)"))
+        .timeout(Duration::from_secs(120))
+        .local_address(std::net::IpAddr::from([0u8, 0, 0, 0]))
+        .build()
+        .map_err(|e| Error::Http(e.to_string()))
+}
+
 /// An error with its causes: reqwest's own message is only "error sending request for url (…)",
 /// and the reason (timed out, connection refused, the name not found, a certificate problem) is
 /// in its source chain. Without it a failed download can't be told apart from another.

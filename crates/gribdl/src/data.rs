@@ -139,14 +139,12 @@ pub fn etopo(area: [f64; 4], arcsec: u32, progress: &(dyn Fn(u64, u64) + Sync), 
             return Err(Error::Cancelled);
         }
         let url = etopo_url(pw, s, pe, n, stride);
-        // one more try after a network failure (a dropped connection or a slow start at the
-        // server); an answer from the server, even an error, is not tried again
+        // one more try after a network failure, over IPv4: the server has an IPv6 address that
+        // doesn't answer from some networks (10060, timed out, while a browser gets through by
+        // falling back to IPv4). An answer from the server, even an error, is not tried again.
         let r = match c.get(&url).send() {
             Ok(r) => r,
-            Err(_) if !cancel.load(Ordering::Relaxed) => {
-                std::thread::sleep(std::time::Duration::from_secs(3));
-                c.get(&url).send().map_err(|e| Error::Http(crate::chain(&e)))?
-            }
+            Err(_) if !cancel.load(Ordering::Relaxed) => crate::client_v4()?.get(&url).send().map_err(|e| Error::Http(crate::chain(&e)))?,
             Err(e) => return Err(Error::Http(crate::chain(&e))),
         };
         if !r.status().is_success() {

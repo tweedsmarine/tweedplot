@@ -128,7 +128,8 @@ function card(title) {
  * code, are left alone ("-41.26182" once became "-41.26,182" in a failed download's URL).
  */
 export function groupDigits(t) {
-  return String(t).replace(/(^|[\s(])(\d{5,})(?=$|[\s),;:!?]|\.(?!\d))/g, (_, pre, d) => pre + Number(d).toLocaleString());
+  return String(t).replace(/(^|[\s(])(\d{5,})(?=$|[\s),;:!?]|\.(?!\d))/g, (m, pre, d, at, all) =>
+    /error\s*$|code\s*$/i.test(all.slice(0, at + pre.length)) ? m : pre + Number(d).toLocaleString());
 }
 
 /** A job on a card: progress while it runs, then its result. */
