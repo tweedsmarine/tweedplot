@@ -130,7 +130,7 @@ export function setupOwnStatus(el, { inst, skyEl = null }) {
   listen("nmea-status", ({ payload: p }) => {
     if (!p?.id) return;
     const was = inputs.get(p.id);
-    const valid = p.valid_sentences ?? 0;
+    const valid = p.validSentences ?? p.valid_sentences ?? 0; // (sent in camelCase)
     inputs.set(p.id, { state: p.state, valid, at: !was || valid > was.valid ? (valid ? Date.now() : 0) : was.at });
   }).catch(() => {});
   listen("nmea-mux-status", ({ payload: p }) => { groupSources = p?.groupSources || {}; }).catch(() => {});
