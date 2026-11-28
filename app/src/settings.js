@@ -221,7 +221,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
   syncTransportFields();
 
   async function scanPorts(selectedOverride = portSelect.value) {
-    const selected = selectedOverride;
+    const selected = typeof selectedOverride === "string" ? selectedOverride : portSelect.value;
     try {
       const ports = await invoke("nmea_ports");
       portSelect.replaceChildren(new Option("Select a COM port", ""));
@@ -237,7 +237,8 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       showSourceStatus(`Could not scan serial ports: ${error}`, "bad");
     }
   }
-  document.getElementById("nmea-scan-ports").addEventListener("click", scanPorts);
+  // (not addEventListener("click", scanPorts): the click event would arrive as the port to keep)
+  document.getElementById("nmea-scan-ports").addEventListener("click", () => scanPorts());
 
   function resetSourceForm() {
     editingId = null;
