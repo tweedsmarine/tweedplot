@@ -830,7 +830,7 @@ export function setupWeather(map, layers) {
     const gsum = document.querySelector("#side-wx-gribs .sp-wx-gribs-sum");
     if (gsum) gsum.textContent = loaded.size ? `· ${loaded.size}${display ? ` · ${loaded.get(display)?.name ?? ""}` : ""}` : "· none";
     document.getElementById("side-wx-gribs")?.classList.toggle("warn", !!outside);
-    document.getElementById("side")?.classList.toggle("no-grib", !loaded.size); // nothing to step through, time or compare
+    for (const id of ["side", "work"]) document.getElementById(id)?.classList.toggle("no-grib", !loaded.size); // nothing to step through, time or compare
     $("side-wx-start").disabled = !span;
     $("side-wx-end").disabled = !span;
     $("side-wx-now").disabled = !times.length;

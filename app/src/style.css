@@ -259,7 +259,7 @@ details.dcard.flash { animation: plan-flash 1.6s ease-out; }
 #targets-btn::after { content: "Targets"; }
 #clear-track::after { content: "Clear"; }
 #shot-btn::after { content: "Capture"; }
-#tools-btn::after { content: "Left"; }
+#work-btn::after { content: "Left"; }
 #palette-btn::after { content: "Day"; }
 html[data-palette="bright"] #palette-btn::after { content: "Bright"; }
 html[data-palette="dusk"] #palette-btn::after { content: "Dusk"; }
@@ -673,13 +673,13 @@ table.gt-table tr.gt-best td.nm { font-weight: 700; }
 #rt-marklist .rnd input { width: 64px; font-size: 12px; padding: 1px 3px; }
 /* in the narrow data panel (Planning's Plan section) the rounding choice and radius take a line of their own,
    the full width, under the name and the ↑ ↓ ✕ buttons (the choice was cut to "Pass th") */
-#side #rt-marklist li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; column-gap: 4px; align-items: center; }
-#side #rt-marklist li > .main { display: contents; }
-#side #rt-marklist li > .num { grid-row: 1 / 3; }
-#side #rt-marklist li > .main > b { grid-column: 2; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#side #rt-marklist li > .main > small { grid-column: 2 / -1; grid-row: 2; }
-#side #rt-marklist li > .main > .rnd { grid-column: 1 / -1; grid-row: 3; }
-#side #rt-marklist li.empty { display: block; }
+:is(#side, #work) #rt-marklist li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; column-gap: 4px; align-items: center; }
+:is(#side, #work) #rt-marklist li > .main { display: contents; }
+:is(#side, #work) #rt-marklist li > .num { grid-row: 1 / 3; }
+:is(#side, #work) #rt-marklist li > .main > b { grid-column: 2; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:is(#side, #work) #rt-marklist li > .main > small { grid-column: 2 / -1; grid-row: 2; }
+:is(#side, #work) #rt-marklist li > .main > .rnd { grid-column: 1 / -1; grid-row: 3; }
+:is(#side, #work) #rt-marklist li.empty { display: block; }
 
 /* ---------- user manual (manual.js) ---------- */
 #manual {
@@ -1743,8 +1743,8 @@ html:is([data-palette="night-red"], [data-palette="night-green"]) #mar-scale .ma
 /* ---------- the data panel (sidepanel.js): beside the chart, never over it ----------
    Sizes in millimetres from the screen calibration (--pxmm, CSS px per mm), times the text
    size chosen for the viewing distance (--sp-k): --u is one millimetre at that size. */
-#side, #side-strip { --u: calc(var(--pxmm, 3.78) * var(--sp-k, 1) * 1px); }
-#side {
+:is(#side, #work), #side-strip { --u: calc(var(--pxmm, 3.78) * var(--sp-k, 1) * 1px); }
+:is(#side, #work) {
   position: absolute; top: 0; bottom: 0; right: 0; width: var(--side-w); z-index: 5; box-sizing: border-box;
   display: flex; flex-direction: column; background: var(--container-background-color); color: var(--tile-ink); border-left: 1px solid var(--border-outline-color);
   font-variant-numeric: tabular-nums; user-select: none;
@@ -1752,8 +1752,8 @@ html:is([data-palette="night-red"], [data-palette="night-green"]) #mar-scale .ma
      scrolls and the alerts stay pinned at its foot (.sp-alerts), so Silence can always be reached */
   overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
 }
-html.side-left #side { right: auto; left: calc(var(--rail-w) + var(--drawer-x)); border-left: 0; border-right: 1px solid var(--border-outline-color); }
-#side[hidden], #side-strip[hidden] { display: none; }
+html.side-left :is(#side, #work) { right: auto; left: calc(var(--rail-w) + var(--drawer-x)); border-left: 0; border-right: 1px solid var(--border-outline-color); }
+:is(#side, #work)[hidden], #side-strip[hidden] { display: none; }
 .sp-grip { position: absolute; top: 0; bottom: 0; left: 0; width: 6px; cursor: ew-resize; z-index: 2; touch-action: none; }
 html.side-left .sp-grip { left: auto; right: 0; }
 .sp-grip:hover { background: color-mix(in srgb, var(--selected-enabled-background-color) 35%, transparent); }
@@ -1764,11 +1764,11 @@ html.side-left .sp-grip { left: auto; right: 0; }
 .sp-status .st-goto { color: var(--base-purple-500); font-weight: 700; }
 .sp-head button { flex: none; min-width: 28px; min-height: var(--btn-h); width: auto; padding: 0 calc(1 * var(--u)); background: none; border: 0; color: var(--tile-quiet); font-size: calc(3.2 * var(--u)); line-height: 1.2; }
 .sp-head button:hover { color: var(--tile-ink); }
-#side.editing .sp-edit { color: var(--base-yellow-500); }
+:is(#side, #work).editing .sp-edit { color: var(--base-yellow-500); }
 /* MOB, Drop and Anchor live here while the panel is shown (sidepanel.js moves them) */
 /* one even gap (--sp-gap) above and below the display buttons, below MOB/Drop/Anchor and between
    them; their black and white rings stand 4 px outside them, so that is added (8 px between two) */
-#side { --sp-gap: calc(1.5 * var(--u)); }
+:is(#side, #work) { --sp-gap: calc(1.5 * var(--u)); }
 .sp-actions { display: flex; gap: 8px; padding: 6px calc(1.5 * var(--u)); border-bottom: 1px solid var(--border-outline-color); }
 .sp-actions:empty { display: none; }
 :is(.sp-actions, .ss-actions) :is(#mob-btn, #drop-btn, #anchor-btn) { position: static; flex: 1; min-width: 0; height: calc(8 * var(--u)); min-height: 0; padding: 0 4px; font-size: calc(3.4 * var(--u)); }
@@ -1785,7 +1785,7 @@ html.side-left .sp-grip { left: auto; right: 0; }
 .sp-row .sd.port { color: var(--alert-alarm-color); } .sp-row .sd.stbd { color: var(--base-mint-500); }
 .sp-row .v { flex: 1 0 auto; text-align: right; font-size: calc(4.2 * var(--u)); font-weight: 700; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-row.wide .v { white-space: normal; }
-#side .sp-row[data-k="CPOS"] .v { min-height: calc(4.2 * var(--u) * 1.15 * 2); }
+:is(#side, #work) .sp-row[data-k="CPOS"] .v { min-height: calc(4.2 * var(--u) * 1.15 * 2); }
 .sp-row .v .u { font-size: 0.55em; font-weight: 500; color: var(--tile-quiet); margin-left: 0.15em; }
 .sp-row.own .v { font-size: calc(5 * var(--u)); }
 .sp-row.own.wide .v { font-size: calc(4.2 * var(--u)); }
@@ -1798,11 +1798,11 @@ html.side-left .sp-grip { left: auto; right: 0; }
 .sp-row.has-hist { cursor: context-menu; }
 /* sections in between scroll; the own ship above and the alerts below stay put */
 .sp-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-#side .sp-body > .dcard[data-title="Plan"] { }
-#side .sp-body > .dcard[data-title="Plan"] :is(button, select, input:not([type="checkbox"])) { background: var(--container-background-color); color: var(--tile-ink); border: 1px solid var(--normal-enabled-border-color); }
-#side .sp-body > .dcard[data-title="Plan"] input::placeholder { color: var(--tile-quiet); }
-#side .sp-body > .dcard[data-title="Plan"] .wx-row button.armed { background: var(--base-yellow-100); border-color: var(--alert-caution-color); color: var(--element-neutral-color); }
-#side .sp-body > .dcard[data-title="Plan"] .list li.active { background: var(--container-section-color); }
+:is(#side, #work) .sp-body > .dcard[data-title="Plan"] { }
+:is(#side, #work) .sp-body > .dcard[data-title="Plan"] :is(button, select, input:not([type="checkbox"])) { background: var(--container-background-color); color: var(--tile-ink); border: 1px solid var(--normal-enabled-border-color); }
+:is(#side, #work) .sp-body > .dcard[data-title="Plan"] input::placeholder { color: var(--tile-quiet); }
+:is(#side, #work) .sp-body > .dcard[data-title="Plan"] .wx-row button.armed { background: var(--base-yellow-100); border-color: var(--alert-caution-color); color: var(--element-neutral-color); }
+:is(#side, #work) .sp-body > .dcard[data-title="Plan"] .list li.active { background: var(--container-section-color); }
 .sp-sec { border-bottom: 1px solid var(--border-outline-color); }
 .sp-sec h4, .sp-mob h4 { display: flex; align-items: center; gap: calc(0.8 * var(--u)); margin: 0; padding: calc(0.8 * var(--u)) calc(1.5 * var(--u)) 0; font-size: calc(2.5 * var(--u)); font-weight: 700; color: var(--element-inactive-color); text-transform: uppercase; letter-spacing: .06em; cursor: pointer; }
 .sp-sec h4 .sp-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1828,9 +1828,9 @@ html[data-view="plan"] #side-wx-source { display: none; }
 .sp-mob h4 { color: var(--element-active-color); cursor: default; padding-bottom: 0; }
 .sp-mob[hidden] { display: none; }
 /* editing (✎) */
-#side.editing .sp-sec { outline: 1px dashed color-mix(in srgb, var(--alert-caution-color) 35%, transparent); outline-offset: -2px; }
-#side.editing .sp-row { cursor: pointer; }
-#side.editing .sp-row:hover { background: color-mix(in srgb, var(--container-global-color) 6%, transparent); }
+:is(#side, #work).editing .sp-sec { outline: 1px dashed color-mix(in srgb, var(--alert-caution-color) 35%, transparent); outline-offset: -2px; }
+:is(#side, #work).editing .sp-row { cursor: pointer; }
+:is(#side, #work).editing .sp-row:hover { background: color-mix(in srgb, var(--container-global-color) 6%, transparent); }
 .sp-tools { display: flex; gap: 2px; flex: none; }
 .sp-tools button, .sp-addrow, .sp-addsec button { flex: none; width: auto; min-height: 0; padding: 1px 6px; font-size: calc(2.4 * var(--u)); background: var(--container-background-color); color: var(--tile-ink); border: 1px solid var(--normal-enabled-border-color); border-radius: 4px; }
 input.sp-title { flex: 1; min-width: 0; font-size: calc(2.6 * var(--u)); padding: 1px 4px; background: var(--container-background-color); color: var(--tile-ink); border: 1px solid var(--normal-enabled-border-color); border-radius: 4px; text-transform: none; }
@@ -1872,13 +1872,13 @@ html.weather-focus #side-strip :is(#mob-btn, #drop-btn, #anchor-btn) { height: c
 html.weather-focus #side-strip .sp-row.own .v { font-size: calc(5 * var(--u) * var(--ss-k, 1)); }
 html.weather-focus #side-strip .sp-row .l { font-size: calc(2.7 * var(--u) * var(--ss-k, 1)); }
 html.weather-focus #side-strip .ss-show { display: none; }
-html.weather-focus #side .sp-body:not([hidden]) { display: flex; flex-direction: column; }
-html.weather-focus #side .sp-body > * { flex-shrink: 0; }
+html.weather-focus :is(#side, #work) .sp-body:not([hidden]) { display: flex; flex-direction: column; }
+html.weather-focus :is(#side, #work) .sp-body > * { flex-shrink: 0; }
 html.side-narrow.weather-focus:not(.side-left) :is(#side-strip, #dock) { right: var(--side-w); }
 html.side-narrow.weather-focus.side-left :is(#side-strip, #dock) { left: calc(var(--rail-w) + var(--drawer-x) + var(--side-w)); }
 html.weather-focus .ss-alerts #alarm-banner:has(.alarm ~ .alarm)::after { content: "+ more · open alerts"; }
 .sp-env-tabs { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--border-outline-color); }
-.sp-env-tabs[hidden], #side .sp-body[hidden], .sp-env-data[hidden] { display: none; }
+.sp-env-tabs[hidden], :is(#side, #work) .sp-body[hidden], .sp-env-data[hidden] { display: none; }
 .sp-env-tabs button { flex: 1; min-height: var(--btn-h); background: var(--container-background-color); color: var(--tile-ink); border: 1px solid var(--normal-enabled-border-color); }
 .sp-env-tabs button[aria-pressed="true"] { background: var(--accent); color: var(--on-selected-active-color); }
 .sp-env-data { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px; color: var(--tile-ink); }
@@ -1893,28 +1893,28 @@ html[data-view="env"] .env-past-analysis { display: block; }
 html[data-view="env"] .env-start { display: block; }
 .env-seabed label { display: block; padding: 4px 0; }
 /* Environment controls are deliberately more compact than the navigation and safety controls. */
-html[data-view="env"] #side { container-type: inline-size; }
-html[data-view="env"] #side .sp-env-tabs { padding: 3px 6px; }
-html[data-view="env"] #side .sp-env-tabs button,
-html[data-view="env"] #side .sp-wx-transport button { min-height: var(--btn-h); padding: 2px; }
-html[data-view="env"] #side .sp-wx-clock input[type="range"] { min-height: 24px; }
-html[data-view="env"] #side .sp-weather > summary { padding: 3px 6px; }
-html[data-view="env"] #side #side-weather[open] #side-weather-state,
-html[data-view="env"] #side #side-wx-source,
-html[data-view="env"] #side #wxp-data { display: none; }
-html[data-view="env"] #side :is(#wxp, .wxp-compare) { font-size: calc(2.8 * var(--u)); }
-html[data-view="env"] #side #wxp { padding: 2px 6px; }
-html[data-view="env"] #side :is(.sp-env-tabs button, #side-route-wx) { font-size: calc(2.8 * var(--u)); }
-html[data-view="env"] #side #wxp :is(button, select, input[type="number"]),
-html[data-view="env"] #side .wxp-compare :is(#wx-point th, .seapoint, .seapoint .src) { font-size: inherit; }
-html[data-view="env"] #side .wxp-compare > summary { font-weight: 600; }
-html[data-view="env"] #side #wxp :is(.wx-note, .seafilter .vals) { font-size: calc(2.5 * var(--u)); }
-#side #side-wx-clock .seafilter .vals { font-size: calc(2.5 * var(--u)); }
-html[data-view="env"] #side #wxp .wxp-row { min-height: 28px; }
-html[data-view="env"] #side #wxp .wxp-body :is(button, select),
-html[data-view="env"] #side #wxp .seafilter .filter-actions button { min-height: 28px; }
-html[data-view="env"] #side #wxp details { padding: 1px 0; }
-html[data-view="env"] #side .env-seabed label { padding: 2px 0; }
+html[data-view="env"] :is(#side, #work) { container-type: inline-size; }
+html[data-view="env"] :is(#side, #work) .sp-env-tabs { padding: 3px 6px; }
+html[data-view="env"] :is(#side, #work) .sp-env-tabs button,
+html[data-view="env"] :is(#side, #work) .sp-wx-transport button { min-height: var(--btn-h); padding: 2px; }
+html[data-view="env"] :is(#side, #work) .sp-wx-clock input[type="range"] { min-height: 24px; }
+html[data-view="env"] :is(#side, #work) .sp-weather > summary { padding: 3px 6px; }
+html[data-view="env"] :is(#side, #work) #side-weather[open] #side-weather-state,
+html[data-view="env"] :is(#side, #work) #side-wx-source,
+html[data-view="env"] :is(#side, #work) #wxp-data { display: none; }
+html[data-view="env"] :is(#side, #work) :is(#wxp, .wxp-compare) { font-size: calc(2.8 * var(--u)); }
+html[data-view="env"] :is(#side, #work) #wxp { padding: 2px 6px; }
+html[data-view="env"] :is(#side, #work) :is(.sp-env-tabs button, #side-route-wx) { font-size: calc(2.8 * var(--u)); }
+html[data-view="env"] :is(#side, #work) #wxp :is(button, select, input[type="number"]),
+html[data-view="env"] :is(#side, #work) .wxp-compare :is(#wx-point th, .seapoint, .seapoint .src) { font-size: inherit; }
+html[data-view="env"] :is(#side, #work) .wxp-compare > summary { font-weight: 600; }
+html[data-view="env"] :is(#side, #work) #wxp :is(.wx-note, .seafilter .vals) { font-size: calc(2.5 * var(--u)); }
+:is(#side, #work) #side-wx-clock .seafilter .vals { font-size: calc(2.5 * var(--u)); }
+html[data-view="env"] :is(#side, #work) #wxp .wxp-row { min-height: 28px; }
+html[data-view="env"] :is(#side, #work) #wxp .wxp-body :is(button, select),
+html[data-view="env"] :is(#side, #work) #wxp .seafilter .filter-actions button { min-height: 28px; }
+html[data-view="env"] :is(#side, #work) #wxp details { padding: 1px 0; }
+html[data-view="env"] :is(#side, #work) .env-seabed label { padding: 2px 0; }
 
 /* the cursor readout, in the panel above the alerts (or on the line under the chart) */
 .sp-cursor { flex: none; padding: calc(0.6 * var(--u)) calc(1.5 * var(--u)); border-top: 1px solid var(--border-outline-color); min-height: calc(3.4 * var(--u)); }
@@ -1958,8 +1958,8 @@ html[data-view="env"] #side .env-seabed label { padding: 2px 0; }
 .sp-row.act:hover { background: color-mix(in srgb, var(--container-global-color) 5%, transparent); }
 .sp-tools button.on { background: var(--accent); border-color: var(--accent); }
 /* narrow screens: the panel slides over the chart's edge, with a shadow to say it is on top */
-html.side-narrow #side { z-index: 12; box-shadow: -4px 0 16px rgba(0,0,0,.45); max-width: 92vw; }
-html.side-narrow.side-left #side { box-shadow: 4px 0 16px rgba(0,0,0,.45); }
+html.side-narrow :is(#side, #work) { z-index: 12; box-shadow: -4px 0 16px rgba(0,0,0,.45); max-width: 92vw; }
+html.side-narrow.side-left :is(#side, #work) { box-shadow: 4px 0 16px rgba(0,0,0,.45); }
 
 /* the alerts on the line under the chart (panel hidden): the newest one, one line, with its
    buttons; the rest are counted. Click the text for its place, or show the panel for them all. */
@@ -1993,10 +1993,10 @@ html.side-strip body:has(.ss-alerts .alarm:not(.warn):not(.acked):not(.summary))
 .sp-views button { flex: none; width: 38px; min-height: var(--btn-h); padding: 0; display: grid; place-items: center; }
 .sp-views svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sp-views svg .fill { fill: currentColor; }
-#side select.sp-disp { flex: 1; min-width: 0; min-height: var(--btn-h); border-radius: 5px; background: var(--container-background-color); color: var(--tile-ink, var(--element-active-color)); border: 1px solid var(--btn-line); font-size: 13px; font-weight: 600; padding: 0 4px; }
-#side select.sp-disp.warn { border-color: var(--alert-caution-color); color: var(--base-yellow-500); }
+:is(#side, #work) select.sp-disp { flex: 1; min-width: 0; min-height: var(--btn-h); border-radius: 5px; background: var(--container-background-color); color: var(--tile-ink, var(--element-active-color)); border: 1px solid var(--btn-line); font-size: 13px; font-weight: 600; padding: 0 4px; }
+:is(#side, #work) select.sp-disp.warn { border-color: var(--alert-caution-color); color: var(--base-yellow-500); }
 .sp-disp[hidden], .sp-std[hidden] { display: none; }
-#side .sp-std { flex: none; min-height: var(--btn-h); padding: 0 8px; font-weight: 700; }
+:is(#side, #work) .sp-std { flex: none; min-height: var(--btn-h); padding: 0 8px; font-weight: 700; }
 .sp-disp-note { padding: 2px calc(1.5 * var(--u)) 0; font-size: 12px; color: var(--tile-quiet); }
 .sp-disp-note:empty { display: none; }
 .sp-disp-note.warn { color: var(--base-yellow-500); }
@@ -2117,66 +2117,66 @@ body:has(.sp-sec:not(.collapsed) #side-wx-clock[open] #side-wx-key:not([hidden])
    is the chosen one or switched on (active), and a dimmed look when it cannot be pressed. The app's one
    height (--btn-h, 28 px): compact, and still a fair target for a mouse on a moving boat. MOB, Drop and the
    anchor keep their own larger style. */
-#side {
+:is(#side, #work) {
   --btn-on: var(--accent);
 }
-#side :is(.sp-views, .sp-disp, .sp-env-tabs, .sp-wx-transport, .sp-routewx, #wxp, .sp-env-data, .sp-weather) button:not(.wxp-chip),
-#side #side-route-wx,
-html[data-view="env"] #side :is(.sp-env-tabs, .sp-wx-transport) button,
-html[data-view="env"] #side #wxp .wxp-body :is(button, select),
-html[data-view="env"] #side #wxp .seafilter .filter-actions button {
+:is(#side, #work) :is(.sp-views, .sp-disp, .sp-env-tabs, .sp-wx-transport, .sp-routewx, #wxp, .sp-env-data, .sp-weather) button:not(.wxp-chip),
+:is(#side, #work) #side-route-wx,
+html[data-view="env"] :is(#side, #work) :is(.sp-env-tabs, .sp-wx-transport) button,
+html[data-view="env"] :is(#side, #work) #wxp .wxp-body :is(button, select),
+html[data-view="env"] :is(#side, #work) #wxp .seafilter .filter-actions button {
   min-height: var(--btn-h); padding: 2px 8px; border-radius: 5px; box-sizing: border-box;
   background: var(--btn-bg); color: var(--tile-ink, var(--element-active-color)); border: 1px solid var(--btn-line);
   font-size: calc(2.8 * var(--u, 4px)); font-weight: 600; line-height: 1.15; cursor: pointer;
 }
-#side :is(.sp-views, .sp-disp, .sp-env-tabs, .sp-wx-transport, .sp-routewx, #wxp, .sp-env-data, .sp-weather) button:not(.wxp-chip):hover:not(:disabled, .on, [aria-pressed="true"]),
-#side #side-route-wx:hover:not(:disabled, .on), #side #wxp .wxp-chip:hover:not(.on) { background: var(--btn-bg-hover); }
-#side :is(.sp-views, .sp-disp, .sp-env-tabs, .sp-wx-transport, .sp-routewx, #wxp, .sp-env-data, .sp-weather) button:is(.on, [aria-pressed="true"]):not(.wxp-chip),
-#side #side-route-wx:is(.on, [aria-pressed="true"]),
-html[data-view="env"] #side :is(.sp-env-tabs) button:is(.on, [aria-pressed="true"]) {
+:is(#side, #work) :is(.sp-views, .sp-disp, .sp-env-tabs, .sp-wx-transport, .sp-routewx, #wxp, .sp-env-data, .sp-weather) button:not(.wxp-chip):hover:not(:disabled, .on, [aria-pressed="true"]),
+:is(#side, #work) #side-route-wx:hover:not(:disabled, .on), :is(#side, #work) #wxp .wxp-chip:hover:not(.on) { background: var(--btn-bg-hover); }
+:is(#side, #work) :is(.sp-views, .sp-disp, .sp-env-tabs, .sp-wx-transport, .sp-routewx, #wxp, .sp-env-data, .sp-weather) button:is(.on, [aria-pressed="true"]):not(.wxp-chip),
+:is(#side, #work) #side-route-wx:is(.on, [aria-pressed="true"]),
+html[data-view="env"] :is(#side, #work) :is(.sp-env-tabs) button:is(.on, [aria-pressed="true"]) {
   background: var(--btn-on); color: var(--on-selected-active-color); border: 1px solid var(--border-divider-color);
 }
-#side button:disabled { opacity: .45; cursor: default; }
-#side :is(#wxp, .sp-env-data) select { min-height: var(--btn-h); border-radius: 6px; background: var(--container-background-color); color: var(--tile-ink, var(--element-active-color)); border: 1px solid var(--btn-line); font-size: calc(2.8 * var(--u, 4px)); }
+:is(#side, #work) button:disabled { opacity: .45; cursor: default; }
+:is(#side, #work) :is(#wxp, .sp-env-data) select { min-height: var(--btn-h); border-radius: 6px; background: var(--container-background-color); color: var(--tile-ink, var(--element-active-color)); border: 1px solid var(--btn-line); font-size: calc(2.8 * var(--u, 4px)); }
 /* the chips: the same fills, rounder, a little lower */
-#side #wxp .wxp-chip { min-height: var(--chip-h); padding: 2px 10px; border-radius: 12px; background: var(--btn-bg); border: 1px solid var(--btn-line); font-size: calc(2.8 * var(--u, 4px)); font-weight: 600; }
-#side #wxp .wxp-chip.on { background: var(--btn-on); color: var(--on-selected-active-color); border-color: var(--border-divider-color); }
+:is(#side, #work) #wxp .wxp-chip { min-height: var(--chip-h); padding: 2px 10px; border-radius: 12px; background: var(--btn-bg); border: 1px solid var(--btn-line); font-size: calc(2.8 * var(--u, 4px)); font-weight: 600; }
+:is(#side, #work) #wxp .wxp-chip.on { background: var(--btn-on); color: var(--on-selected-active-color); border-color: var(--border-divider-color); }
 /* rows of equal buttons share the width; a button alone on a row takes all of it, so it is not missed */
-#side :is(.sp-views, .sp-env-tabs, .sp-wx-transport) { gap: 4px; }
+:is(#side, #work) :is(.sp-views, .sp-env-tabs, .sp-wx-transport) { gap: 4px; }
 /* the chart detail keeps room for its longest name ("Standard"): the view icons give way first */
-#side .sp-viewbar .sp-views { flex: 1 1 auto; min-width: 0; }
-#side .sp-viewbar .sp-views button:not(.wxp-chip) { flex: 1 1 0; width: auto; min-width: 30px; max-width: 52px; padding: 0; }
-#side .sp-viewbar select.sp-disp { flex: 1 0 auto; min-width: 6.6em; }
-#side #side-route-wx { display: block; width: 100%; margin: 4px 0 2px; text-align: center; }
-#side .gf-acts button { min-height: var(--chip-h); padding: 2px 8px; }
-#side .gf-tools button { flex: 1 1 auto; }
+:is(#side, #work) .sp-viewbar .sp-views { flex: 1 1 auto; min-width: 0; }
+:is(#side, #work) .sp-viewbar .sp-views button:not(.wxp-chip) { flex: 1 1 0; width: auto; min-width: 30px; max-width: 52px; padding: 0; }
+:is(#side, #work) .sp-viewbar select.sp-disp { flex: 1 0 auto; min-width: 6.6em; }
+:is(#side, #work) #side-route-wx { display: block; width: 100%; margin: 4px 0 2px; text-align: center; }
+:is(#side, #work) .gf-acts button { min-height: var(--chip-h); padding: 2px 8px; }
+:is(#side, #work) .gf-tools button { flex: 1 1 auto; }
 
 /* Fold-out headings (Download GRIBs, Saildocs…): readable, and plainly something to press */
 details.sub summary { color: inherit; opacity: .9; font-weight: 600; }
-#side details.sub { border-top: 0; margin-top: 6px; padding-top: 0; }
-#side details.sub > summary {
+:is(#side, #work) details.sub { border-top: 0; margin-top: 6px; padding-top: 0; }
+:is(#side, #work) details.sub > summary {
   opacity: 1; padding: 7px 8px; border-radius: 6px; background: var(--btn-bg); border: 1px solid var(--btn-line);
   color: var(--tile-ink, var(--element-active-color)); font-size: calc(2.8 * var(--u, 4px)); font-weight: 700; text-transform: none; letter-spacing: 0;
 }
-#side details.sub[open] > summary { margin-bottom: 6px; background: var(--container-background-color); }
-#side #wxp details > summary, #side .sp-weather > summary { color: var(--tile-ink, var(--element-active-color)); font-weight: 700; }
+:is(#side, #work) details.sub[open] > summary { margin-bottom: 6px; background: var(--container-background-color); }
+:is(#side, #work) #wxp details > summary, :is(#side, #work) .sp-weather > summary { color: var(--tile-ink, var(--element-active-color)); font-weight: 700; }
 
-#side, #side-strip { }
+:is(#side, #work), #side-strip { }
 /* the last rows of Weather layers and filters: whole-width buttons, nothing running off the panel */
-#side #wxp .wxp-body > button { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 4px; }
-#side #wxp .wxp-presets { gap: 4px; }
+:is(#side, #work) #wxp .wxp-body > button { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 4px; }
+:is(#side, #work) #wxp .wxp-presets { gap: 4px; }
 /* the preset list on its own line; Save…, Delete and Species… share the line under it */
-#side #wxp .wxp-presets select { flex: 1 1 100%; min-width: 0; }
-#side #wxp .wxp-presets button { flex: 1 1 0; min-width: 0; }
+:is(#side, #work) #wxp .wxp-presets select { flex: 1 1 100%; min-width: 0; }
+:is(#side, #work) #wxp .wxp-presets button { flex: 1 1 0; min-width: 0; }
 /* scroll bars and the time slider on the dark surfaces: dim, so they do not glare in the night colours */
-#side, #side *, #side-strip, #side-strip * { scrollbar-color: var(--element-inactive-color) transparent; scrollbar-width: thin; }
-html:is([data-palette^="night"], [data-palette="iho-night"]) #side input[type="range"] { filter: brightness(0.55); }
+:is(#side, #work), :is(#side, #work) *, #side-strip, #side-strip * { scrollbar-color: var(--element-inactive-color) transparent; scrollbar-width: thin; }
+html:is([data-palette^="night"], [data-palette="iho-night"]) :is(#side, #work) input[type="range"] { filter: brightness(0.55); }
 /* the ring where the chart was clicked sits on the map, outside the night filter: its white edge goes dark */
 html:is([data-palette="iho-night"], [data-palette="dusk"][data-iho]) .ib-ring { border-color: #8a4c00; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.85); }
 /* buttons inside a list row (Get… beside a layer): the same fills, a little lower so the rows stay close */
 .ly-get { min-height: 28px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--btn-line); color: var(--btn-ink); background: var(--btn-bg); font-weight: 600; }
 .ly-get:hover { background: var(--btn-bg-hover); }
-#side #wxp-cmp-verify button { width: 100%; }
+:is(#side, #work) #wxp-cmp-verify button { width: 100%; }
 
 /* Instruments view: the way back to the other views, on the top row beside MOB */
 #inst-views { display: none; }
@@ -2203,8 +2203,8 @@ html[data-view="inst"] #inst-views button:hover { background: var(--selected-ena
 .sp-noalert { color: var(--element-neutral-color); }
 
 /* With no GRIB loaded there is nothing to step through, compare or route: hide those controls */
-#side.no-grib :is(#side-wx-time, .sp-wx-transport, .sp-routewx, #wxp-cmp-point, #wxp-cmp-point + h5, #wxp-cmp-verify, #wxp-cmp-show, #wxp-cmp-note) { display: none; }
-#side.no-grib #wxp-cmp h5 { display: none; }
+:is(#side, #work).no-grib :is(#side-wx-time, .sp-wx-transport, .sp-routewx, #wxp-cmp-point, #wxp-cmp-point + h5, #wxp-cmp-verify, #wxp-cmp-show, #wxp-cmp-note) { display: none; }
+:is(#side, #work).no-grib #wxp-cmp h5 { display: none; }
 
 svg.mg .mg-val { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--c-plot-halo); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 svg.mg .mg-marks { pointer-events: none; }
@@ -2229,7 +2229,7 @@ html.dock-right #dock header { gap: 4px; }
 html.dock-right :is(.dock-tabs, .dock-tools) { display: contents; }
 html.dock-right .dock-close { margin-left: auto; }
 /* filter buttons: small, all six across the panel */
-#side :is(#side-wx-clock, #wxp) .seafilter .filter-actions button { min-height: 28px; padding: 2px; }
+:is(#side, #work) :is(#side-wx-clock, #wxp) .seafilter .filter-actions button { min-height: 28px; padding: 2px; }
 .seafilter .vals .mid .bhi { margin-left: -6px; }
 /* Animated flow particles (flow.js): pale on the day chart; at night kept dim, and the inversions the
    night palettes apply to the chart are undone for them so they stay light lines, not black ones. */
@@ -2251,7 +2251,7 @@ html:is([data-palette="night-red"], [data-palette="night-green"]) .flow-canvas {
 .wx-profile[hidden] { display: none; }
 .wx-profile-head { margin-bottom: 4px; }
 .wx-profile-note { opacity: 0.85; }
-#side .wx-profile { padding: 0 calc(1.5 * var(--u, 4px)); }
+:is(#side, #work) .wx-profile { padding: 0 calc(1.5 * var(--u, 4px)); }
 .wx-profile-head { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sect-draw { margin: 8px 2px; font-size: 13px; }
 .wx-profile-btns { display: flex; gap: 4px; }
@@ -2309,13 +2309,13 @@ html:not(.dock-right) .dock-tools { flex-wrap: wrap; justify-content: flex-end; 
 .wxp-actions { display: flex; gap: 4px; margin-top: 4px; }
 .wxp-actions button { flex: 1 1 0; min-width: 0; white-space: nowrap; }
 /* the route's Plan card in the data panel (Planning): the panel's compact text, not the drawer's */
-#side .dcard[data-title="Plan"] { font-size: 13px; }
-#side .dcard[data-title="Plan"] > summary { min-height: var(--btn-h); padding: 2px calc(1.5 * var(--u)); }
-#side .dcard[data-title="Plan"] > summary .dc-title { font-size: 12px; }
-#side .dcard[data-title="Plan"] :is(button, select, input:not([type="checkbox"])) { font-size: 13px; min-height: var(--btn-h); }
-#side .dcard[data-title="Plan"] .wx-note, #side .dcard[data-title="Plan"] .hint { font-size: 12px; }
+:is(#side, #work) .dcard[data-title="Plan"] { font-size: 13px; }
+:is(#side, #work) .dcard[data-title="Plan"] > summary { min-height: var(--btn-h); padding: 2px calc(1.5 * var(--u)); }
+:is(#side, #work) .dcard[data-title="Plan"] > summary .dc-title { font-size: 12px; }
+:is(#side, #work) .dcard[data-title="Plan"] :is(button, select, input:not([type="checkbox"])) { font-size: 13px; min-height: var(--btn-h); }
+:is(#side, #work) .dcard[data-title="Plan"] .wx-note, :is(#side, #work) .dcard[data-title="Plan"] .hint { font-size: 12px; }
 /* Environment isn't for navigating and starts with Base: the list's amber is warning enough there */
-html[data-view="env"] #side .sp-disp-note { display: none; }
+html[data-view="env"] :is(#side, #work) .sp-disp-note { display: none; }
 
 /* Chart time: play and now beside the time, back and forward either side of the slider (and its timeline) */
 .sp-wx-when-row { display: flex; align-items: center; gap: 6px; }
@@ -2324,14 +2324,14 @@ html[data-view="env"] #side .sp-disp-note { display: none; }
 .sp-wx-slide { flex: 1; min-width: 0; }
 .sp-wx-slide input[type="range"] { width: 100%; min-height: var(--btn-h); margin: 0; }
 /* Explore and Get data as two small tabs */
-#side .sp-env-tabs { padding: 4px calc(1.5 * var(--u)) 0; gap: 0; border-bottom: 1px solid var(--border-outline-color); }
-#side .sp-env-tabs button, html[data-view="env"] #side .sp-env-tabs button { flex: none; min-height: var(--chip-h); padding: 2px 12px; font-size: 12px; border-radius: 5px 5px 0 0; border-bottom: 0; background: transparent; }
-#side .sp-env-tabs button[aria-pressed="true"], html[data-view="env"] #side .sp-env-tabs button[aria-pressed="true"] { background: var(--accent); color: var(--on-selected-active-color); border: 1px solid var(--accent); border-bottom: 0; }
+:is(#side, #work) .sp-env-tabs { padding: 4px calc(1.5 * var(--u)) 0; gap: 0; border-bottom: 1px solid var(--border-outline-color); }
+:is(#side, #work) .sp-env-tabs button, html[data-view="env"] :is(#side, #work) .sp-env-tabs button { flex: none; min-height: var(--chip-h); padding: 2px 12px; font-size: 12px; border-radius: 5px 5px 0 0; border-bottom: 0; background: transparent; }
+:is(#side, #work) .sp-env-tabs button[aria-pressed="true"], html[data-view="env"] :is(#side, #work) .sp-env-tabs button[aria-pressed="true"] { background: var(--accent); color: var(--on-selected-active-color); border: 1px solid var(--accent); border-bottom: 0; }
 /* Weather, Ocean or Seabed: a list */
 .env-start-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 13px; }
 .env-start-row select { flex: 1; min-width: 0; min-height: var(--btn-h); background: var(--container-background-color); color: var(--tile-ink, var(--element-active-color)); border: 1px solid var(--btn-line); border-radius: 5px; font-size: 13px; }
 /* Planning has Weather on route in the Plan card: not twice */
-html[data-view="plan"] #side .sp-routewx { display: none !important; }
+html[data-view="plan"] :is(#side, #work) .sp-routewx { display: none !important; }
 
 /* ---------- dark drawers ----------
    The drawers take the data panel's dark surface, so the rail, drawer and panel read as one
@@ -2464,10 +2464,10 @@ button.link-btn[hidden] { display: none; }
 #alarm-banner .alarm.warn button { color: var(--element-neutral-color); background: color-mix(in srgb, var(--container-global-color) 35%, transparent); border-color: rgba(0, 0, 0, 0.45); }
 #alarm-banner .alarm.warn .txt small { opacity: 1; }
 .al-active li.al-warn .al-lv { color: var(--element-neutral-color); }
-#drawer, #side { }
+#drawer, :is(#side, #work) { }
 #drawer :is(.wx-note.warn, .warn:not(button):not(.dcard)) { color: var(--base-yellow-500); }
-#side { }
-#side .wx-note { color: var(--tile-quiet); }
+:is(#side, #work) { }
+:is(#side, #work) .wx-note { color: var(--tile-quiet); }
 /* status dots: the shape says it as well as the colour */
 .dot { background: transparent; box-shadow: inset 0 0 0 2px var(--bad); }
 .dot.on, .dot.ok { background: var(--good); box-shadow: none; }
@@ -2647,7 +2647,7 @@ html.ob-shell #inst-views { display: none !important; }
    instrument "enhanced" colour (blue by day), the unit in the inactive colour; sections as
    OpenBridge accordion cards (sentence case, no capitals). Sizes stay TweedPlot's (scaled for the
    viewing distance). The highway's tiles and drawing in the same colours, with a grid that shows. */
-html.ob-shell #side { font-family: var(--global-typography-font-family, "Noto Sans"), sans-serif; }
+html.ob-shell :is(#side, #work) { font-family: var(--global-typography-font-family, "Noto Sans"), sans-serif; }
 html.ob-shell .sp-row .l { color: var(--element-neutral-color); font-weight: var(--global-typography-instrument-label-font-weight, 570); }
 html.ob-shell .sp-row .v { color: var(--instrument-enhanced-secondary-color); font-weight: var(--font-weight-semibold, 570); font-variant-numeric: tabular-nums; }
 html.ob-shell .sp-row .v .u { color: var(--element-inactive-color); font-weight: var(--font-weight-regular, 370); }
@@ -2796,7 +2796,7 @@ html.ob-shell.dock-right .dock-grip::after { width: 3px; height: 40px; }
 #ob-views .ob-ws.on { color: var(--element-active-color); background: var(--flat-enabled-background-color); box-shadow: inset 0 -3px var(--selected-enabled-background-color); border-radius: var(--ob-radius) var(--ob-radius) 0 0; }
 .ob-cmd { display: flex; align-items: center; height: var(--ob-top-h); }
 /* the chart detail beside the workspaces (the panel's row of view icons and the list is gone) */
-html.ob-shell #side .sp-viewbar, html.ob-shell #side .sp-disp-note { display: none; }
+html.ob-shell :is(#side, #work) .sp-viewbar, html.ob-shell :is(#side, #work) .sp-disp-note { display: none; }
 #ob-disp { display: flex; align-items: center; gap: 4px; margin-left: 14px; padding-left: 14px; border-left: 1px solid var(--border-divider-color); height: 28px; }
 html:is([data-view="inst"], [data-view="nmea"]) #ob-disp { display: none; }
 #ob-disp select.sp-disp { height: 32px; min-width: 7.5em; padding: 0 6px; border-radius: var(--ob-radius); border: 1px solid var(--border-outline-color);
@@ -2833,10 +2833,10 @@ html.ob-shell .sp-status.tight { font-size: 0.9em; letter-spacing: -0.01em; }
 
 /* ---------- inline actions in notes: "Route active: … [Stop navigating] to edit it" ---------- */
 .wx-note.rt-lock { line-height: 1.9; }
-.wx-note button.inline-act, #side .wx-note button.inline-act { display: inline-flex; align-items: center; vertical-align: baseline; height: auto; min-height: 0; width: auto; margin: 0 2px; padding: 1px 10px;
+.wx-note button.inline-act, :is(#side, #work) .wx-note button.inline-act { display: inline-flex; align-items: center; vertical-align: baseline; height: auto; min-height: 0; width: auto; margin: 0 2px; padding: 1px 10px;
   border-radius: var(--ob-radius, 4px); border: 1px solid var(--border-outline-color); background: var(--normal-enabled-background-color); color: var(--element-active-color);
   font: inherit; font-weight: var(--font-weight-semibold, 600); cursor: pointer; }
-.wx-note button.inline-act:hover, #side .wx-note button.inline-act:hover { background: var(--normal-hover-background-color); }
+.wx-note button.inline-act:hover, :is(#side, #work) .wx-note button.inline-act:hover { background: var(--normal-hover-background-color); }
 
 /* the Alarms drawer holds the settings: the active alarms are in the alert menu under the bell (obalerts.js hides their card) */
 html.ob-shell #al-active { display: none; }
@@ -2853,8 +2853,8 @@ html.ob-shell #al-active { display: none; }
 .hw-idle .hw-runway, .hw-idle .hw-steer-row { opacity: 0.45; }
 
 /* Environment: Explore and Get data as two separate buttons, with room between */
-html.ob-shell #side .sp-env-tabs { gap: 8px; padding: 8px calc(1.5 * var(--u)); }
-html.ob-shell #side .sp-env-tabs button, html.ob-shell[data-view="env"] #side .sp-env-tabs button { border-radius: var(--ob-radius, 4px); border: 1px solid var(--border-outline-color); }
+html.ob-shell :is(#side, #work) .sp-env-tabs { gap: 8px; padding: 8px calc(1.5 * var(--u)); }
+html.ob-shell :is(#side, #work) .sp-env-tabs button, html.ob-shell[data-view="env"] :is(#side, #work) .sp-env-tabs button { border-radius: var(--ob-radius, 4px); border: 1px solid var(--border-outline-color); }
 
 /* the Instruments view has no chart: its toolbar keeps the data link, Record, Capture and the panel buttons */
 html.ob-shell[data-view="inst"] :is(#ruler-btn, #ebl-btn, #shoot-btn, #haul-btn, #pb-tb, #readout-btn, #targets-btn, #clear-track) { display: none; }
@@ -3008,11 +3008,11 @@ html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-bo
 /* the MOB section is red: its heading, labels and readings in the colour made for text on the alarm
    colour (the alarm state's red value and its flashing would vanish into it) */
 /* (#side: the OpenBridge row rules, html.ob-shell .sp-row …, outrank a plain .sp-mob prefix) */
-#side .sp-mob h4, #side .sp-mob .sp-row .l, #side .sp-mob .sp-row .v, #side .sp-mob .sp-row.alarm .v, #side .sp-mob .sp-row .v .u, #side .sp-mob .sp-row .sd { color: var(--on-alarm-color); }
-#side .sp-mob .sp-row.alarm { animation: none; }
+:is(#side, #work) .sp-mob h4, :is(#side, #work) .sp-mob .sp-row .l, :is(#side, #work) .sp-mob .sp-row .v, :is(#side, #work) .sp-mob .sp-row.alarm .v, :is(#side, #work) .sp-mob .sp-row .v .u, :is(#side, #work) .sp-mob .sp-row .sd { color: var(--on-alarm-color); }
+:is(#side, #work) .sp-mob .sp-row.alarm { animation: none; }
 /* the layout's own highway, steering back to a MOB: opened and marked in the alarm colour */
-#side .sp-sec.mob-hw { outline: 2px solid var(--alert-alarm-color); outline-offset: -2px; }
-#side .sp-sec.mob-hw h4 { background: var(--alert-alarm-color); color: var(--on-alarm-color); padding-bottom: calc(0.6 * var(--u)); cursor: default; }
+:is(#side, #work) .sp-sec.mob-hw { outline: 2px solid var(--alert-alarm-color); outline-offset: -2px; }
+:is(#side, #work) .sp-sec.mob-hw h4 { background: var(--alert-alarm-color); color: var(--on-alarm-color); padding-bottom: calc(0.6 * var(--u)); cursor: default; }
 
 /* the position's quality and the inputs, under the own-ship block (ownstatus.js) */
 .sp-ownstat { padding: calc(0.6 * var(--u)) calc(1.5 * var(--u)) calc(0.8 * var(--u)); border-bottom: 2px solid var(--border-outline-color); font-size: calc(2.9 * var(--u)); line-height: 1.35; }
@@ -3021,17 +3021,17 @@ html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-bo
    labels where they don't fit beside them. Slim (about two thirds of narrow): every section one column,
    the type a little smaller */
 .t-part { white-space: nowrap; }
-#side.sp-1col .sp-own { grid-template-columns: 1fr; }
-#side.sp-1col .sp-row.own.wide { flex-wrap: wrap; column-gap: calc(0.8 * var(--u)); }
-#side.sp-1col .sp-row.own.wide .v { white-space: normal; flex: 1 1 auto; min-width: 0; }
-#side.sp-1col .os-in { white-space: normal; }
-#side.sp-1col .sp-row.own[data-k="TIME"] .t-part { display: inline-block; }
-#side.sp-slim .sp-sec.c2 .sp-rows { grid-template-columns: 1fr; }
-#side.sp-slim .sp-row.own .v { font-size: calc(4.4 * var(--u)); }
-#side.sp-slim .sp-row.own.wide .v { font-size: calc(3.8 * var(--u)); }
-#side.sp-slim .sp-row .v { font-size: calc(3.8 * var(--u)); }
-#side.sp-slim .sp-row .l { font-size: calc(2.5 * var(--u)); }
-html.ob-shell #side.sp-slim .sp-status { white-space: normal; overflow: visible; }
+:is(#side, #work).sp-1col .sp-own { grid-template-columns: 1fr; }
+:is(#side, #work).sp-1col .sp-row.own.wide { flex-wrap: wrap; column-gap: calc(0.8 * var(--u)); }
+:is(#side, #work).sp-1col .sp-row.own.wide .v { white-space: normal; flex: 1 1 auto; min-width: 0; }
+:is(#side, #work).sp-1col .os-in { white-space: normal; }
+:is(#side, #work).sp-1col .sp-row.own[data-k="TIME"] .t-part { display: inline-block; }
+:is(#side, #work).sp-slim .sp-sec.c2 .sp-rows { grid-template-columns: 1fr; }
+:is(#side, #work).sp-slim .sp-row.own .v { font-size: calc(4.4 * var(--u)); }
+:is(#side, #work).sp-slim .sp-row.own.wide .v { font-size: calc(3.8 * var(--u)); }
+:is(#side, #work).sp-slim .sp-row .v { font-size: calc(3.8 * var(--u)); }
+:is(#side, #work).sp-slim .sp-row .l { font-size: calc(2.5 * var(--u)); }
+html.ob-shell :is(#side, #work).sp-slim .sp-status { white-space: normal; overflow: visible; }
 .os-gnss { color: var(--element-active-color); font-variant-numeric: tabular-nums; border-radius: 3px; padding: 1px 4px; margin: 0 -4px; }
 .os-gnss .os-k { font-weight: 600; margin-right: 0.5em; color: var(--element-neutral-color, inherit); }
 .os-gnss.warn { background: var(--alert-warning-color); color: var(--on-warning-color, #000); }
@@ -3066,3 +3066,19 @@ html.ob-shell #side.sp-slim .sp-status { white-space: normal; overflow: visible;
 .rud-arc { position: relative; flex: 1 1 0; min-height: 0; width: 100%; overflow: hidden; }
 .rud-arc obc-rudder { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; max-height: none; aspect-ratio: auto; transform-origin: 0 0; }
 .rud-num { flex: none; padding-bottom: 1cqh; font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold, 570); line-height: 1.1; font-size: clamp(12px, min(17cqh, 9cqw), 64px); }
+
+/* ---------- Planning and Environment: their controls in a panel on the left ----------
+   Between the menu's drawers and the chart tools, which it pushes inwards (--side-lx is in --chart-l);
+   the data panel on the right does not move. Everything inside is styled as in the data panel. */
+#work { right: auto; left: calc(var(--rail-w) + var(--drawer-x)); width: var(--work-w, 250px); border-left: 0; border-right: 1px solid var(--border-outline-color); }
+html.work-on body { --side-lx: var(--work-w, 250px); }
+#work .wk-grip { left: auto; right: 0; }
+.wk-head { display: flex; align-items: center; gap: calc(1 * var(--u)); padding: calc(1 * var(--u)) calc(1.5 * var(--u)); border-bottom: 2px solid var(--border-outline-color); }
+.wk-title { flex: 1; min-width: 0; font-size: calc(3 * var(--u)); font-weight: 700; color: var(--element-active-color); }
+.wk-head button { flex: none; min-width: 28px; min-height: var(--btn-h); padding: 0 calc(1 * var(--u)); background: none; border: 0; color: var(--tile-quiet); font-size: calc(3.2 * var(--u)); line-height: 1.2; cursor: pointer; }
+.wk-head button:hover { color: var(--tile-ink); }
+.wk-secs { flex: 1 0 auto; }
+.wk-secs[hidden], .wk-top:empty { display: none; }
+#work .sp-pinned-time { flex: none; }
+#work .dcard[data-title="Plan"] { margin: 0; border: 0; border-radius: 0; }
+#work-btn[hidden] { display: none; }

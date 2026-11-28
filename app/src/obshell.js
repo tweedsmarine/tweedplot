@@ -36,6 +36,7 @@ import "@oicl/openbridge-webcomponents/dist/icons/icon-camera.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-view-gallery-google.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-panel-right-open.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-panel-left-open.js";
+import "@oicl/openbridge-webcomponents/dist/icons/icon-panel-left-open.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-own-ship-iec.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-waypoint-edit-iec.js";
 import { paletteApi } from "./palette.js";
@@ -67,7 +68,7 @@ const TOOL_ICONS = {
   follow: ["obi-center-iec", "obi-center-off-iec"], "ruler-btn": ["obi-measure-google"],
   "ebl-btn": ["obi-radar-electronic-range-and-bearing-proposal"], "pb-rec": ["obi-media-record"], "pb-tb": ["obi-chart-seabed-proposal"],
   "readout-btn": ["obi-table"], "targets-btn": ["obi-ais-target-activated-iec"], "clear-track": ["obi-delete"], "shot-btn": ["obi-camera"],
-  "side-btn": ["obi-panel-right-open"], 
+  "side-btn": ["obi-panel-right-open"], "work-btn": ["obi-panel-left-open"],
 };
 // On/off settings that take effect at once are OpenBridge toggle switches; check boxes stay for
 // choosing items in a list (chart layers, sources, filters, names on targets)

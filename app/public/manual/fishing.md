@@ -7,7 +7,7 @@ How to use TweedPlot's sea and weather tools to decide where to fish. The **Refe
 ## The short version
 
 1. In **Weather and tides › Download GRIBs** fetch, for your area: **MUR sea temperature**, **Chlorophyll-a**, and **HYCOM** with **Surface currents**, **Sea surface height** and **Temperature and salinity at a depth** ticked. Add a wind GRIB (ECMWF or GFS) for the day's weather.
-2. Switch to the **Environment** view (**F6**, or its icon in the top bar). The data panel shows the **Weather layers and filters**.
+2. Switch to the **Environment** view (**F6**, or its icon in the top bar). The panel on the left shows the **Weather layers and filters**.
 3. In the panel choose the **Fishing** preset (sea temperature shaded, current arrows, contours and temperature breaks on). Drag the filter's three pointers to bracket the water you want, with the target in the middle.
 4. Click through the other layers (chlorophyll, sea surface height, temperature at depth) and look for places where several of them agree.
 5. Mark the candidate spots, go, and let the **Sounder history** and the **Sea at cursor** readings tell you what the water is actually doing.
@@ -30,7 +30,7 @@ HYCOM's server is slow, especially for many time steps: a day's data can take a 
 
 ## The weather layers and filters
 
-The **Environment** view (**F6**) shows the weather, with the data panel's **Weather layers and filters** section; the weather and ocean overlays are off in the Navigation view. **Hide weather** and **Show weather** switch all weather layers off and on without unloading the files. In the panel:
+The **Environment** view (**F6**) shows the weather, with the **Weather layers and filters** in the panel on the left; the weather and ocean overlays are off in the Navigation view. **Hide weather** and **Show weather** switch all weather layers off and on without unloading the files. In the panel:
 
 - The **time slider** moves everything together. Today's analyses are shown for a few days after their date, so your slider's "now" works for all of them.
 - The **colour bar with its three pointers** is your *filter*. For whatever layer is shaded, drag the outer pointers to the lowest and highest values you want and nothing outside them is coloured. Drag the middle pointer to your **target**: the colours run from the low limit to the target over the cool half and from the target to the high limit over the warm half, so the water you are after is always the same colour in the middle and has its own bold contour. The track refits around the selected range when you release a pointer; push an outer pointer to an edge to make room to widen it. **Fit** restores the full grid range at chart time; it then follows the range as chart time changes. Manually set limits stay fixed. Click a pointer's number to type a value. Each layer keeps its own filter.

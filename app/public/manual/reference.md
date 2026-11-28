@@ -182,8 +182,8 @@ A **view** is an arrangement of the same screen. Every drawer and tool is availa
 | View | Shows | For |
 | --- | --- | --- |
 | {icon:view-nav} **Navigation** (F2) | The chart, with the data panel's Navigation layout: route, marks ahead, targets, wind | Under way |
-| {icon:view-plan} **Planning** (F3) | The chart, with the data panel's Planning layout: the cursor and the forecast at the cursor | Routes, weather and routing, at the chart table |
-| {icon:view-env} **Environment** (F6) | The chart and a workspace for layers, chart time, cursor readings and GRIB data | Weather, ocean and seabed exploration |
+| {icon:view-plan} **Planning** (F3) | The chart, with the route plan and chart time in a panel on the left, and the data panel's Planning layout (the cursor, route and marks) on the right | Routes, weather and routing, at the chart table |
+| {icon:view-env} **Environment** (F6) | The chart, with layers, chart time and GRIB data in a panel on the left | Weather, ocean and seabed exploration |
 | {icon:view-inst} **Instruments** (F4) | A screen of large single readings and dials, with no chart | A helm display or a second screen |
 
 Choose a view in the top bar, from ☰, with its key, or with the toolbar's View button. The NMEA monitor is under **Settings › Diagnostics › Live NMEA data**. Open it in a separate window with **Pop out** there or **Settings › Connections › NMEA 0183 inputs › Pop out live NMEA data**.
@@ -234,14 +234,15 @@ The boat's numbers are in the **data panel**, a column beside the chart that nev
 From top to bottom:
 
 - **Status line**: **GO TO** while a Go to is set; **LIVE**, **PAUSED** or **REPLAY**; the orientation (**N UP**, or **ROT 045°** when the chart is turned); the motion (**RM**, relative motion: Follow is on and the chart moves under the boat; **TM**, true motion: the boat moves across the chart); and the display scale on this screen. **✎** edits the panel; **⟩** hides it.
-- In Environment and Planning, **Chart time** shows the time, with **Loaded GRIBs** folded under it: its summary line gives how many and the one shown, amber when the chart time is outside it or the run is old; open it for each file's times and run.
-- **Own ship**, always shown, in the order IMO's S-Mode guidelines give: HDG (°T), COG, SOG, STW (boat speed through the water), depth, position, and the date and time, local and UTC. A reading with no data shows a dash, and one from live data that has stopped greys out after 10 seconds, so a failed sensor is seen, not hidden.
-- **Man overboard**, while a MOB is set: the highway steering back to it (course to steer and distance), the time since, and where and when it was pressed, in red, whatever the layout.
+- **Own ship**, always shown, in the order IMO's S-Mode guidelines give: HDG (°T), COG, SOG, STW (boat speed through the water), depth, position, and the date and time, local and UTC. A reading with no data shows a dash, and one from live data that has stopped greys out after 10 seconds, so a failed sensor is seen, not hidden. In a narrow panel these are one column, with the position and time under their names when they don't fit beside them.
+- **Position quality and inputs**, under the own-ship readings: **GNSS** with the fix (3D, 2D or none), the satellites used, HDOP, the estimated error when the receiver sends it, and the datum (WGS 84). The line turns amber when the position is degraded (a 2D fix, HDOP over 2.5, fewer than 6 satellites, an error over 10 m) and red when it can't be trusted (no fix, stale, HDOP over 5, fewer than 4 satellites, an error over 25 m, or a datum other than WGS 84). Under it, each input with a light that breathes green while data is arriving (amber when it has gone quiet, red when it is down) and what it supplies (POS, COG/SOG, HDG, STW, DPT, WIND, GNSS). **Satellites** opens the receiver's sky: each satellite by constellation, where it is in the sky and its signal strength.
+- **Man overboard**, while a MOB is set: the time since, and where and when it was pressed, in red, whatever the layout. If the layout has a highway, that highway opens (if it was folded) and steers back to the MOB, outlined in red; if not, the MOB section has its own.
 - **Sections** that change with the view and the Use: Navigation and Planning each have a layout for Cruising, Fishing and Racing.
   - Navigation · Cruising starts with Route (BTW, DTW, XTE, VMC), Marks ahead, Targets, Wind and Weather.
   - Navigation · Racing starts with Performance (boat speed against target, % of target, TWA against target, VMG, VMC), the wind dial, Route, Marks ahead, Weather and Targets.
   - Navigation · Fishing starts with Sea (water temperature, trip, pressure and its 3-hour change), Wind, Route and Targets.
-  - Planning puts the own-ship readings in the line below the chart, leaving room for Chart time and the route's editing controls in the panel. Navigation keeps the active-route controls in the Route drawer. Cruising and Racing also have Route and marks; Racing adds routing targets. Use Environment for detailed weather controls and GRIB cursor readings, and Environment › Get data to manage GRIB files.
+  - Planning starts with the cursor (with the own sounding there); Cruising and Racing also have Route and marks; Racing adds routing targets. The route's editing controls and Chart time are in the panel on the left (below). Navigation keeps the active-route controls in the Route drawer.
+  - Environment starts with nothing under the own ship: its controls are in the panel on the left. Add what you want to watch while you explore the weather (wind, sea) with ✎.
   - Click a section's title to fold it.
 - **Marks ahead**: the route's next marks, in order, with the distance to each along the route (from the boat to the next mark, then mark to mark) and the time you would get there at the present speed over ground. "and 3 more" says how many are left. Click a mark to show it on the chart.
 - **Targets**: the AIS targets that matter most: distress beacons (SART, MOB, EPIRB) first, then dangerous targets (inside your CPA and TCPA limits, in red), then targets closing on you by CPA (CPA and TCPA shown), then the rest by range. A lost target is crossed out. Click one to show it on the chart and open its info window. The full list is the target list (T).
@@ -256,19 +257,29 @@ From top to bottom:
 
 **Hide it** with **O**, the panel button in the toolbar or **⟩**. Hidden, the panel leaves one line under the chart: HDG, COG, SOG, depth, position and time, and **⟨ Panel** to bring it back (MOB and Drop stay in the top bar). When the readings are wider than the room (a narrow window, or the wide Environment panel) their type shrinks a little, to 60 %, so the position and time are not cut off; below that the line scrolls sideways. Each window remembers for each view whether its panel is shown. A new MOB brings the panel back. In a view without a chart (Instruments, Live data) there is no data panel; the top bar, with MOB, Drop and the alerts, is still there.
 
-**Edit it** with **✎** (or **Data panel and instruments › Edit the data panel**; **Reset this layout** beside it goes back to the starting layout). Each section gets ▲ ▼ to move it, **1 col / 2 col** for one or two columns, **∿** for trend lines, **＋ −** for a graphic's height (or how many marks or targets a list shows), ✕ to remove it, and a box for its name. Click a reading to change it, move it or remove it; **+ Add a reading** adds one at the end. At the bottom, **+ Add a section** adds a section of readings, the marks ahead, the AIS targets, a graphic (wind dial, compass, highway, sounder history) or a history plot. **Reset** goes back to the starting layout for this view and Use. **Done** finishes. Your changes are kept for that view and Use, and are shared by every window.
+**Edit it** with **✎** (or **Data panel and instruments › Edit the data panel**; **Reset this layout** beside it goes back to the starting layout). Each section gets ▲ ▼ to move it, **1 col / 2 col** for one or two columns, **∿** for trend lines, **＋ −** for a graphic's height (or how many marks or targets a list shows), ✕ to remove it, and a box for its name. Click a reading to change it, move it or remove it; **+ Add a reading** adds one at the end; its **Graphics** at the bottom (wind dial, compass, rudder angle, highway, sounder history) go in as a section of their own just below. At the bottom, **+ Add a section** adds a section of readings, the marks ahead, the AIS targets, a graphic (the same ones) or a history plot. **Reset** goes back to the starting layout for this view and Use. **Done** finishes. Your changes are kept for that view and Use, and are shared by every window.
 
-**Chart time** and **Weather layers and filters** are separate sections: use ▲ ▼ to reposition them, ✕ to remove them, and **+ Add a section** to add them back. Planning starts with Chart time pinned above the scrolling panel, except while editing; its detailed weather sections are optional. For the weather in detail, choose Environment in the top bar; load, choose or unload files in Environment › Get data.
+**Chart time** and **Weather layers and filters** are separate sections of the layout. In Planning and Environment they show in the panel on the left; while the data panel is being edited they come into it, so you can move them (▲ ▼), remove them (✕) or add them back (**+ Add a section**). In Navigation they stay in the data panel.
+
+**The panel on the left (Planning and Environment)**
+
+In Planning and Environment the controls you work with go in a second panel on the left of the chart, between the menu's drawers and the chart tools, which it pushes inwards. The data panel on the right does not move or change: own ship, position quality, MOB and the alerts are in the same place in every view (IMO's S-Mode asks for vital information in a consistent place).
+
+- **Planning**: **Chart time** at the top, then the route's **Plan** (name, start, marks, how each is reached, departure, planning speed) and **Weather on route**. The Route drawer says the plan is here while the Planning view is on.
+- **Environment**: **Explore** and **Get data** at the top. Explore shows **Chart time**, with **Loaded GRIBs** folded under it (its summary gives how many and the one shown, amber when the chart time is outside it or the run is old), and **Weather layers and filters**. Get data takes their place, to download and manage files and make Saildocs requests.
+- **Left** in the chart tools (or **⟨** in the panel's heading) hides it and brings it back; each view remembers. Hidden, its controls are put away with it: the plan goes back to the Route drawer.
+- Drag its right edge for a narrow, normal or wide panel.
+- On a narrow screen, or with the data panel on the left (**Side**), there is one panel: the controls are in the data panel, as before.
 
 ![The data panel being edited (✎): each section has its name, ▲ ▼, columns, trend lines and ✕, and + Add a reading](img/15-panel-edit.jpg)
 
 **Right-click** a reading for its history in a card (see *History plots*).
 
-**Sizes.** The panel's text is sized in millimetres from the screen calibration (Settings › Display), as the chart symbols are, so it is the same size on every screen. It is one fixed size, matching the rest of TweedPlot; for reading from further away, use the Instruments view, whose readings are much larger. Choose **Data panel and instruments › Panel width** for narrow, normal or wide, or drag the panel's inner edge; it snaps to the nearest. **Side** (Instruments, or Settings › Display › **Data panel side**) puts it to the right of the chart (to begin with) or the left, between the drawers and the chart.
+**Sizes.** The panel's text is sized in millimetres from the screen calibration (Settings › Display), as the chart symbols are, so it is the same size on every screen. It is one fixed size, matching the rest of TweedPlot; for reading from further away, use the Instruments view, whose readings are much larger. Choose **Data panel and instruments › Panel width** for slim, narrow, normal or wide, or drag the panel's inner edge; it snaps to the nearest. Slim is about two thirds of narrow: every section is one column, the type a little smaller. **Side** (Instruments, or Settings › Display › **Data panel side**) puts it to the right of the chart (to begin with) or the left, between the drawers and the chart.
 
 **The Instruments view**
 
-The Instruments view is one screen of tiles, each a single reading, on a grid of 12 columns by 8 rows. It uses the same readings as the data panel (including the graphic Wind, Compass, Highway, Sounder history and the history plots).
+The Instruments view is one screen of tiles, each a single reading, on a grid of 12 columns by 8 rows. It uses the same readings as the data panel (including the graphic Wind, Compass, Rudder angle, Highway, Sounder history and the history plots).
 
 - **Move**: drag a tile. A tile dropped under another locks to that tile's column; it does not shuffle to the left. Tiles snap to the grid and cannot overlap or leave the screen.
 - **Resize**: drag the handle in a tile's bottom right corner. Text and dials scale to fill the tile.
@@ -1167,7 +1178,7 @@ TweedPlot reads GRIB2 (including ECMWF's compressed files) and GRIB1 (Saildocs a
 
 **Time**
 
-The data panel's **Chart time** slider and icon buttons set the time (also **[** and **]**; with Shift, six hours). The time shows in local time with UTC in brackets. Hover or focus the **Start**, **Previous**, **Play/Pause**, **Next**, **End** and **Now** buttons for their names. **Start** and **End** go to the ends of the shown file's span. The slider covers all loaded files, so it can also reach times outside the shown GRIB; the time section warns when it does. The span covers the earliest to latest time of any field in the file: individual fields can have shorter coverage or gaps.
+The **Chart time** slider (in the panel on the left in Planning and Environment) and icon buttons set the time (also **[** and **]**; with Shift, six hours). The time shows in local time with UTC in brackets. Hover or focus the **Start**, **Previous**, **Play/Pause**, **Next**, **End** and **Now** buttons for their names. **Start** and **End** go to the ends of the shown file's span. The slider covers all loaded files, so it can also reach times outside the shown GRIB; the time section warns when it does. The span covers the earliest to latest time of any field in the file: individual fields can have shorter coverage or gaps.
 
 In Environment, fields outside their own time span are not shown. **Use latest past analysis outside chart time** explicitly permits available older MUR, ACSPO, Geo-Polar, VIIRS, Copernicus chlorophyll, Himawari or sea ice analysis values; their analysis time is identified and they are not a forecast. This choice resets when leaving the view. Forecasts are not extended by this option.
 
@@ -1193,7 +1204,7 @@ The data panel offers layers and overlays supplied by the loaded GRIBs, and a wa
 
 **Weather in the data panel**
 
-The Environment icon at the top of the data panel (or **Chart › Layers › Weather controls…**) opens the Weather layers and filters section. **Hide weather** hides the layers without unloading data; **Show weather** restores them; **Picture** saves the chart as a picture.
+**Chart › Layers › Weather controls…** (or the Environment view) opens the Weather layers and filters section, in the panel on the left. **Hide weather** hides the layers without unloading data; **Show weather** restores them; **Picture** saves the chart as a picture.
 
 - **Run line**: the loaded file being shown, when its run was made and how old it is. It turns red and bold when the run is more than a day old, or the slider is past the end of the forecast.
 - **Forecast time**: the slider, steps, play, start, end and Now stay above the scrolling panel in Planning and Environment.

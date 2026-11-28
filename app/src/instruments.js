@@ -852,7 +852,7 @@ export function paintGraphic(host, it, ctx) {
   // in the data panel the highway lays itself out to the panel's width (CSS .hw-fluid), rather than
   // being its full-screen drawing shrunk to fit, which made it unreadably small
   if (it.highway) {
-    if (host.closest("#side")) {
+    if (host.closest("#side, #work")) {
       host.classList.add("hw-fluid");
       const d = host.querySelector(".hw-dashboard");
       if (d) d.style.transform = "";

@@ -99,7 +99,7 @@ When wind and stream oppose each other, waves grow steeper and closer together, 
 
 **Where the route is edited**
 
-The route is planned in **Route › Plan**. In the Planning view it sits in the data panel beside the chart, so the chart stays clear; in the other views it is in the Route drawer (☰ › Route). Opening the Route drawer in the Planning view, or choosing **Edit the route** when you right-click the route, takes you to it.
+The route is planned in **Route › Plan**. In the Planning view it sits in the panel on the left of the chart, so the chart stays clear and the data panel on the right is unchanged; in the other views it is in the Route drawer (☰ › Route). Opening the Route drawer in the Planning view, or choosing **Edit the route** when you right-click the route, takes you to it.
 
 - **Set start** then click the chart (or a library mark), or **From boat** to start from the boat's position, leaving now.
 - **Add marks**, then click the chart in order; click a library mark to reuse it. **Undo** takes off the last one.
@@ -109,7 +109,7 @@ The route is planned in **Route › Plan**. In the Planning view it sits in the 
 
 The route you are navigating can't be changed: press **Stop navigating**, change it, then **Start navigating** again. While it is navigated the editing buttons are greyed out and a note says why.
 
-![Planning a trip from Nelson to The Anchorage in Torrent Bay: Weather routing › Run with Start time set to Route's departure (Sunday 12:00), and Route › Plan in the data panel with the planning speed, the start off Nelson and The Anchorage set to As close as possible. The mussel farms on the way are barrier zones](img/35-route-plan.jpg)
+![Planning a trip from Nelson to The Anchorage in Torrent Bay: Weather routing › Run with Start time set to Route's departure (Sunday 12:00), and Route › Plan in the panel on the left with the planning speed, the start off Nelson and The Anchorage set to As close as possible. The mussel farms on the way are barrier zones](img/35-route-plan.jpg)
 
 **Good waypoints**
 
