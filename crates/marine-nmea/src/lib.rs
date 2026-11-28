@@ -241,7 +241,15 @@ impl Observation {
             }
             // fix mode (1 no fix, 2 2D, 3 3D), the satellites in use, PDOP, HDOP, VDOP
             "GSA" if f.len() >= 17 => {
-                put(&mut self.fix_dim, number(&f[1]).filter(|d| (1.0..=3.0).contains(d)));
+                // "1, no fix" with dilutions of precision and no satellites listed is not believed:
+                // a receiver without a fix has no DOP to give. Some instruments and recorders send a
+                // GSA like that beside a good GGA/RMC fix (seen from a B&G system: GGA quality 2)
+                let mode = number(&f[1]).filter(|d| (1.0..=3.0).contains(d));
+                let listed = f[2..14].iter().any(|s| !s.is_empty());
+                let dop = number(&f[15]).is_some_and(|h| h > 0.0 && h < 99.0);
+                if !(mode == Some(1.0) && dop && !listed) {
+                    put(&mut self.fix_dim, mode);
+                }
                 put(&mut self.hdop, number(&f[15]).filter(|h| *h > 0.0 && *h < 99.0));
             }
             // pseudorange errors: the 1-sigma latitude and longitude errors, metres
@@ -916,6 +924,14 @@ mod tests {
         assert_eq!((o.sats, o.hdop), (Some(8.0), Some(1.03)));
         o.apply(&sentence("GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1"));
         assert_eq!((o.fix_dim, o.hdop), (Some(3.0), Some(1.3)));
+        // "no fix" with DOPs and no satellites, beside a good fix: not believed
+        let mut o = Observation::default();
+        o.apply(&sentence("GPGGA,034212,1747.0981,S,15004.5029,W,2,5,1.2,20.3,M,,M"));
+        o.apply(&sentence("GPGSA,A,1,,,,,,,,,,,,,2.1,1.2,1.8"));
+        assert_eq!((o.fix_dim, o.sats, o.hdop), (None, Some(5.0), Some(1.2)));
+        // a real "no fix": no DOPs
+        o.apply(&sentence("GPGSA,A,1,,,,,,,,,,,,,,,"));
+        assert_eq!(o.fix_dim, Some(1.0));
         o.apply(&sentence("GPGST,172814.0,0.006,0.023,0.020,273.6,3.0,4.0,0.033"));
         assert_eq!(o.pos_error, Some(5.0));
         // XDR: heel and pitch (Airmar and B&G names), battery, engine

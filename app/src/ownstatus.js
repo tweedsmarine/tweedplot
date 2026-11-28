@@ -65,14 +65,18 @@ const SYSTEM_NAME = { gps: "GPS", glonass: "GLONASS", galileo: "Galileo", beidou
 const PLOT_SYSTEMS = new Set(["gps", "glonass", "galileo", "beidou"]); // the sky plot's constellation hues
 
 /** The sky plot's satellites, and the summary: in view, used, by system. */
-export function skySummary(sats) {
+/** `fixSats`: the satellites the receiver says it uses (GGA), for when its GSA doesn't list them. */
+export function skySummary(sats, fixSats = null) {
   const placed = sats.filter((s) => s.elevation != null && s.azimuth != null && s.elevation >= 0);
   const plot = placed.map((s) => ({ id: s.id, azimuth: s.azimuth, elevation: s.elevation, tracked: !!s.used, ...(PLOT_SYSTEMS.has(s.system) ? { constellation: s.system } : {}) }));
   const by = new Map();
   for (const s of sats) by.set(s.system, (by.get(s.system) ?? 0) + 1);
-  const used = sats.filter((s) => s.used).length;
+  const marked = sats.filter((s) => s.used).length;
   const systems = [...by].map(([k, n]) => `${SYSTEM_NAME[k] ?? k} ${n}`).join(", ");
-  return { plot, inView: sats.length, used, text: `${used} used of ${sats.length} in view${systems ? ` (${systems})` : ""}` };
+  // none marked used, but the fix says how many: the receiver doesn't say which (its GSA lists none)
+  const unnamed = marked === 0 && fixSats > 0;
+  const used = unnamed ? fixSats : marked;
+  return { plot, inView: sats.length, used, text: `${used} used${unnamed ? " (the receiver doesn't say which)" : ""} of ${sats.length} in view${systems ? ` (${systems})` : ""}` };
 }
 
 export function setupOwnStatus(el, { inst, skyEl = null }) {
@@ -100,7 +104,7 @@ export function setupOwnStatus(el, { inst, skyEl = null }) {
     const pick = skies.get(groupSources.position) ?? [...skies.values()].sort((a, b) => b.at - a.at)[0];
     skyEl.hidden = !pick;
     if (!pick) return;
-    const sum = skySummary(pick.satellites);
+    const sum = skySummary(pick.satellites, q.sats);
     skyEl.querySelector(".sky-sum").textContent = `· ${sum.used}/${sum.inView}`;
     skyEl.title = sum.text;
     if (!skyEl.open) return;

@@ -44,3 +44,10 @@ test("the sky plot gets placed satellites with their constellation, and the summ
   assert.equal(s.plot[2].constellation, undefined);
   assert.equal(s.text, "1 used of 4 in view (GPS 2, GLONASS 1, SBAS 1)");
 });
+
+test("satellites used: the fix's count when the receiver's GSA names none", () => {
+  const sats = [{ id: 3, system: "gps", elevation: 7, azimuth: 301, snr: 36, used: false }, { id: 8, system: "gps", elevation: 53, azimuth: 319, snr: 40, used: false }];
+  assert.equal(skySummary(sats, 5).used, 5);
+  assert.match(skySummary(sats, 5).text, /doesn't say which/);
+  assert.equal(skySummary(sats).used, 0);
+});
