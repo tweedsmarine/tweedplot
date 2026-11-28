@@ -122,6 +122,15 @@ function card(title) {
   return el;
 }
 
+/**
+ * Thousands separators in a result's long whole numbers ("12345 marks" → "12,345 marks"). Only a
+ * number standing on its own: digits after a decimal point, or inside a URL, file name or
+ * code, are left alone ("-41.26182" once became "-41.26,182" in a failed download's URL).
+ */
+export function groupDigits(t) {
+  return String(t).replace(/(^|[\s(])(\d{5,})(?=$|[\s),;:!?]|\.(?!\d))/g, (_, pre, d) => pre + Number(d).toLocaleString());
+}
+
 /** A job on a card: progress while it runs, then its result. */
 export function start(title, { cancel = null, params = "" } = {}) {
   const id = `job${Date.now().toString(36)}${(n++).toString(36)}`;
@@ -142,7 +151,7 @@ export function start(title, { cancel = null, params = "" } = {}) {
   const finish = (ok, result, { details = [], keep = false } = {}) => {
     if (finished) return;
     // big numbers from the app's reports read better grouped: 8577906 → 8,577,906
-    const group = (t) => String(t).replace(/\b\d{5,}\b/g, (d) => Number(d).toLocaleString());
+    const group = groupDigits;
     result = group(result);
     details = details.map(group);
     finished = true;

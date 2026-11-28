@@ -131,7 +131,7 @@ fn get(c: &reqwest::blocking::Client, url: &str, cancel: &AtomicBool) -> Result<
             return Err(Error::Cancelled);
         }
         match c.get(url).send() {
-            Ok(r) if r.status().is_success() => return r.bytes().map(|b| Some(b.to_vec())).map_err(|e| Error::Http(e.to_string())),
+            Ok(r) if r.status().is_success() => return r.bytes().map(|b| Some(b.to_vec())).map_err(|e| Error::Http(crate::chain(&e))),
             Ok(r) if matches!(r.status().as_u16(), 403 | 404) => return Ok(None),
             Ok(r) if attempt == 4 => return Err(Error::Http(format!("Copernicus Marine answered HTTP {}", r.status().as_u16()))),
             Err(e) if attempt == 4 => return Err(Error::Http(format!("Copernicus Marine: {e}"))),

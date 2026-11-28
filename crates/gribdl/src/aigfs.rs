@@ -96,10 +96,10 @@ fn get(c: &reqwest::blocking::Client, url: &str, range: Option<(u64, Option<u64>
             );
         }
         match rq.send() {
-            Ok(r) if r.status().is_success() => return r.bytes().map(|b| b.to_vec()).map_err(|e| Error::Http(e.to_string())),
+            Ok(r) if r.status().is_success() => return r.bytes().map(|b| b.to_vec()).map_err(|e| Error::Http(crate::chain(&e))),
             Ok(r) if r.status().as_u16() == 404 => return Err(Error::Http(format!("not on the server yet ({url})"))),
             Ok(r) if attempt == 3 => return Err(Error::Http(format!("NOMADS answered HTTP {}", r.status().as_u16()))),
-            Err(e) if attempt == 3 => return Err(Error::Http(e.to_string())),
+            Err(e) if attempt == 3 => return Err(Error::Http(crate::chain(&e))),
             _ => {}
         }
         std::thread::sleep(Duration::from_secs(wait));

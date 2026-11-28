@@ -121,7 +121,7 @@ pub fn download(paths: &[(String, String)], dir: &Path, progress: &(dyn Fn(usize
                 let _ = std::fs::remove_file(&part);
                 return Err(Error::Cancelled);
             }
-            let n = r.read(&mut buf).map_err(|e| Error::Http(e.to_string()))?;
+            let n = r.read(&mut buf).map_err(|e| Error::Http(crate::chain(&e)))?;
             if n == 0 {
                 break;
             }

@@ -36,8 +36,8 @@ fn fetch_to(url: &str, out: &Path, progress: &(dyn Fn(u64, u64) + Sync), cancel:
         .connect_timeout(std::time::Duration::from_secs(20))
         .timeout(None::<std::time::Duration>)
         .build()
-        .map_err(|e| Error::Http(e.to_string()))?;
-    let mut r = c.get(url).send().map_err(|e| Error::Http(e.to_string()))?;
+        .map_err(|e| Error::Http(crate::chain(&e)))?;
+    let mut r = c.get(url).send().map_err(|e| Error::Http(crate::chain(&e)))?;
     if !r.status().is_success() {
         return Err(Error::Http(format!("HTTP {} from {url}", r.status().as_u16())));
     }
@@ -52,7 +52,7 @@ fn fetch_to(url: &str, out: &Path, progress: &(dyn Fn(u64, u64) + Sync), cancel:
             let _ = std::fs::remove_file(&part);
             return Err(Error::Cancelled);
         }
-        let n = r.read(&mut buf).map_err(|e| Error::Http(e.to_string()))?;
+        let n = r.read(&mut buf).map_err(|e| Error::Http(crate::chain(&e)))?;
         if n == 0 {
             break;
         }
@@ -139,13 +139,22 @@ pub fn etopo(area: [f64; 4], arcsec: u32, progress: &(dyn Fn(u64, u64) + Sync), 
             return Err(Error::Cancelled);
         }
         let url = etopo_url(pw, s, pe, n, stride);
-        let r = c.get(&url).send().map_err(|e| Error::Http(e.to_string()))?;
+        // one more try after a network failure (a dropped connection or a slow start at the
+        // server); an answer from the server, even an error, is not tried again
+        let r = match c.get(&url).send() {
+            Ok(r) => r,
+            Err(_) if !cancel.load(Ordering::Relaxed) => {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                c.get(&url).send().map_err(|e| Error::Http(crate::chain(&e)))?
+            }
+            Err(e) => return Err(Error::Http(crate::chain(&e))),
+        };
         if !r.status().is_success() {
             let code = r.status().as_u16();
             let body = r.text().unwrap_or_default();
             return Err(Error::Http(format!("ETOPO server answered HTTP {code}: {}", body.chars().take(200).collect::<String>())));
         }
-        let bytes = r.bytes().map_err(|e| Error::Http(e.to_string()))?;
+        let bytes = r.bytes().map_err(|e| Error::Http(crate::chain(&e)))?;
         progress(bytes.len() as u64, 0);
         grids.push(parse_dods(&bytes)?);
     }
