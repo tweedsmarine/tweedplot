@@ -323,7 +323,7 @@ html.side-left #side-btn::after { content: "Data"; }
 .tile.wide .v { font-size: 0.7em; }
 .tile.wide.s .v { font-size: 16px; } .tile.wide.m .v { font-size: 22px; } .tile.wide.l .v { font-size: 30px; }
 .tile .v .u { font-size: 0.45em; color: var(--tile-quiet); margin-left: 2px; font-weight: 500; }
-.tile.stale .v { color: var(--element-inactive-color); }
+.tile.stale:not(.itile) .v { color: var(--element-inactive-color); }
 .tile.warn { background: var(--warn-bg); color: var(--warn-ink); }
 .tile.alarm { background: var(--alarm-bg); color: var(--alarm-ink); animation: alarm-flash 1s steps(2) infinite; }
 .tile.warn .lbl, .tile.alarm .lbl, .tile.warn .u, .tile.alarm .u { color: color-mix(in srgb, var(--element-active-color) 85%, transparent); }
@@ -1791,11 +1791,12 @@ html.side-left .sp-grip { left: auto; right: 0; }
 .sp-row.own.wide .v { font-size: calc(4.2 * var(--u)); }
 .sp-row[data-k="TIME"] .v { font-size: calc(3.6 * var(--u) * var(--ss-k, 1)) !important; }
 .sp-row.wt-t .l { color: var(--wind-true); font-weight: 700; } .sp-row.wt-a .l { color: var(--wind-app); font-weight: 700; }
-.sp-row.stale .v { color: var(--tile-quiet); opacity: .6; }
-/* a reading whose data has stopped (nothing for 10 s): its last value greyed, and STALE on a
-   yellow-orange chip, the ECDIS colour for invalid sensor data (red is for alarms) */
-.sp-row.stale .l::after, .itile.stale .lbl span:first-child::after { content: "STALE"; margin-left: .4em; padding: 0 .35em; border-radius: 3px;
-  font-size: .8em; font-weight: 700; letter-spacing: .03em; background: var(--alert-warning-color, #e98c00); color: var(--on-warning-color, #000); }
+.sp-row.stale .v { opacity: 1; }
+/* a reading whose data has stopped (nothing for 10 s): OpenBridge's "invalid" data quality, the
+   tinted chip round the value (as obc-readout draws it), and STALE after its name */
+.sp-row.stale .v, .itile.stale .v { outline: 1px solid var(--alert-invalid-border-color); background: var(--alert-invalid-background-color);
+  border-radius: var(--global-border-radius-border-radius-check, 2px); }
+.sp-row.stale .l::after, .itile.stale .lbl span:first-child::after { content: " · STALE"; }
 .sp-row.warn .v { color: var(--base-orange-500); } .sp-row.alarm .v { color: var(--alert-alarm-color); }
 .sp-row.alarm { animation: alarm-flash 1s steps(2, start) infinite; }
 .sp-row.has-hist { cursor: context-menu; }
@@ -2654,7 +2655,7 @@ html.ob-shell :is(#side, #work) { font-family: var(--global-typography-font-fami
 html.ob-shell .sp-row .l { color: var(--element-neutral-color); font-weight: var(--global-typography-instrument-label-font-weight, 570); }
 html.ob-shell .sp-row .v { color: var(--instrument-enhanced-secondary-color); font-weight: var(--font-weight-semibold, 570); font-variant-numeric: tabular-nums; }
 html.ob-shell .sp-row .v .u { color: var(--element-inactive-color); font-weight: var(--font-weight-regular, 370); }
-html.ob-shell .sp-row.stale .v { color: var(--element-inactive-color); opacity: 1; }
+html.ob-shell .sp-row.stale .v { opacity: 1; }
 html.ob-shell .sp-row.warn .v { color: var(--alert-warning-color); }
 html.ob-shell .sp-row.alarm .v { color: var(--alert-alarm-color); }
 html.ob-shell .sp-sec { border-bottom: 1px solid var(--border-divider-color); }
@@ -3037,12 +3038,13 @@ html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-bo
 html.ob-shell :is(#side, #work).sp-slim .sp-status { white-space: normal; overflow: visible; }
 .os-gnss { color: var(--element-active-color); font-variant-numeric: tabular-nums; border-radius: 3px; padding: 1px 4px; margin: 0 -4px; }
 .os-gnss .os-k { font-weight: 600; margin-right: 0.5em; color: var(--element-neutral-color, inherit); }
-/* degraded: caution yellow (low validity); can't be trusted: warning orange (invalid), as ECDIS
-   colour sensor data (Furuno: yellow low validity, yellow-orange invalid). Red is for alarms only */
-.os-gnss.warn { background: var(--alert-caution-color); color: var(--on-caution-color, #000); }
-.os-gnss.alarm { background: var(--alert-warning-color); color: var(--on-warning-color, #000); }
+/* OpenBridge's data quality: degraded is "low integrity", can't be trusted is "invalid", each the
+   tinted chip obc-readout puts round a value */
+.os-gnss:is(.warn, .alarm) { outline: 1px solid; }
+.os-gnss.warn { background: var(--alert-low-integrity-background-color); outline-color: var(--alert-low-integrity-border-color); }
+.os-gnss.alarm { background: var(--alert-invalid-background-color); outline-color: var(--alert-invalid-border-color); }
 .os-gnss.none { color: var(--element-disabled-color); }
-.os-gnss:is(.warn, .alarm) .os-k { color: inherit; }
+
 .os-inputs { display: flex; flex-wrap: wrap; gap: 2px calc(2.5 * var(--u)); margin-top: 2px; }
 .os-in { white-space: nowrap; }
 .os-what { opacity: 0.75; font-size: 0.9em; }
