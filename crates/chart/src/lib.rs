@@ -225,7 +225,8 @@ impl ChartStore {
                 let p = e?.path();
                 let name = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
                 match p.extension().and_then(|s| s.to_str()).map(str::to_ascii_lowercase).as_deref() {
-                    Some("gpkg") => gpkgs.push(p),
+                    // a file waiting to be deleted (`<file>.deleted` beside it): left out
+                    Some("gpkg") if !deleted_marker(&p).exists() => gpkgs.push(p),
                     Some("zip") if !name.starts_with("gshhg") => gpkgs.extend(unzip_gpkgs(&p, &unz)?),
                     _ => {}
                 }
@@ -1922,5 +1923,52 @@ mod tests {
         let ne = tp.px(&[b[2], b[3]]);
         assert!(sw[0].abs() < 1e-6 && (sw[1] - 4096.0).abs() < 1e-6);
         assert!((ne[0] - 4096.0).abs() < 1e-6 && ne[1].abs() < 1e-6);
+    }
+}
+
+/// The marker that says a chart or depth file is to be deleted: Windows can't delete a file
+/// another thread still has open, so it is left out from then on and deleted when it can be.
+pub fn deleted_marker(p: &Path) -> std::path::PathBuf {
+    let mut m = p.as_os_str().to_owned();
+    m.push(".deleted");
+    std::path::PathBuf::from(m)
+}
+
+/// Delete the files in `dir` marked for deletion (and their markers) that can be deleted now.
+pub fn purge_deleted(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let m = e.path();
+        if m.extension().is_some_and(|x| x == "deleted") {
+            let f = m.with_extension("");
+            let gone = match std::fs::remove_file(&f) {
+                Ok(()) => true,
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            };
+            if gone {
+                let _ = std::fs::remove_file(&m);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod deleted_tests {
+    #[test]
+    fn marked_files_are_purged_and_unmarked_ones_kept() {
+        let d = std::env::temp_dir().join(format!("tp_purge_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("a.gpkg");
+        let b = d.join("b.gpkg");
+        std::fs::write(&a, b"x").unwrap();
+        std::fs::write(&b, b"x").unwrap();
+        std::fs::write(super::deleted_marker(&a), b"").unwrap();
+        // a marker whose file is already gone is tidied too
+        std::fs::write(super::deleted_marker(&d.join("c.gpkg")), b"").unwrap();
+        super::purge_deleted(&d);
+        assert!(!a.exists() && !super::deleted_marker(&a).exists());
+        assert!(!super::deleted_marker(&d.join("c.gpkg")).exists());
+        assert!(b.exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

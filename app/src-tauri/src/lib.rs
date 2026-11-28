@@ -1053,6 +1053,8 @@ pub(crate) fn open_charts(handle: tauri::AppHandle) {
 }
 
 fn open_charts_started(handle: tauri::AppHandle) {
+    // files marked for deletion that couldn't be deleted while they were open
+    chart::purge_deleted(&bathy_dir(&handle));
     CHARTS_READY.store(false, std::sync::atomic::Ordering::Release);
     *CHART_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let dir = chart_dir(&handle);
@@ -1261,7 +1263,7 @@ fn data_status(app: tauri::AppHandle) -> serde_json::Value {
     if let Ok(rd) = std::fs::read_dir(&bdir) {
         for e in rd.flatten() {
             let p = e.path();
-            if p.extension().is_some_and(|x| x == "gpkg") {
+            if p.extension().is_some_and(|x| x == "gpkg") && !chart::deleted_marker(&p).exists() {
                 if let Some((area, source, spacing)) = chart::bathy::area_info(&p) {
                     let size = e.metadata().map(|m| m.len()).unwrap_or(0);
                     etopo.push(serde_json::json!({ "file": p, "name": p.file_name().map(|n| n.to_string_lossy().into_owned()), "area": area, "source": source, "spacing": spacing, "bytes": size, "old": chart::bathy::file_format(&p) < chart::bathy::FORMAT }));
@@ -1533,13 +1535,25 @@ fn data_etopo_delete(app: tauri::AppHandle, file: String) -> Result<(), String> 
     if p.parent().map(|d| d.canonicalize().ok()) != Some(dir.canonicalize().ok()) || p.extension().is_none_or(|x| x != "gpkg") {
         return Err("not a downloaded depth area".into());
     }
-    // the store has the file open: reopen without it first, then delete
-    *CHARTS.write().unwrap_or_else(|e| e.into_inner()) = None;
-    if let Err(e) = std::fs::remove_file(&p) {
-        open_charts_started(app);
-        return Err(e.to_string());
+    // Windows won't delete a file the chart store (or a tile still being drawn) has open. Mark
+    // it, reopen the store without it, and delete it once nothing holds it: tried here for half
+    // a minute, and again at the next start if it is still there.
+    if !p.exists() {
+        return Ok(()); // already gone (a second click)
     }
+    std::fs::write(chart::deleted_marker(&p), b"").map_err(|e| e.to_string())?;
+    *CHARTS.write().unwrap_or_else(|e| e.into_inner()) = None;
     open_charts_started(app);
+    let d = dir.clone();
+    std::thread::spawn(move || {
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            chart::purge_deleted(&d);
+            if !chart::deleted_marker(&p).exists() {
+                return;
+            }
+        }
+    });
     Ok(())
 }
 
