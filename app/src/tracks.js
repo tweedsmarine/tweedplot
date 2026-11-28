@@ -469,6 +469,8 @@ export function setupTracks(map, { before, getTime, onTime, status }) {
     if (rec.on && !prefs.shown.includes(rec.id)) { prefs.shown.push(rec.id); save(); }
     refresh();
   };
+  // the Record button (voyage.js) started, stopped or changed what it records
+  listen("voyage", () => refresh()).catch(() => {});
   // each fix the recorder keeps: extend the drawn track and the totals
   let redraw = null;
   listen("rec-point", ({ payload: p }) => {

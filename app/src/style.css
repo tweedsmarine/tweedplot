@@ -254,7 +254,8 @@ details.dcard.flash { animation: plan-flash 1.6s ease-out; }
 #ebl-btn::after { content: "EBL"; }
 #shoot-btn::after { content: "Shoot"; }
 #haul-btn::after { content: "Haul"; }
-#pb-rec::after { content: "Record"; }
+#voy-btn::after { content: "Record"; }
+#pb-rec::after { content: "Sndg rec"; }
 #pb-tb::after { content: "Sndgs"; }
 #readout-btn::after { content: "Readout"; }
 #targets-btn::after { content: "Targets"; }
@@ -3083,3 +3084,30 @@ html.work-on body { --side-lx: var(--work-w, 250px); }
 #work .sp-pinned-time { flex: none; }
 #work .dcard[data-title="Plan"] { margin: 0; border: 0; border-radius: 0; }
 #work-btn[hidden] { display: none; }
+
+/* ---------- Record (voyage.js): the button, and its card ---------- */
+#voy-btn .rec-dot { fill: none; stroke: currentColor; }
+#voy-btn.rec { color: var(--alert-alarm-color); }
+#voy-btn.rec .rec-dot { fill: var(--alert-alarm-color); stroke: var(--alert-alarm-color); animation: rec-blink 2s steps(2) infinite; }
+html.ob-shell #voy-btn.rec obi-media-record { color: var(--alert-alarm-color); animation: rec-blink 2s steps(2) infinite; }
+html.ob-shell #pb-rec.rec obi-depth { color: var(--alert-alarm-color); }
+.voy-card { position: fixed; z-index: 60; width: 320px; max-height: calc(100vh - 16px); overflow: auto; padding: 10px 12px; margin: 0 !important;
+  background: var(--container-section-color, var(--card-bg, #fff)) !important; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+.voy-card[hidden] { display: none; }
+.voy-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.voy-head b { flex: 1; font-size: 1.1em; }
+.voy-state { font-size: .85em; color: var(--quiet); }
+.voy-state.on { color: var(--alert-alarm-color); font-weight: 700; }
+.voy-x { background: none; border: 0; cursor: pointer; color: var(--quiet); font-size: 1em; }
+.voy-cur .voy-name, .voy-row .voy-name { width: 100%; box-sizing: border-box; font-weight: 600; }
+.voy-acts { flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.voy-acts select { flex: 1 1 100%; }
+.voy-grp { margin-top: 8px; font-weight: 700; font-size: .85em; text-transform: uppercase; letter-spacing: .04em; color: var(--quiet); }
+.voy-sw { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
+.voy-adv { margin: 6px 0; }
+.voy-adv summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.voy-warn { color: var(--alert-warning-color, #b46a00); }
+.voy-list { width: min(560px, 92vw); }
+.voy-rows { max-height: 60vh; overflow: auto; margin: 8px 0; }
+.voy-row { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.voy-row > .grow { flex: 1; min-width: 0; }

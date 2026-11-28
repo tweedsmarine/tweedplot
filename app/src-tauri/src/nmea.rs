@@ -766,6 +766,8 @@ fn consume_bytes(app: &tauri::AppHandle, source: &SourceConfig, generation: u64,
     for (raw, parsed) in framer.push_with_raw(bytes) {
         match parsed {
             Ok(sentence) => {
+                // the voyage's raw NMEA, when Record records it
+                crate::voyage::raw(&source.name, &sentence.raw);
                 let ais = matches!(sentence.formatter.as_str(), "VDM" | "VDO");
                 let (verdict, gps) = if ais { (Verdict::Use, None) } else { fix_verdict(app, source, &sentence) };
                 record_monitor_frame(source, sentence.raw.clone(), sentence.checksum_valid, None, gps, verdict == Verdict::Ignore, ais);

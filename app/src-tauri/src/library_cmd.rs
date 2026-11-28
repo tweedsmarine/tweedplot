@@ -301,9 +301,9 @@ pub(crate) fn trips_list() -> Result<Vec<library::Trip>, String> {
 #[tauri::command]
 pub(crate) fn trip_save(app: tauri::AppHandle, trip: library::Trip, record: bool) -> Result<library::Trip, String> {
     let t = lib()?.save_trip(trip).map_err(es)?;
+    // the trip is a voyage of its own (the Record button records it)
     if record && t.ended.is_none() && REC.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
-        rec_flush();
-        rec_begin(None)?;
+        crate::voyage::start_for(&app, true, Some(t.name.clone()))?;
     }
     library_changed(&app);
     Ok(t)
@@ -312,7 +312,7 @@ pub(crate) fn trip_save(app: tauri::AppHandle, trip: library::Trip, record: bool
 #[tauri::command]
 pub(crate) fn trip_end(app: tauri::AppHandle, id: i64, stop_recording: bool) -> Result<library::Trip, String> {
     if stop_recording {
-        rec_stop();
+        crate::voyage::stop_for(&app);
     } else {
         rec_flush();
     }
@@ -691,7 +691,11 @@ pub(crate) fn marks_list() -> Result<Vec<library::Mark>, String> {
 }
 #[tauri::command]
 pub(crate) fn mark_save(app: tauri::AppHandle, mark: library::Mark) -> Result<library::Mark, String> {
+    let fresh = mark.id.is_empty();
     let m = lib()?.save_mark(mark).map_err(es)?;
+    if fresh {
+        crate::voyage::mark_added(&m.name, m.lat, m.lon);
+    }
     library_changed(&app);
     Ok(m)
 }

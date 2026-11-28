@@ -24,6 +24,7 @@ mod s63_cmd;
 mod screenshot;
 mod settings;
 mod stations_cmd;
+mod voyage;
 mod webmap;
 use grib_cmd::*;
 use library_cmd::*;
@@ -362,12 +363,24 @@ fn new_log_track() -> library::Track {
 }
 
 /// Start recording: carry on with `resume` if given (and it exists), else a new track.
+#[allow(dead_code)]
 fn rec_begin(resume: Option<&str>) -> Result<library::TrackSummary, String> {
+    rec_begin_named(resume, "")
+}
+
+/// The same, a new track named `name` (a voyage's day; empty: "Log 29 Nov 2026 09:40").
+pub(crate) fn rec_begin_named(resume: Option<&str>, name: &str) -> Result<library::TrackSummary, String> {
     let l = lib()?;
     let mut t = match resume.and_then(|id| l.track(id).ok()) {
         Some(t) => t,
         // a new track is written with its first fix, so a session without Signal K leaves no empty track
-        None => library::Track { id: l.new_track_id(), ..new_log_track() },
+        None => {
+            let mut t = library::Track { id: l.new_track_id(), ..new_log_track() };
+            if !name.is_empty() {
+                t.name = name.to_string();
+            }
+            t
+        }
     };
     t.source = "log".into();
     let sum = t.summary();
@@ -377,7 +390,7 @@ fn rec_begin(resume: Option<&str>) -> Result<library::TrackSummary, String> {
 }
 
 /// Save the recording track now (if it has new fixes).
-fn rec_flush() {
+pub(crate) fn rec_flush() {
     let snapshot = {
         let mut g = REC.lock().unwrap_or_else(|e| e.into_inner());
         match g.as_mut() {
@@ -397,6 +410,7 @@ fn rec_flush() {
 
 /// Carry on recording if it was on when the app closed: the same track if its last fix
 /// is under 2 h old, else a new one.
+#[allow(dead_code)]
 fn rec_resume() {
     let st = lib().ok().and_then(|l| std::fs::read_to_string(l.dir().join(REC_FILE)).ok());
     let Some(v) = st.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else { return };
@@ -419,6 +433,8 @@ pub(crate) fn rec_track_id() -> Option<String> {
 pub(crate) fn rec_vessel(app: &tauri::AppHandle, v: &signalk::VesselState) {
     // own soundings, live (when on): every depth update, not only the track's fixes
     pbathy::live_vessel(app, v);
+    // the voyage being recorded: instruments, AIS, the hourly entry, a new track each day
+    voyage::on_vessel(app, v);
     let (Some(lat), Some(lon)) = (v.lat, v.lon) else {
         return;
     };
@@ -464,28 +480,25 @@ fn rec_status() -> serde_json::Value {
     }
 }
 
-/// Start recording; `fresh` starts a new track, else the last one carries on.
+/// Start recording (Library › Tracks): the voyage, as the Record button does; `fresh` starts a
+/// new voyage, else the current one carries on.
 #[tauri::command]
-fn rec_start(fresh: bool) -> Result<serde_json::Value, String> {
-    rec_flush();
-    let last = if fresh {
-        None
-    } else {
-        std::fs::read_to_string(lib()?.dir().join(REC_FILE))
-            .ok()
-            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-            .and_then(|v| v["track"].as_str().map(str::to_string))
-    };
-    rec_begin(last.as_deref())?;
+fn rec_start(app: tauri::AppHandle, fresh: bool) -> Result<serde_json::Value, String> {
+    voyage::start_for(&app, fresh, None)?;
     Ok(rec_status())
 }
 
 #[tauri::command]
-fn rec_stop() -> serde_json::Value {
+fn rec_stop(app: tauri::AppHandle) -> serde_json::Value {
+    voyage::stop_for(&app);
+    rec_status()
+}
+
+/// Stop the track recorder (the voyage stopping, or its track switched off).
+pub(crate) fn rec_stop_quiet() {
     rec_flush();
     let id = REC.lock().unwrap_or_else(|e| e.into_inner()).take().map(|r| r.track.id).unwrap_or_default();
     rec_settings_save(false, &id);
-    rec_status()
 }
 
 #[tauri::command]
@@ -2314,6 +2327,15 @@ pub fn run() {
             rec_status,
             rec_start,
             rec_stop,
+            voyage::voyage_status,
+            voyage::voyage_start,
+            voyage::voyage_stop,
+            voyage::voyage_streams,
+            voyage::voyages_list,
+            voyage::voyage_update,
+            voyage::voyage_delete,
+            voyage::voyage_open,
+            voyage::voyage_event,
             tracks_list,
             track_get,
             track_update,
@@ -2418,7 +2440,8 @@ pub fn run() {
                             let _ = h.emit("library-converted", serde_json::json!({ "ok": r.is_ok(), "text": r.unwrap_or_else(|e| e) }));
                             library_changed(&h);
                         }
-                        rec_resume();
+                        // recording carries on if it was on (the voyage: rec_resume is its track's old way)
+                        voyage::resume(&h);
                         // the library follows the app's one TimeZero symbol table
                         match symbols_sync(&h) {
                             Ok(n) if n > 0 => library_changed(&h),
@@ -2463,7 +2486,7 @@ pub fn run() {
         .run(|_app, event| {
             // save the track being recorded on the way out
             if let tauri::RunEvent::Exit = event {
-                rec_flush();
+                voyage::shutdown();
             }
         });
 }

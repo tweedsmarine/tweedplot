@@ -29,6 +29,7 @@ import { setupTides, tideImage } from "./tides.js";
 import { tidalImage } from "./tidalstreams.js";
 import { setupTracks } from "./tracks.js";
 import { setupTrips } from "./trips.js";
+import { setupVoyage } from "./voyage.js";
 import { setupOverlays } from "./overlays.js";
 import { setupEvents } from "./events.js";
 let tripsTimer = 0;
@@ -876,6 +877,8 @@ map.on("load", () => {
   weather.onTime(() => laylines.refresh());
   setInterval(() => laylines.refresh(), 20000);
   const trips = setupTrips(map, { ui, library, tracks });
+  // Record: the voyage (track, instruments, events, AIS, raw NMEA as set), main window only
+  if (PRIMARY) setupVoyage({ toast, openTracks: () => ui.openTab("library", "tracks") });
   setupOverlays(map, { library });
   setupEvents(map, { ui, getBoat: () => ({ pos: live ? lastBoat : null, v: vessel }) });
   listen("library-changed", () => { clearTimeout(tripsTimer); tripsTimer = setTimeout(() => trips.refresh(), 200); });

@@ -28,6 +28,7 @@ import "@oicl/openbridge-webcomponents/dist/icons/icon-center-off-iec.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-measure-google.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-radar-electronic-range-and-bearing-proposal.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-media-record.js";
+import "@oicl/openbridge-webcomponents/dist/icons/icon-depth.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-chart-seabed-proposal.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-table.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-ais-target-activated-iec.js";
@@ -66,7 +67,7 @@ const VIEWS = [
 const TOOL_ICONS = {
   "sk-state": ["obi-connection-4-bars"], "sk-live": ["obi-media-live", "obi-media-pause"],
   follow: ["obi-center-iec", "obi-center-off-iec"], "ruler-btn": ["obi-measure-google"],
-  "ebl-btn": ["obi-radar-electronic-range-and-bearing-proposal"], "pb-rec": ["obi-media-record"], "pb-tb": ["obi-chart-seabed-proposal"],
+  "ebl-btn": ["obi-radar-electronic-range-and-bearing-proposal"], "voy-btn": ["obi-media-record"], "pb-rec": ["obi-depth"], "pb-tb": ["obi-chart-seabed-proposal"],
   "readout-btn": ["obi-table"], "targets-btn": ["obi-ais-target-activated-iec"], "clear-track": ["obi-delete"], "shot-btn": ["obi-camera"],
   "side-btn": ["obi-panel-right-open"], "work-btn": ["obi-panel-left-open"],
 };
