@@ -119,7 +119,8 @@ export function fromFloating(panels, items) {
 }
 
 /** Widths in millimetres (scaled by the text size), from the screen calibration. */
-export const WIDTHS_MM = { narrow: 52, normal: 66, wide: 86 };
+// slim: about two thirds of narrow, one column throughout (sidepanel.js sp-1col / sp-slim)
+export const WIDTHS_MM = { slim: 36, narrow: 52, normal: 66, wide: 86 };
 /** The width nearest a dragged one (px), as a width name. */
 export function snapWidth(px, pxPerMm, scale = 1) {
   let best = "normal", d = Infinity;

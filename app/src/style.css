@@ -3017,6 +3017,21 @@ html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-bo
 /* the position's quality and the inputs, under the own-ship block (ownstatus.js) */
 .sp-ownstat { padding: calc(0.6 * var(--u)) calc(1.5 * var(--u)) calc(0.8 * var(--u)); border-bottom: 2px solid var(--border-outline-color); font-size: calc(2.9 * var(--u)); line-height: 1.35; }
 .sp-ownstat:empty { display: none; }
+/* a narrow panel: the own-ship readings in one column; position and time right-aligned under their
+   labels where they don't fit beside them. Slim (about two thirds of narrow): every section one column,
+   the type a little smaller */
+.t-part { white-space: nowrap; }
+#side.sp-1col .sp-own { grid-template-columns: 1fr; }
+#side.sp-1col .sp-row.own.wide { flex-wrap: wrap; column-gap: calc(0.8 * var(--u)); }
+#side.sp-1col .sp-row.own.wide .v { white-space: normal; flex: 1 1 auto; min-width: 0; }
+#side.sp-1col .os-in { white-space: normal; }
+#side.sp-1col .sp-row.own[data-k="TIME"] .t-part { display: inline-block; }
+#side.sp-slim .sp-sec.c2 .sp-rows { grid-template-columns: 1fr; }
+#side.sp-slim .sp-row.own .v { font-size: calc(4.4 * var(--u)); }
+#side.sp-slim .sp-row.own.wide .v { font-size: calc(3.8 * var(--u)); }
+#side.sp-slim .sp-row .v { font-size: calc(3.8 * var(--u)); }
+#side.sp-slim .sp-row .l { font-size: calc(2.5 * var(--u)); }
+html.ob-shell #side.sp-slim .sp-status { white-space: normal; overflow: visible; }
 .os-gnss { color: var(--element-active-color); font-variant-numeric: tabular-nums; border-radius: 3px; padding: 1px 4px; margin: 0 -4px; }
 .os-gnss .os-k { font-weight: 600; margin-right: 0.5em; color: var(--element-neutral-color, inherit); }
 .os-gnss.warn { background: var(--alert-warning-color); color: var(--on-warning-color, #000); }

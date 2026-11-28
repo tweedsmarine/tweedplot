@@ -130,6 +130,15 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     requestAnimationFrame(() => map.resize());
   }
   window.addEventListener("racenav-calibration", geometry);
+  // the own-ship block and the sections in one column when the panel is narrow (in millimetres, so the
+  // same at any text size): two columns under 60 mm cut the labels off (DEP…, T)
+  const columns = () => {
+    const mm = side.clientWidth / (s52PxPerMm() * prefs.text);
+    if (!mm) return;
+    side.classList.toggle("sp-1col", mm < 60);
+    side.classList.toggle("sp-slim", mm < 44);
+  };
+  new ResizeObserver(columns).observe(side);
   const setPref = (k, v) => { prefs[k] = v; store(PKEY, prefs); geometry(); };
   for (const id of ["sp-side", "set-side"]) $(id)?.addEventListener("change", (e) => setPref("side", e.target.value));
   $("sp-width")?.addEventListener("change", (e) => {
