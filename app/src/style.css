@@ -55,7 +55,8 @@ html.side-on:not(.side-left) body { --side-rx: var(--side-w); }
 html.side-on.side-left body { --side-lx: var(--side-w); }
 html.side-narrow body { --side-rx: 0px !important; --side-lx: 0px !important; }
 html.side-strip body { --strip-h: calc(7.5mm * var(--pxmm, 3.78) / 3.78 * var(--sp-k, 1)); }
-html.weather-focus body { --strip-h: calc(11mm * var(--pxmm, 3.78) / 3.78 * var(--sp-k, 1)); }
+/* (the taller line under the chart only when it is shown: the panel hidden) */
+html.weather-focus.side-strip body { --strip-h: calc(11mm * var(--pxmm, 3.78) / 3.78 * var(--sp-k, 1)); }
 #map { position: absolute; top: 0; left: var(--chart-l); right: var(--chart-r); bottom: var(--chart-b); }
 
 /* One button style for the whole app: a fill that stands off its surface (inactive), the accent when it is
