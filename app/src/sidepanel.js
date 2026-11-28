@@ -38,6 +38,10 @@ function store(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } c
 export function setupSidePanel({ inst, views, use, map, getAis = () => null, centreOn = () => {}, centreBoat = () => {} }) {
   const side = $("side"), strip = $("side-strip"), root = document.documentElement;
   const body = side.querySelector(".sp-body"), ownEl = side.querySelector(".sp-own"), mobEl = side.querySelector(".sp-mob");
+  // a MOB in progress: the layout's own highway (if it has one) steers back to it, opened and marked,
+  // rather than a second highway in the MOB block
+  let mobActive = false;
+  const isHighway = (s) => s.kind === "graphic" && s.item === "HIGHWAY";
   const ownStat = setupOwnStatus(side.querySelector(".sp-ownstat"), { inst, skyEl: side.querySelector(".sp-sky") });
   const pinnedTime = side.querySelector(".sp-pinned-time"), pinnedPoint = side.querySelector(".sp-pinned-point");
   const routeWeather = side.querySelector(".sp-routewx");
@@ -271,9 +275,11 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
       $("wxp-run-fallback").append($("wxp-run"));
       body.append(routeWeather);
     }
+    const mobHw = mobActive ? L.find(isHighway) : null;
     L.forEach((s, i) => {
       const sec = document.createElement("section");
-      sec.className = `sp-sec${s.collapsed && !editing ? " collapsed" : ""}${s.kind === "readings" && s.cols === 2 ? " c2" : ""}`;
+      const forMob = s === mobHw;
+      sec.className = `sp-sec${s.collapsed && !editing && !forMob ? " collapsed" : ""}${forMob ? " mob-hw" : ""}${s.kind === "readings" && s.cols === 2 ? " c2" : ""}`;
       sec.dataset.i = i;
       if (Object.hasOwn(WEATHER_SECTIONS, s.kind)) {
         if (editing) sec.innerHTML = `<h4><span class="sp-title">${esc(WEATHER_SECTIONS[s.kind])}</span><span class="sp-tools"><button data-act="up" title="Move up">▲</button><button data-act="down" title="Move down">▼</button><button data-act="del" title="Remove this section">✕</button></span></h4>`;
@@ -289,7 +295,9 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
           : `<button data-act="more" title="Show more">＋</button><button data-act="fewer" title="Show fewer">−</button>`}<button data-act="del" title="Remove this section">✕</button></span>`
         : "";
       const title = editing ? `<input class="sp-title" value="${esc(s.title)}" placeholder="Section name" maxlength="30">` : `<span class="sp-title">${esc(s.title || " ")}</span>`;
-      sec.innerHTML = `<h4 title="${editing ? "" : "Click to fold or open"}">${editing ? "" : `<span class="chev">${s.collapsed ? "▸" : "▾"}</span>`}${title}${tools}</h4>`;
+      sec.innerHTML = forMob && !editing
+        ? `<h4><span class="sp-title">${esc(s.title || "Highway")} · steer to the MOB</span></h4>`
+        : `<h4 title="${editing ? "" : "Click to fold or open"}">${editing ? "" : `<span class="chev">${s.collapsed ? "▸" : "▾"}</span>`}${title}${tools}</h4>`;
       if (s.kind === "readings") {
         const g = document.createElement("div");
         g.className = "sp-rows";
@@ -464,15 +472,20 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
   }
 
   // a MOB: its own section under the own-ship block, whatever the view or layout
-  let mobShown = false;
+  let mobShown = "";
   function mob(ctx) {
     const on = !!ctx.mob;
-    if (on !== mobShown) {
-      mobShown = on;
+    const ownHw = on && hasPanel() && layout().some(isHighway);
+    const sig = on ? (ownHw ? "own" : "mob") : "";
+    if (sig !== mobShown) {
+      const was = mobActive;
+      mobShown = sig;
+      mobActive = on;
       mobEl.hidden = !on;
-      // the highway steers back to the MOB (course to steer, distance to it); under it the time
-      // since and where it happened (for the log and the distress call)
-      mobEl.innerHTML = on ? `<h4>MAN OVERBOARD</h4><div class="sp-g" data-k="HIGHWAY" data-h="62"></div><div class="sp-rows">${["MOBAGO", "MOBPOS"].map((k) => rowHtml(k)).join("")}</div>` : "";
+      // the time since and where it happened (for the log and the distress call), and the highway
+      // steering back to it (course to steer, distance): the layout's own, opened, if it has one
+      mobEl.innerHTML = on ? `<h4>MAN OVERBOARD</h4>${ownHw ? "" : `<div class="sp-g" data-k="HIGHWAY" data-h="62"></div>`}<div class="sp-rows">${["MOBAGO", "MOBPOS"].map((k) => rowHtml(k)).join("")}</div>` : "";
+      if (ownHw || was !== on) build();
       geometry();
     }
   }
@@ -493,7 +506,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     const i = Number(sec.dataset.i), s = L[i];
     if (Object.hasOwn(WEATHER_SECTIONS, s.kind) && e.target.closest("h4")?.parentElement !== sec) return;
     if (!editing) {
-      if (e.target.closest("h4")) { s.collapsed = !s.collapsed; save(); build(); return; }
+      if (e.target.closest("h4")) { if (!sec.classList.contains("mob-hw")) { s.collapsed = !s.collapsed; save(); build(); } return; }
       const li = e.target.closest(".sp-li");
       if (li?.dataset.id) getAis()?.select?.(li.dataset.id);
       else if (li?.dataset.lon) centreOn([Number(li.dataset.lon), Number(li.dataset.lat)]);

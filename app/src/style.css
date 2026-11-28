@@ -3010,6 +3010,9 @@ html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-bo
 /* (#side: the OpenBridge row rules, html.ob-shell .sp-row …, outrank a plain .sp-mob prefix) */
 #side .sp-mob h4, #side .sp-mob .sp-row .l, #side .sp-mob .sp-row .v, #side .sp-mob .sp-row.alarm .v, #side .sp-mob .sp-row .v .u, #side .sp-mob .sp-row .sd { color: var(--on-alarm-color); }
 #side .sp-mob .sp-row.alarm { animation: none; }
+/* the layout's own highway, steering back to a MOB: opened and marked in the alarm colour */
+#side .sp-sec.mob-hw { outline: 2px solid var(--alert-alarm-color); outline-offset: -2px; }
+#side .sp-sec.mob-hw h4 { background: var(--alert-alarm-color); color: var(--on-alarm-color); padding-bottom: calc(0.6 * var(--u)); cursor: default; }
 
 /* the position's quality and the inputs, under the own-ship block (ownstatus.js) */
 .sp-ownstat { padding: calc(0.6 * var(--u)) calc(1.5 * var(--u)) calc(0.8 * var(--u)); border-bottom: 2px solid var(--border-outline-color); font-size: calc(2.9 * var(--u)); line-height: 1.35; }
