@@ -512,7 +512,13 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
       else if (a === "taller") s.h = Math.min(120, s.h + 5);
       else if (a === "shorter") s.h = Math.max(20, s.h - 5);
       else if (a === "del") L.splice(i, 1);
-      else if (a === "add") return readingMenu(b.getBoundingClientRect(), (k) => { s.items.push(k); save(); build(); });
+      else if (a === "add") return readingMenu(b.getBoundingClientRect(), (k) => {
+        const g = GRAPHICS.find((x) => x[0] === k);
+        // a graphic can't sit in a row of readings: it goes in as its own section just below
+        if (g) L.splice(i + 1, 0, { id: `s${Date.now().toString(36)}`, kind: "graphic", title: g[1], item: k, h: g[2] });
+        else s.items.push(k);
+        save(); build();
+      }, null, true);
       else return;
       save(); build();
       return;
@@ -563,13 +569,20 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
       onClick(b);
     };
   }
-  function readingMenu(rect, pick, cur = null) {
+  // the pictures a panel section can hold: [item, title, height %]
+  const GRAPHICS = [["WDIAL", "Wind dial", 48], ["COMPASS", "Compass", 48], ["RUDDER", "Rudder angle", 32], ["HIGHWAY", "Highway", 70], ["SOUNDER", "Sounder history", 40]];
+  function readingMenu(rect, pick, cur = null, withGraphics = false) {
     const groups = {};
     for (const [k, it] of Object.entries(ITEMS)) if (!it.graphic && !it.mobOnly) (groups[it.group] ??= []).push([k, it]);
     let html = "";
     for (const [g, list] of Object.entries(groups)) {
       html += `<div class="grp">${esc(g)}</div><div class="items">`;
       for (const [k, it] of list) html += `<button data-set="${k}" class="${k === cur ? "cur" : ""}">${esc(it.label)}${it.unit ? ` <small>${esc(it.unit)}</small>` : ""}</button>`;
+      html += "</div>";
+    }
+    if (withGraphics) {
+      html += `<div class="grp">Graphics <small>(added as a section below)</small></div><div class="items">`;
+      for (const [k, n] of GRAPHICS) if (ITEMS[k]) html += `<button data-set="${k}">${esc(n)}</button>`;
       html += "</div>";
     }
     showMenu(html, rect, (b) => { if (b.dataset.set) pick(b.dataset.set); });
@@ -587,7 +600,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     });
   }
   function addSection(rect) {
-    const graphics = [["WDIAL", "Wind dial", 48], ["COMPASS", "Compass", 48], ["HIGHWAY", "Highway", 70], ["SOUNDER", "Sounder history", 40], ["RUDDER", "Rudder angle", 32]];
+    const graphics = GRAPHICS;
     const current = layout();
     const weatherChoices = Object.entries(WEATHER_SECTIONS).filter(([kind]) => !current.some((s) => s.kind === kind)).map(([kind, label]) => `<button data-kind="${kind}">${label}</button>`).join("");
     let html = `<div class="grp">Add a section</div><button data-kind="readings">Readings</button><button data-kind="marks">Marks ahead (route)</button><button data-kind="targets">AIS targets (closest by CPA)</button>${weatherChoices}<div class="grp">Graphics</div><div class="items">`;
