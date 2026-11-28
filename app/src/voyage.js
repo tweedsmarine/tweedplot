@@ -99,15 +99,24 @@ export function setupVoyage({ toast = () => {}, openTracks = () => {}, alarms = 
   card.className = "dcard voy-card";
   card.hidden = true;
   document.body.append(card);
+  /** Beside the button, kept on the screen: moved up as it grows (Advanced opened), and scrolling
+   *  once it is taller than the screen. */
+  function place() {
+    if (card.hidden) return;
+    const r = btn.getBoundingClientRect();
+    card.style.left = `${Math.round(r.right + 8)}px`;
+    card.style.maxHeight = `${window.innerHeight - 16}px`;
+    const h = card.offsetHeight;
+    card.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - h - 8, r.top - 40)))}px`;
+  }
   function openCard() {
     renderCard();
     card.hidden = false;
-    const r = btn.getBoundingClientRect();
-    const h = card.offsetHeight;
-    card.style.left = `${Math.round(r.right + 8)}px`;
-    card.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - h - 8, r.top - 40)))}px`;
+    place();
     refreshList();
   }
+  card.addEventListener("toggle", place, true);
+  window.addEventListener("resize", place);
   const closeCard = () => { card.hidden = true; };
   btn.addEventListener("contextmenu", (e) => { e.preventDefault(); card.hidden ? openCard() : closeCard(); });
   // a long press on a touch screen
@@ -124,6 +133,7 @@ export function setupVoyage({ toast = () => {}, openTracks = () => {}, alarms = 
   }
 
   function renderCard() {
+    requestAnimationFrame(place);
     const v = st.voyage;
     const s = st.streams || {};
     const others = voyages.filter((x) => x.id !== v?.id).slice(0, 8);

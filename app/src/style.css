@@ -3098,11 +3098,12 @@ html.work-on body { --side-lx: var(--work-w, 250px); }
    are for alarms (IMO bridge alert management, IEC 62288) */
 #voy-btn .rec-dot { fill: none; stroke: currentColor; }
 #voy-btn.on .rec-dot, #pb-rec.on .rec-dot { fill: currentColor; }
-.voy-card { position: fixed; z-index: 60; width: 320px; max-height: calc(100vh - 16px); overflow: auto; padding: 10px 12px; margin: 0 !important;
+/* the drawers' size of type (13 px); it scrolls when it would run off the screen (place() in voyage.js) */
+.voy-card { position: fixed; z-index: 60; width: 300px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 8px 12px; margin: 0 !important; font-size: 13px; box-sizing: border-box;
   background: var(--container-section-color, var(--card-bg, #fff)) !important; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
 .voy-card[hidden] { display: none; }
 .voy-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.voy-head b { flex: 1; font-size: 1.1em; }
+.voy-head b { flex: 1; font-size: 16px; font-weight: var(--font-weight-semibold, 570); }
 .voy-state { font-size: .85em; color: var(--quiet); }
 .voy-state.on { color: var(--element-active-color); font-weight: 700; }
 .voy-x { background: none; border: 0; cursor: pointer; color: var(--quiet); font-size: 1em; }
@@ -3110,7 +3111,7 @@ html.work-on body { --side-lx: var(--work-w, 250px); }
 .voy-acts { flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .voy-acts select { flex: 1 1 100%; }
 .voy-grp { margin-top: 8px; font-weight: 700; font-size: .85em; text-transform: uppercase; letter-spacing: .04em; color: var(--quiet); }
-.voy-sw { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
+.voy-sw { display: flex; align-items: center; gap: 8px; padding: 2px 0; cursor: pointer; }
 .voy-adv { margin: 6px 0; }
 .voy-adv summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .voy-warn { color: var(--tp-warning-ink); }
@@ -3118,3 +3119,6 @@ html.work-on body { --side-lx: var(--work-w, 250px); }
 .voy-rows { max-height: 60vh; overflow: auto; margin: 8px 0; }
 .voy-row { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .voy-row > .grow { flex: 1; min-width: 0; }
+
+/* a setting a right-click took you to: lit for a moment */
+.flash-row { animation: ly-flash 1.6s ease-out; border-radius: 4px; }

@@ -407,7 +407,18 @@ export function setupPbathy(map, { ui } = {}) {
   liveRefresh = async () => { await liveRefreshPlain(); try { recSync(await invoke("pbathy_live_status")); } catch { /* not in Tauri */ } };
   liveRefresh();
   $("pb-rec")?.addEventListener("click", () => record(!recording));
-  $("pb-rec")?.addEventListener("contextmenu", (e) => { e.preventDefault(); ui?.openTab?.("chart", null); document.getElementById("pb-live")?.scrollIntoView({ block: "center" }); });
+  // right-click: the live soundings settings, with every section round them opened
+  $("pb-rec")?.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    ui?.openTab?.("chart", null);
+    setTimeout(() => {
+      const el = document.getElementById("pb-live");
+      for (let d = el?.parentElement; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;
+      el?.closest(".wx-row")?.scrollIntoView({ block: "center" });
+      el?.closest(".wx-row")?.classList.add("flash-row");
+      setTimeout(() => el?.closest(".wx-row")?.classList.remove("flash-row"), 1600);
+    }, 80);
+  });
   try { if (localStorage.getItem("racenav.recAll") === "1") document.documentElement.dataset.recAll = ""; } catch { /* storage unavailable */ }
   const recAll = $("set-rec-all");
   if (recAll) {
