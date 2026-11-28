@@ -32,7 +32,8 @@ export function setupVoyage({ toast = () => {}, openTracks = () => {}, getBoat =
   let st = { on: false, streams: {} };
 
   function paint() {
-    btn.classList.toggle("rec", !!st.on);
+    // shown as a switched-on tool (like Live and Follow), steady: red and flashing are for alarms
+    btn.classList.toggle("on", !!st.on);
     btn.setAttribute("aria-pressed", st.on ? "true" : "false");
     const v = st.voyage;
     btn.title = st.on

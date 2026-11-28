@@ -1448,10 +1448,8 @@ button.on.warn { background: var(--alert-alarm-color); color: var(--on-alarm-col
 /* Record soundings: in Fishing (or every use, Settings › Display); red dot and a count while recording */
 html:not([data-use="fish"]):not([data-rec-all]) #pb-rec:not(.rec) { display: none; }
 #pb-rec .rec-dot { fill: none; stroke: currentColor; }
-#pb-rec.rec { color: var(--alert-alarm-color); }
-#pb-rec.rec .rec-dot { fill: var(--alert-alarm-color); stroke: var(--alert-alarm-color); animation: rec-blink 2s steps(2) infinite; }
 @keyframes rec-blink { 50% { opacity: 0.35; } }
-#pb-rec .tb-count { position: absolute; right: 1px; top: 2px; font-size: 9px; font-weight: 700; line-height: 1; color: var(--alert-alarm-color); }
+#pb-rec .tb-count { position: absolute; right: 1px; top: 2px; font-size: 9px; font-weight: 700; line-height: 1; color: inherit; }
 html:not([data-use="fish"]) .tb-fish { display: none; }
 .tb-fish .tb-gear { position: absolute; right: 2px; top: 2px; font-size: 9px; font-weight: 700; line-height: 1; color: var(--base-teal-500); }
 .gear-pop { position: fixed; z-index: 30; min-width: 170px; }
@@ -3086,18 +3084,17 @@ html.work-on body { --side-lx: var(--work-w, 250px); }
 #work-btn[hidden] { display: none; }
 
 /* ---------- Record (voyage.js): the button, and its card ---------- */
+/* recording shows as a switched-on tool (.on, like Live and Follow), steady: red and flashing
+   are for alarms (IMO bridge alert management, IEC 62288) */
 #voy-btn .rec-dot { fill: none; stroke: currentColor; }
-#voy-btn.rec { color: var(--alert-alarm-color); }
-#voy-btn.rec .rec-dot { fill: var(--alert-alarm-color); stroke: var(--alert-alarm-color); animation: rec-blink 2s steps(2) infinite; }
-html.ob-shell #voy-btn.rec obi-media-record { color: var(--alert-alarm-color); animation: rec-blink 2s steps(2) infinite; }
-html.ob-shell #pb-rec.rec obi-depth { color: var(--alert-alarm-color); }
+#voy-btn.on .rec-dot, #pb-rec.on .rec-dot { fill: currentColor; }
 .voy-card { position: fixed; z-index: 60; width: 320px; max-height: calc(100vh - 16px); overflow: auto; padding: 10px 12px; margin: 0 !important;
   background: var(--container-section-color, var(--card-bg, #fff)) !important; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
 .voy-card[hidden] { display: none; }
 .voy-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .voy-head b { flex: 1; font-size: 1.1em; }
 .voy-state { font-size: .85em; color: var(--quiet); }
-.voy-state.on { color: var(--alert-alarm-color); font-weight: 700; }
+.voy-state.on { color: var(--element-active-color); font-weight: 700; }
 .voy-x { background: none; border: 0; cursor: pointer; color: var(--quiet); font-size: 1em; }
 .voy-cur .voy-name, .voy-row .voy-name { width: 100%; box-sizing: border-box; font-weight: 600; }
 .voy-acts { flex-wrap: wrap; gap: 6px; margin: 8px 0; }

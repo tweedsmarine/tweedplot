@@ -396,7 +396,7 @@ export function setupPbathy(map, { ui } = {}) {
     recording = !!st?.on;
     const b = $("pb-rec");
     if (!b) return;
-    b.classList.toggle("rec", recording);
+    b.classList.toggle("on", recording); // a switched-on tool, not red: red is for alarms
     b.querySelector(".tb-count").textContent = recording ? shortCount(st.added || 0) : "";
     b.title = recording
       ? `Recording own soundings: ${fmt(st.added || 0)} added today${(st.warnings || []).length ? ` (${st.warnings.join(" ")})` : ""}. Click to stop (D)`

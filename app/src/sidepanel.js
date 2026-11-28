@@ -425,6 +425,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     const parts = [
       ...(inst.ctx().nav?.goto ? [`<span class="st-goto" title="Navigating to a Go to point (right-click the chart › Cancel go to returns to the route)">GO TO</span>`] : []),
       replay ? `<span class="st-replay">REPLAY</span>${live ? "" : ` · <span class="st-paused">PLOTTING PAUSED</span>`}` : live ? `<span class="st-live">LIVE</span>` : `<span class="st-paused">PAUSED</span>`,
+      ...(root.classList.contains("voy-rec") ? [`<span title="Recording the voyage (the Record button)">REC</span>`] : []),
       ...($("ais-show") && !$("ais-show").checked ? [`<span class="st-paused" title="AIS targets are hidden on the chart in this view; reception and alarms remain active">AIS HIDDEN</span>`] : []),
       `<span title="Orientation: north up, or the chart turned">${Math.round(brg) === 0 || Math.round(brg) === 360 ? "N UP" : `ROT ${String(Math.round(brg)).padStart(3, "0")}°`}</span>`,
       `<span title="${follow ? "Relative motion: the chart moves under the boat (Follow on)" : "True motion: the boat moves across the chart (Follow off)"}">${follow ? "RM" : "TM"}</span>`,
