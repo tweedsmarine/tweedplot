@@ -29,6 +29,10 @@
   --hw-grid: var(--normal-enabled-border-color);
   --hw-accent: var(--base-teal-500);
   --hw-good: var(--base-mint-500);
+  /* text in OpenBridge's caution and warning hues (OpenBridge has no text token for them: its alert
+     colours are fills, too light to read as text by day). Night and dusk: the alert colours themselves */
+  --tp-caution-ink: var(--primitive-caution-600);
+  --tp-warning-ink: var(--primitive-warning-550);
   --warn-bg: var(--alert-warning-color);
   --warn-ink: var(--on-warning-color);
   --alarm-bg: var(--alert-alarm-color);
@@ -66,6 +70,7 @@ html.weather-focus.side-strip body { --strip-h: calc(11mm * var(--pxmm, 3.78) / 
    and the Instruments view keep their own larger sizes. The light values are
    for the drawers, docks, windows and dialogs; the dark surfaces (the data panel and its strip) set their own.
    MOB, Drop and the anchor, and the icon buttons of the rail and toolbar, have their own rules. */
+:root:is([data-obc-theme="dusk"], [data-obc-theme="night"]) { --tp-caution-ink: var(--alert-caution-color); --tp-warning-ink: var(--alert-warning-color); }
 :root { --btn-h: 28px; --chip-h: 24px; --btn-bg: var(--normal-enabled-background-color); --btn-bg-hover: var(--normal-hover-background-color); --btn-line: var(--normal-enabled-border-color); --btn-ink: var(--on-normal-active-color); --btn-on: var(--selected-enabled-background-color); }
 button {
   flex: 1; min-height: var(--btn-h); box-sizing: border-box; padding: 3px 8px; font-size: 13px; font-weight: 600; line-height: 1.15; border-radius: 5px;
@@ -140,7 +145,7 @@ input[type="text"], input[type="search"] { min-height: var(--btn-h); box-sizing:
 .wx-row button { flex: none; padding: 3px 10px; }
 .wx-row .grow { flex: 1; min-width: 0; }
 .wx-row .center { text-align: center; font-weight: 600; }
-.wx-row button.armed { background: var(--base-yellow-100); border-color: var(--alert-caution-color); }
+.wx-row button.armed { background: var(--alert-caution-container-background-color); border-color: var(--alert-caution-color); }
 #wx-loaded .run { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
 #wx-loaded .run label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #wx-loaded .run button { padding: 2px 8px; flex: none; }
@@ -213,7 +218,7 @@ details.sub summary { cursor: pointer; font-size: 11px; color: var(--quiet); tex
 .plan-away[hidden] { display: none; }
 .plan-away button { margin-left: 6px; padding: 3px 10px; }
 details.dcard.flash { animation: plan-flash 1.6s ease-out; }
-@keyframes plan-flash { 0%, 30% { box-shadow: 0 0 0 3px #f2b705; } 100% { box-shadow: 0 0 0 3px transparent; } }
+@keyframes plan-flash { 0%, 30% { box-shadow: 0 0 0 3px var(--alert-caution-color); } 100% { box-shadow: 0 0 0 3px transparent; } }
 /* Route › Departure: label and choice on one line; the set time on its own full-width line below */
 .wx-row.dep-row > label { flex: 1 0 auto; white-space: nowrap; }
 .wx-row.dep-row > select { flex: 0 1 9em; }
@@ -240,7 +245,7 @@ details.dcard.flash { animation: plan-flash 1.6s ease-out; }
 }
 .ctl-col button + button { border-top: 1px solid var(--normal-enabled-border-color); }
 .ctl-col button:hover { background: var(--container-section-color); }
-.ctl-col button.on { background: var(--normal-hover-background-color); color: var(--element-active-color); box-shadow: inset 3px 0 #9edcf4; }
+.ctl-col button.on { background: var(--selected-enabled-background-color); color: var(--on-selected-active-color); }
 .ctl-col button.on:hover { background: var(--normal-hover-background-color); }
 .ctl-col button:focus-visible { outline: 2px solid var(--border-divider-color); outline-offset: -3px; }
 .ctl-col svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -280,16 +285,16 @@ html.side-left #side-btn::after { content: "Data"; }
 #view-btn::after { content: "View"; }
 #ruler-btn::after { content: "Ruler"; }
 /* Signal K status: the colour is the state; a slash too when there is no link */
-#sk-state.good { color: var(--base-mint-500); }
-#sk-state.stale { color: var(--base-orange-500); }
-#sk-state.bad { color: var(--alert-alarm-color); }
+#sk-state.good { color: var(--alert-running-color); }
+#sk-state.stale { color: var(--tp-warning-ink); }
+#sk-state.bad { color: var(--tp-warning-ink); } /* no data: a warning's hue (POSITION LOST is a warning); red is for alarms */
 #sk-state svg .slash { display: none; }
 #sk-state.bad svg .slash { display: inline; }
-#sk-state.connecting svg { animation: sk-blink 1.2s ease-in-out infinite; }
+#sk-state.connecting { color: var(--element-neutral-color); } /* steady: flashing is for unacknowledged alerts */
 @keyframes sk-blink { 50% { opacity: 0.35; } }
 /* Live / paused, follow: lit when on */
 #sk-live .pause { display: none; }
-#sk-live:not(.on) { background: var(--alert-warning-color); color: var(--base-yellow-500); box-shadow: inset 3px 0 #ffce75; }
+#sk-live:not(.on) { background: var(--alert-warning-color); color: var(--on-warning-color); }
 #sk-live:not(.on):hover { background: var(--alert-warning-color); }
 #sk-live:not(.on) .play { display: none; }
 #sk-live:not(.on) .pause { display: inline; }
@@ -328,7 +333,7 @@ html.side-left #side-btn::after { content: "Data"; }
 .tile.alarm { background: var(--alarm-bg); color: var(--alarm-ink); animation: alarm-flash 1s steps(2) infinite; }
 .tile.warn .lbl, .tile.alarm .lbl, .tile.warn .u, .tile.alarm .u { color: color-mix(in srgb, var(--element-active-color) 85%, transparent); }
 @keyframes alarm-flash { 50% { background: var(--alert-alarm-color); } }
-.tile .lbl .port { color: var(--alert-alarm-color); } .tile .lbl .stbd { color: var(--base-mint-500); }
+.tile .lbl .port { color: var(--instrument-port-primary-color); } .tile .lbl .stbd { color: var(--instrument-starboard-primary-color); }
 
 /* menus */
 .ctx { position: absolute; z-index: 20; background: var(--container-global-color); border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.3); padding: 4px; display: flex; flex-direction: column; min-width: 180px; max-height: 80vh; overflow: auto; }
@@ -358,11 +363,11 @@ html.side-left #side-btn::after { content: "Data"; }
 .log li:first-child { color: var(--ink); border-top: none; }
 .log li time { flex: none; font-variant-numeric: tabular-nums; color: var(--quiet); font-size: 11px; }
 .log li.good span { color: var(--good); }
-.log li.warn span { color: var(--base-yellow-500); }
+.log li.warn span { color: var(--tp-caution-ink); }
 .log li.bad span { color: var(--bad); }
 .log li:not(:first-child) span { opacity: 0.75; }
-.wx-note.warn, .warn.wx-note { color: var(--base-yellow-500); }
-#rt-when.warn { color: var(--base-yellow-500); }
+.wx-note.warn, .warn.wx-note { color: var(--tp-caution-ink); }
+#rt-when.warn { color: var(--tp-caution-ink); }
 .sw { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; }
 .list li input[type="checkbox"] { flex: none; }
 .list li .tag { flex: none; font-size: 10px; color: var(--quiet); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; }
@@ -495,7 +500,7 @@ table.cmp td.best { font-weight: 700; color: var(--good); }
 .nmea-frame code { flex: none; color: inherit; white-space: pre; }
 .nmea-frame.invalid { background: var(--alert-alarm-color); color: var(--on-alarm-color); }
 .nmea-frame-invalid { flex: none; white-space: nowrap; color: var(--alert-alarm-color); font-size: 10px; }
-.nmea-frame-gps { flex: none; white-space: nowrap; color: var(--base-orange-500); font-size: 10px; font-weight: 700; }
+.nmea-frame-gps { flex: none; white-space: nowrap; color: var(--element-neutral-color); font-size: 10px; font-weight: 700; }
 .nmea-frame.ignored code { opacity: 0.45; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--element-active-color) 35%, transparent); }
 .nmea-frame-ignored { flex: none; white-space: nowrap; color: var(--element-neutral-color); font-size: 10px; text-transform: uppercase; }
 #nmea-monitor-window { display: none; }
@@ -536,7 +541,7 @@ html[data-view="nmea"] #nmea-monitor-window .nmea-variable-grid { grid-template-
 
 /* fleet */
 .list li .star { flex: none; border: none; background: none; padding: 0 2px; font-size: 15px; color: var(--element-neutral-color); }
-.list li .star.on { color: var(--base-yellow-500); }
+.list li .star.on { color: var(--tp-caution-ink); }
 #fl-title { font-size: 13px; }
 .wx-note.good { color: var(--good); } .wx-note.bad { color: var(--bad); }
 
@@ -581,9 +586,9 @@ html[data-view="nmea"] #nmea-monitor-window .nmea-variable-grid { grid-template-
 .tide-pop svg .line { fill: none; stroke: var(--base-blue-500); stroke-width: 2; }
 .tide-pop svg .pt { fill: var(--base-blue-500); }
 .tide-pop svg .lbl { font-size: 9px; fill: var(--ink); }
-.tide-pop svg .now { stroke: var(--base-orange-500); stroke-width: 1.5; }
-.tide-pop svg .nowpt { fill: var(--base-orange-500); stroke: var(--c-plot-halo); stroke-width: 1.5; }
-.tide-pop svg .nowlbl { font-size: 10px; font-weight: 600; fill: var(--base-orange-500); }
+.tide-pop svg .now { stroke: var(--instrument-enhanced-secondary-color); stroke-width: 1.5; }
+.tide-pop svg .nowpt { fill: var(--instrument-enhanced-secondary-color); stroke: var(--c-plot-halo); stroke-width: 1.5; }
+.tide-pop svg .nowlbl { font-size: 10px; font-weight: 600; fill: var(--instrument-enhanced-secondary-color); }
 .tide-pop table.ext { border-collapse: collapse; margin: 4px 0; }
 .tide-pop table.ext td { padding: 1px 10px 1px 0; }
 .tide-pop .nav button { flex: none; width: auto; }
@@ -718,7 +723,7 @@ table.gt-table tr.gt-best td.nm { font-weight: 700; }
 #manual .man-body h1 { font-size: 22px; margin: 14px 0 6px; }
 #manual .man-body h2 { font-size: 18px; margin: 26px 0 8px; padding-top: 6px; border-top: 1px solid var(--line); }
 #manual .man-body h3 { font-size: 15px; margin: 18px 0 6px; }
-#manual .man-body .flash { background: var(--base-yellow-050); transition: background 1s; }
+#manual .man-body .flash { background: var(--alert-caution-container-background-color); transition: background 1s; }
 #manual .man-body table { border-collapse: collapse; margin: 8px 0 14px; font-size: 13px; width: 100%; }
 #manual .man-body th, #manual .man-body td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
 #manual .man-body th { background: var(--container-background-color); }
@@ -735,7 +740,7 @@ table.gt-table tr.gt-best td.nm { font-weight: 700; }
 #manual figure svg { width: 100%; height: auto; display: block; }
 #manual figcaption { font-size: 12px; color: var(--quiet); margin-top: 4px; }
 #manual figure.diagram figcaption { display: none; }
-#manual mark { background: var(--base-yellow-100); color: inherit; padding: 0 1px; border-radius: 2px; }
+#manual mark { background: var(--alert-caution-container-background-color); color: inherit; padding: 0 1px; border-radius: 2px; }
 #manual .man-foot { margin-top: 30px; font-size: 12px; color: var(--quiet); border-top: 1px solid var(--line); padding-top: 8px; }
 #manual .man-results button { display: block; width: 100%; text-align: left; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 8px 4px; }
 #manual .man-results button:hover { background: var(--container-background-color); }
@@ -773,11 +778,11 @@ table.gt-table tr.gt-best td.nm { font-weight: 700; }
 @keyframes prog-slide { from { margin-left: -30%; } to { margin-left: 100%; } }
 
 /* Library › Marks filters */
-#data-etopo-list button.warn { border-color: var(--alert-caution-color); background: var(--base-yellow-050); color: var(--base-yellow-500); }
+#data-etopo-list button.warn { border-color: var(--alert-caution-color); background: var(--alert-caution-container-background-color); color: var(--tp-caution-ink); }
 
 /* ---------- replay bar (top centre) ---------- */
 #replay-bar { position: absolute; top: 10px; left: calc(var(--chart-l) + (100vw - var(--chart-l) - var(--chart-r)) / 2); transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 6px;
-  background: var(--base-yellow-050); border: 1px solid var(--alert-caution-color); border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.18); padding: 4px 6px; font-size: 12px; }
+  background: var(--alert-caution-container-background-color); border: 1px solid var(--alert-caution-color); border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.18); padding: 4px 6px; font-size: 12px; }
 #replay-bar[hidden] { display: none; }
 #replay-bar input[type="range"] { width: 220px; }
 #replay-bar #rp-time { min-width: 120px; font-variant-numeric: tabular-nums; }
@@ -958,7 +963,7 @@ html.no-map #zoom-btns { display: none; }
 .tile.graphic.s .v svg { width: 110px; } .tile.graphic.m .v svg { width: 160px; } .tile.graphic.l .v svg { width: 230px; }
 .dial .ring { fill: none; stroke: var(--tile-quiet); stroke-width: 0.8; }
 .dial .tk { stroke: var(--tile-quiet); stroke-width: 0.6; } .dial .tk2 { stroke: var(--tile-ink); stroke-width: 1.2; }
-.dial .close-stbd { fill: var(--base-mint-500); opacity: 0.55; } .dial .close-port { fill: var(--alert-alarm-color); opacity: 0.55; }
+.dial .close-stbd { fill: var(--instrument-starboard-primary-color); opacity: 0.55; } .dial .close-port { fill: var(--instrument-port-primary-color); opacity: 0.55; }
 .dial .hull { fill: none; stroke: var(--tile-quiet); stroke-width: 1.2; }
 .tile.highway-card { min-height: 470px; }
 .tile.highway-card > .lbl { display: none; }
@@ -994,7 +999,7 @@ html.no-map #zoom-btns { display: none; }
 .tile.graphic.highway-card .v .hw-steer-row svg { width: 100%; height: 100%; max-width: none; }
 .hw-steer-shaft { fill: none; stroke: var(--hw-accent); stroke-linecap: butt; stroke-width: 16; }
 .hw-steer-arrow { fill: var(--hw-accent); stroke: none; }
-.hw-steer-row.steer-port .hw-steer-shaft, .hw-steer-row.steer-port .hw-steer-arrow { stroke: var(--base-orange-500); fill: var(--base-orange-500); }
+.hw-steer-row.steer-port .hw-steer-shaft, .hw-steer-row.steer-port .hw-steer-arrow { stroke: var(--instrument-port-primary-color); fill: var(--instrument-port-primary-color); }
 .hw-steer-row.steer-stbd .hw-steer-shaft, .hw-steer-row.steer-stbd .hw-steer-arrow { stroke: var(--hw-good); fill: var(--hw-good); }
 .hw-bottom { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .hw-bottom .hw-metric strong { font-size: clamp(15px, 2vw, 23px); }
@@ -1008,12 +1013,12 @@ html.no-map #zoom-btns { display: none; }
 /* wind dial corners: true wind on top, apparent below, in the needles' colours */
 .wdial .wv { font-size: 13px; font-weight: 700; } .wdial .wc { font-size: 6.5px; font-weight: 700; letter-spacing: 0.04em; }
 .wdial .t { fill: var(--wind-true); } .wdial .a { fill: var(--wind-app); } .wdial .end { text-anchor: end; }
-.wdial .u { font-weight: 500; fill: var(--tile-quiet); } .wdial .wv .ps { font-size: 7px; } .wdial .ps.p { fill: var(--alert-alarm-color); } .wdial .ps.s { fill: var(--base-mint-500); }
+.wdial .u { font-weight: 500; fill: var(--tile-quiet); } .wdial .wv .ps { font-size: 7px; } .wdial .ps.p { fill: var(--instrument-port-primary-color); } .wdial .ps.s { fill: var(--instrument-starboard-primary-color); }
 /* the single wind readings carry the same colours on their labels */
 .tile.wt-t .lbl > span:first-child { color: var(--wind-true); font-weight: 700; } .tile.wt-a .lbl > span:first-child { color: var(--wind-app); font-weight: 700; }
 .dial .cap { font-size: 6.5px; fill: var(--tile-quiet); font-weight: 500; } .dial .cap.end { text-anchor: end; } .dial .cap.mid { text-anchor: middle; }
 .dial .card { font-size: 8px; fill: var(--tile-ink); text-anchor: middle; font-weight: 700; } .dial .card.n { fill: var(--alert-alarm-color); }
-.dial .m-cog { fill: var(--base-orange-500); } .dial .m-btw { fill: var(--base-mint-500); } .dial .lubber { fill: var(--tile-ink); }
+.dial .m-cog { fill: var(--instrument-enhanced-secondary-color); } .dial .m-btw { fill: var(--instrument-enhanced-primary-color); } .dial .lubber { fill: var(--tile-ink); }
 /* in resizable tiles a dial fills what is left under its label, whatever the tile's shape */
 /* sounder history: a canvas filling the tile, with its two small buttons over a corner */
 .tile.sounder-card { padding: 2px; }
@@ -1034,7 +1039,7 @@ html.no-map #zoom-btns { display: none; }
 .hist-host .hh { flex-wrap: wrap; row-gap: 0; }
 .hist-host .hn { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 .hist-float .hn { font-size: 11.5px; color: var(--tile-quiet); min-height: 14px; margin-top: -2px; }
-.hn.warn { color: var(--base-orange-500); font-weight: 700; }
+.hn.warn { color: var(--tp-warning-ink); font-weight: 700; }
 .hist-cv { flex: 1 1 0; min-height: 0; width: 100%; display: block; }
 .hist-win { position: absolute; right: 2px; top: 0; font-size: 10px; padding: 1px 5px; min-height: 0; background: rgba(0,0,0,.45); color: var(--element-active-color); border: 1px solid color-mix(in srgb, var(--border-divider-color) 35%, transparent); border-radius: 3px; opacity: 0.6; }
 .tile:hover .hist-win { opacity: 1; }
@@ -1076,27 +1081,27 @@ html.no-map #zoom-btns { display: none; }
 #s63-box td:first-child { font-family: ui-monospace, Consolas, monospace; }
 #s63-box td:nth-child(-n+2) { white-space: nowrap; }
 #s63-box tr.expired td, #s63-box tr.bad td, #s63-box tr.warn td { color: var(--bad); }
-#s63-box tr.expiring td { color: var(--base-yellow-500); }
+#s63-box tr.expiring td { color: var(--tp-caution-ink); }
 #s63-box .ds-head { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-weight: 600; }
 #s63-box .ds-head span { flex: 1; }
 #s63-box .ds-head button { flex: none; padding: 1px 8px; font-weight: normal; }
-#s63-key.warn { color: var(--base-yellow-500); }
+#s63-key.warn { color: var(--tp-caution-ink); }
 #s63-key.bad { color: var(--bad); }
 #s63-report, #s63-plugin-report { list-style: none; margin: 4px 0; padding: 0; max-height: 220px; overflow-y: auto; font-size: 12px; }
 #s63-report:empty, #s63-plugin-report:empty { display: none; }
 #s63-report li, #s63-plugin-report li { padding: 1px 0 1px 14px; position: relative; }
 #s63-report li::before, #s63-plugin-report li::before { content: "•"; position: absolute; left: 2px; }
 #s63-report li.ok::before, #s63-plugin-report li.ok::before { color: var(--good); }
-#s63-report li.warn, #s63-plugin-report li.warn { color: var(--base-yellow-500); }
+#s63-report li.warn, #s63-plugin-report li.warn { color: var(--tp-caution-ink); }
 #s63-report li.error, #s63-plugin-report li.error { color: var(--bad); }
 #s63-report li.info, #s63-plugin-report li.info { color: var(--quiet); }
 #s63-report li b, #s63-plugin-report li b { font-family: ui-monospace, Consolas, monospace; font-weight: 600; }
 #s63-notes { margin: 4px 0 4px 16px; padding: 0; }
 #s63-notes li { margin: 2px 0; }
-#s63-box button.warn { border-color: var(--alert-caution-color); background: var(--base-yellow-050); color: var(--base-yellow-500); }
+#s63-box button.warn { border-color: var(--alert-caution-color); background: var(--alert-caution-container-background-color); color: var(--tp-caution-ink); }
 /* S-63 permanent warnings for ENCs in view (expired permit, not up to date) */
 .s63-banner { position: absolute; left: calc(var(--chart-l) + (100vw - var(--chart-l) - var(--chart-r)) / 2); bottom: calc(var(--chart-b) + 34px); transform: translateX(-50%); z-index: 29; max-width: min(720px, 80vw);
-  background: var(--base-yellow-050); color: var(--base-orange-500); border: 1px solid var(--alert-caution-color); padding: 5px 12px; border-radius: 6px; font-size: 12.5px; pointer-events: none; }
+  background: var(--alert-caution-container-background-color); color: var(--tp-warning-ink); border: 1px solid var(--alert-caution-color); padding: 5px 12px; border-radius: 6px; font-size: 12.5px; pointer-events: none; }
 .s63-banner[hidden] { display: none; }
 .s63-banner div + div { margin-top: 2px; }
 /* drawing on the chart (GRIB area, ruler, route marks, barriers): a crosshair whatever
@@ -1134,7 +1139,7 @@ html.no-map #zoom-btns { display: none; }
 #wxp .seafilter .h, #side-wx-clock .seafilter .h { border-bottom-color: var(--border-divider-color); }
 #wxp .seafilter .h.tg, #side-wx-clock .seafilter .h.tg { border-bottom-color: var(--alert-alarm-color); }
 #wxp-run { padding: 3px 0; font-size: calc(2.7 * var(--u)); overflow-wrap: anywhere; }
-#wxp-run.stale { color: var(--base-orange-500); font-weight: 600; }
+#wxp-run.stale { color: var(--tp-warning-ink); font-weight: 600; }
 #wxp-data { min-height: var(--btn-h); background: var(--container-background-color); color: var(--tile-ink); border: 1px solid var(--normal-enabled-border-color); }
 #wx-cmp-note { padding: calc(1 * var(--u)) calc(1.5 * var(--u)); color: var(--tile-ink); }
 .wxp-compare { padding: 0 calc(1.5 * var(--u)) calc(1 * var(--u)); color: var(--tile-ink); }
@@ -1263,7 +1268,7 @@ html.no-map #zoom-btns { display: none; }
   display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; pointer-events: none; }
 .act-card { pointer-events: auto; width: min(420px, 92%); background: var(--panel-bg); color: var(--ink); border-radius: 8px;
   box-shadow: 0 2px 10px rgba(0,0,0,.3); padding: 8px 10px; font-size: 13px; border-left: 5px solid var(--selected-enabled-background-color); }
-.act-card.ok { border-left-color: var(--base-mint-400); }
+.act-card.ok { border-left-color: var(--alert-running-color); }
 .act-card.failed { border-left-color: var(--alert-warning-color); }
 .act-head { display: flex; align-items: center; gap: 6px; cursor: grab; touch-action: none; user-select: none; }
 .act-head .act-title { min-width: 0; }
@@ -1386,7 +1391,7 @@ button.on.warn { background: var(--alert-alarm-color); color: var(--on-alarm-col
 .trip-now { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
 .trip-now .trip-big { flex: none; font-size: 17px; font-weight: 600; padding: 12px; border-radius: 8px; }
 .trip-now .trip-past { flex: none; align-self: flex-start; }
-.trip-now .trip-on { padding: 8px 10px; border-radius: 8px; background: var(--container-section-color); border-left: 4px solid var(--good, var(--base-mint-400)); }
+.trip-now .trip-on { padding: 8px 10px; border-radius: 8px; background: var(--container-section-color); border-left: 4px solid var(--alert-running-color); }
 .trip-now .trip-on small { display: block; color: var(--quiet); margin-top: 2px; }
 #trip-edit textarea { width: 100%; box-sizing: border-box; }
 .trip-now .trip-big.end { background: var(--normal-hover-background-color); border-color: var(--normal-enabled-border-color); color: var(--element-active-color); }
@@ -1422,7 +1427,7 @@ button.on.warn { background: var(--alert-alarm-color); color: var(--on-alarm-col
 .evt-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 6px; }
 .evt-buttons .evt-btn { font-size: 16px; font-weight: 600; padding: 12px 6px; border-radius: 8px; }
 .evt-buttons .evt-btn.shot { background: var(--container-section-color); border-color: var(--selected-enabled-background-color); color: var(--base-blue-500); }
-.evt-buttons .evt-btn.haul { background: var(--container-section-color); border-color: var(--alert-warning-color); color: var(--base-orange-500); }
+.evt-buttons .evt-btn.haul { background: var(--container-section-color); border-color: var(--alert-warning-color); color: var(--tp-warning-ink); }
 .evt-open { padding: 6px 10px; border-radius: 8px; background: var(--container-section-color); border-left: 4px solid var(--selected-enabled-background-color); font-size: 13px; margin: 4px 0; }
 .evt-open[hidden] { display: none; }
 .evt-gear .ll-chip, .evt-timer button { flex: none; }
@@ -1478,7 +1483,7 @@ html:not([data-use="fish"]) .tb-fish { display: none; }
 .pb-card .vals .min, .pb-card .vals .max { color: var(--quiet); }
 .pb-card .pb-hint { font-size: 10px; color: var(--quiet); margin-top: 2px; }
 .pb-card .pb-live { font-size: 11px; margin-top: 3px; color: var(--ink, var(--element-neutral-color)); }
-.pb-card .pb-live.warn { color: var(--base-orange-500); }
+.pb-card .pb-live.warn { color: var(--tp-warning-ink); }
 
 
 /* drawer cards (cards.js) */
@@ -1633,7 +1638,7 @@ html:is([data-palette^="night"], [data-palette="iho-night"]) [data-ncur="nwse"]:
 .anc-card .anc-notes { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .anc-card .anc-notes textarea { width: 100%; box-sizing: border-box; }
 .anc-card .anc-state { margin: 2px 0 6px; font-size: 13px; padding: 4px 8px; border-radius: 5px; background: var(--container-background-color); }
-.anc-card .anc-state.on { background: var(--container-section-color); color: var(--base-orange-500); }
+.anc-card .anc-state.on { background: var(--alert-running-container-background-color); color: var(--element-active-color); }
 .anc-card .anc-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .anc-card .anc-btns .primary { background: var(--alert-warning-color); color: var(--on-warning-color); border-color: var(--alert-warning-color); }
 
@@ -1672,13 +1677,13 @@ html:is([data-palette^="night"], [data-palette="iho-night"]) [data-ncur="nwse"]:
 .ly-row select { max-width: 150px; }
 .ly-gear { border: none; background: none; padding: 2px 6px; font-size: 15px; color: var(--quiet); cursor: pointer; border-radius: 4px; }
 .ly-gear:hover { background: var(--container-section-color); color: var(--accent); }
-.ly-get { font-size: 12px; padding: 1px 8px; line-height: 1.5; border-radius: 10px; border: 1px solid var(--alert-warning-color); color: var(--base-orange-500); background: var(--container-global-color); cursor: pointer; }
+.ly-get { font-size: 12px; padding: 1px 8px; line-height: 1.5; border-radius: 10px; border: 1px solid var(--alert-warning-color); color: var(--tp-warning-ink); background: var(--container-global-color); cursor: pointer; }
 .ly-get[hidden] { display: none; }
 .ly-sub { padding: 0 2px 4px 28px; font-size: 12px; }
 .ly-sub[hidden] { display: none; }
 .ly-group .wx-row { padding-left: 2px; }
 .ly-flash { animation: ly-flash 1.6s ease-out; }
-@keyframes ly-flash { 0%, 40% { background: var(--base-yellow-050); } 100% { background: transparent; } }
+@keyframes ly-flash { 0%, 40% { background: var(--alert-caution-container-background-color); } 100% { background: transparent; } }
 .ly-head .grow { flex: 1; }
 
 /* Library: tabs first (two even rows), then filters; only the filters in use show until Filters is opened */
@@ -1722,7 +1727,7 @@ html:is([data-palette^="night"], [data-palette="iho-night"]) [data-ncur="nwse"]:
 html:is([data-palette="night-red"], [data-palette="night-green"]) #mar-scale .mar-bar span { filter: brightness(0.7); }
 /* above the attribution line at the foot of the chart, so neither covers the other */
 .overscale-ind { position: absolute; left: 50%; bottom: 32px; transform: translateX(-50%); z-index: 3; padding: 2px 10px; border-radius: 4px;
-  background: var(--container-section-color); color: var(--base-orange-500); border: 1px solid var(--alert-warning-color); font-size: 12px; font-weight: 600; pointer-events: auto; }
+  background: var(--container-section-color); color: var(--tp-warning-ink); border: 1px solid var(--alert-warning-color); font-size: 12px; font-weight: 600; pointer-events: auto; }
 .overscale-ind[hidden] { display: none; }
 .rings-card .rg-out.bad { color: var(--bad); }
 .rings-card input.bad, #set-own-ring-step.bad { outline: 2px solid var(--bad); }
@@ -1760,11 +1765,11 @@ html.side-left .sp-grip { left: auto; right: 0; }
 .sp-head { display: flex; align-items: center; gap: calc(1 * var(--u)); padding: calc(1 * var(--u)) calc(1.5 * var(--u)); background: var(--container-background-color); font-size: calc(2.6 * var(--u)); color: var(--tile-quiet); white-space: nowrap; }
 .sp-status { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .sp-status b { color: var(--tile-ink); }
-.sp-status .st-live { color: var(--base-mint-500); font-weight: 700; } .sp-status .st-paused { color: var(--base-yellow-500); font-weight: 700; } .sp-status .st-replay { color: var(--base-blue-500); font-weight: 700; }
+.sp-status .st-live { color: var(--alert-running-color); font-weight: 700; } .sp-status .st-paused { color: var(--tp-caution-ink); font-weight: 700; } .sp-status .st-replay { color: var(--base-blue-500); font-weight: 700; }
 .sp-status .st-goto { color: var(--base-purple-500); font-weight: 700; }
 .sp-head button { flex: none; min-width: 28px; min-height: var(--btn-h); width: auto; padding: 0 calc(1 * var(--u)); background: none; border: 0; color: var(--tile-quiet); font-size: calc(3.2 * var(--u)); line-height: 1.2; }
 .sp-head button:hover { color: var(--tile-ink); }
-:is(#side, #work).editing .sp-edit { color: var(--base-yellow-500); }
+:is(#side, #work).editing .sp-edit { color: var(--tp-caution-ink); }
 /* MOB, Drop and Anchor live here while the panel is shown (sidepanel.js moves them) */
 /* one even gap (--sp-gap) above and below the display buttons, below MOB/Drop/Anchor and between
    them; their black and white rings stand 4 px outside them, so that is added (8 px between two) */
@@ -1782,7 +1787,7 @@ html.side-left .sp-grip { left: auto; right: 0; }
 .sp-row.wide { grid-column: 1 / -1; }
 .sp-row .l { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(2.7 * var(--u)); color: var(--tile-quiet); text-transform: uppercase; letter-spacing: .03em; }
 .sp-row .sd { flex: none; font-size: calc(2.4 * var(--u)); font-weight: 700; }
-.sp-row .sd.port { color: var(--alert-alarm-color); } .sp-row .sd.stbd { color: var(--base-mint-500); }
+.sp-row .sd.port { color: var(--instrument-port-primary-color); } .sp-row .sd.stbd { color: var(--instrument-starboard-primary-color); }
 .sp-row .v { flex: 1 0 auto; text-align: right; font-size: calc(4.2 * var(--u)); font-weight: 700; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-row.wide .v { white-space: normal; }
 :is(#side, #work) .sp-row[data-k="CPOS"] .v { min-height: calc(4.2 * var(--u) * 1.15 * 2); }
@@ -1797,7 +1802,7 @@ html.side-left .sp-grip { left: auto; right: 0; }
 .sp-row.stale .v, .itile.stale .v { outline: 1px solid var(--alert-invalid-border-color); background: var(--alert-invalid-background-color);
   border-radius: var(--global-border-radius-border-radius-check, 2px); }
 .sp-row.stale .l::after, .itile.stale .lbl span:first-child::after { content: " · STALE"; }
-.sp-row.warn .v { color: var(--base-orange-500); } .sp-row.alarm .v { color: var(--alert-alarm-color); }
+.sp-row.warn .v { color: var(--tp-warning-ink); } .sp-row.alarm .v { color: var(--alert-alarm-color); }
 .sp-row.alarm { animation: alarm-flash 1s steps(2, start) infinite; }
 .sp-row.has-hist { cursor: context-menu; }
 /* sections in between scroll; the own ship above and the alerts below stay put */
@@ -1805,7 +1810,7 @@ html.side-left .sp-grip { left: auto; right: 0; }
 :is(#side, #work) .sp-body > .dcard[data-title="Plan"] { }
 :is(#side, #work) .sp-body > .dcard[data-title="Plan"] :is(button, select, input:not([type="checkbox"])) { background: var(--container-background-color); color: var(--tile-ink); border: 1px solid var(--normal-enabled-border-color); }
 :is(#side, #work) .sp-body > .dcard[data-title="Plan"] input::placeholder { color: var(--tile-quiet); }
-:is(#side, #work) .sp-body > .dcard[data-title="Plan"] .wx-row button.armed { background: var(--base-yellow-100); border-color: var(--alert-caution-color); color: var(--element-neutral-color); }
+:is(#side, #work) .sp-body > .dcard[data-title="Plan"] .wx-row button.armed { background: var(--alert-caution-container-background-color); border-color: var(--alert-caution-color); color: var(--element-neutral-color); }
 :is(#side, #work) .sp-body > .dcard[data-title="Plan"] .list li.active { background: var(--container-section-color); }
 .sp-sec { border-bottom: 1px solid var(--border-outline-color); }
 .sp-sec h4, .sp-mob h4 { display: flex; align-items: center; gap: calc(0.8 * var(--u)); margin: 0; padding: calc(0.8 * var(--u)) calc(1.5 * var(--u)) 0; font-size: calc(2.5 * var(--u)); font-weight: 700; color: var(--element-inactive-color); text-transform: uppercase; letter-spacing: .06em; cursor: pointer; }
@@ -1813,12 +1818,12 @@ html.side-left .sp-grip { left: auto; right: 0; }
 .sp-sec h4 .chev { width: calc(2.5 * var(--u)); color: var(--element-inactive-color); }
 .sp-sec.collapsed .sp-rows, .sp-sec.collapsed .sp-g { display: none; }
 #side-wx-coverage { font-size: calc(2.5 * var(--u)); color: var(--tile-quiet); overflow-wrap: anywhere; }
-#side-wx-coverage.warn { color: var(--base-orange-500); }
+#side-wx-coverage.warn { color: var(--tp-warning-ink); }
 .sp-wx-clock { padding: 0 calc(1.5 * var(--u)) calc(1 * var(--u)); }
 .sp-wx-clock label { display: block; font-size: calc(2.8 * var(--u)); }
 .sp-wx-source, #side-wx-time-status { color: var(--tile-quiet); font-size: calc(2.5 * var(--u)); overflow-wrap: anywhere; }
 html[data-view="plan"] #side-wx-source { display: none; }
-#side-wx-time-status:not(:empty) { color: var(--base-orange-500); margin-top: 4px; }
+#side-wx-time-status:not(:empty) { color: var(--tp-warning-ink); margin-top: 4px; }
 .sp-wx-clock input[type="range"] { width: 100%; min-height: var(--chip-h); margin: 0; }
 .sp-wx-transport { display: flex; gap: 2px; flex: none; }
 .sp-wx-transport button { flex: none; width: 28px; min-width: 0; min-height: var(--btn-h); padding: 2px; background: var(--container-background-color); color: var(--tile-ink); border: 1px solid var(--normal-enabled-border-color); }
@@ -1852,7 +1857,7 @@ input.sp-title { flex: 1; min-width: 0; font-size: calc(2.6 * var(--u)); padding
 .sp-alerts #alarm-banner button { flex: none; width: auto; padding: 2px 8px; font-size: calc(2.6 * var(--u)); }
 /* an unacknowledged alarm while the alerts are in the panel: the chart's edge flashes red */
 html.side-on body:has(.sp-alerts .alarm:not(.warn):not(.acked):not(.summary)) #map::after {
-  content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 4px #d00000; animation: edge-flash 1s steps(2, start) infinite;
+  content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 4px var(--alert-alarm-color); animation: edge-flash 1s steps(2, start) infinite;
 }
 /* hidden: one line of own-ship data under the chart */
 #side-strip {
@@ -1985,7 +1990,7 @@ html.side-narrow.side-left :is(#side, #work) { box-shadow: 4px 0 16px rgba(0,0,0
 #side-strip:has(.ss-alerts .alarm) .ss-rows { flex-shrink: 4; }
 /* an unacknowledged alarm with the panel hidden: the chart's edge flashes too */
 html.side-strip body:has(.ss-alerts .alarm:not(.warn):not(.acked):not(.summary)) #map::after {
-  content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 4px #d00000; animation: edge-flash 1s steps(2, start) infinite;
+  content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 4px var(--alert-alarm-color); animation: edge-flash 1s steps(2, start) infinite;
 }
 
 /* the chart-edge flash: only the red frame blinks (alarm-flash would fill the chart red) */
@@ -1998,14 +2003,14 @@ html.side-strip body:has(.ss-alerts .alarm:not(.warn):not(.acked):not(.summary))
 .sp-views svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sp-views svg .fill { fill: currentColor; }
 :is(#side, #work) select.sp-disp { flex: 1; min-width: 0; min-height: var(--btn-h); border-radius: 5px; background: var(--container-background-color); color: var(--tile-ink, var(--element-active-color)); border: 1px solid var(--btn-line); font-size: 13px; font-weight: 600; padding: 0 4px; }
-:is(#side, #work) select.sp-disp.warn { border-color: var(--alert-caution-color); color: var(--base-yellow-500); }
+:is(#side, #work) select.sp-disp.warn { border-color: var(--alert-caution-color); color: var(--tp-caution-ink); }
 .sp-disp[hidden], .sp-std[hidden] { display: none; }
 :is(#side, #work) .sp-std { flex: none; min-height: var(--btn-h); padding: 0 8px; font-weight: 700; }
 .sp-disp-note { padding: 2px calc(1.5 * var(--u)) 0; font-size: 12px; color: var(--tile-quiet); }
 .sp-disp-note:empty { display: none; }
-.sp-disp-note.warn { color: var(--base-yellow-500); }
+.sp-disp-note.warn { color: var(--tp-caution-ink); }
 .ss-disp { flex: none; font-size: calc(2.6 * var(--u)); font-weight: 700; padding: 0 5px; border: 1px solid var(--normal-enabled-border-color); border-radius: 3px; color: var(--tile-quiet); }
-.ss-disp.warn { color: var(--base-yellow-500); border-color: var(--alert-warning-color); }
+.ss-disp.warn { color: var(--tp-caution-ink); border-color: var(--alert-warning-color); }
 .ss-disp[hidden] { display: none; }
 
 /* the highway in the data panel: laid out to the panel's width, in millimetres (--u) */
@@ -2046,7 +2051,7 @@ html.side-strip body:has(.ss-alerts .alarm:not(.warn):not(.acked):not(.summary))
 /* The notice before Planning or Environment returns to Navigation */
 #idle-notice { position: fixed; z-index: 60; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; background: var(--alert-warning-color); color: var(--on-warning-color); font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.4); }
 #idle-notice[hidden] { display: none; }
-#idle-notice button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border-divider-color); background: var(--container-global-color); color: var(--base-orange-500); font-weight: 700; cursor: pointer; }
+#idle-notice button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border-divider-color); background: var(--container-global-color); color: var(--tp-warning-ink); font-weight: 700; cursor: pointer; }
 
 /* Loaded GRIBs: headings for the two columns of buttons, and the times each covers under its name */
 #wx-loaded .run-head { font-size: 0.8em; opacity: 0.75; padding-bottom: 0; }
@@ -2060,7 +2065,7 @@ html.side-strip body:has(.ss-alerts .alarm:not(.warn):not(.acked):not(.summary))
 .dl-area-row label { flex: 1; min-width: 0; }
 /* GRIB data at the cursor: tall enough for all its rows before it scrolls */
 .sp-pinned-point { max-height: 38vh; }
-#wxp-filter .none { margin-top: 4px; color: var(--base-orange-500); }
+#wxp-filter .none { margin-top: 4px; color: var(--tp-warning-ink); }
 
 /* One colour key on the panel: the one beside the chart time while that section is on the panel and
    open; otherwise the one in Weather layers and filters (e.g. Navigation without a Chart time section).
@@ -2112,7 +2117,7 @@ body:has(.sp-sec:not(.collapsed) #side-wx-clock[open] #side-wx-key:not([hidden])
 .gf-main .gf-state:empty { display: none; }
 .gf-acts { display: flex; flex-direction: column; gap: 4px; flex: none; }
 .gf-acts button { min-height: var(--chip-h); padding: 2px 8px; }
-.gf-acts .gf-update { border-color: var(--alert-warning-color); color: var(--base-orange-500); }
+.gf-acts .gf-update { border-color: var(--alert-warning-color); color: var(--tp-warning-ink); }
 .gf-tools { flex-wrap: wrap; }
 .gf-tools select { flex: 0 1 auto; min-width: 0; }
 
@@ -2203,7 +2208,7 @@ html[data-view="inst"] #inst-views button:hover { background: var(--selected-ena
 .info-box { height: auto; }
 
 /* Night legibility: brighter status text */
-.sp-status .st-paused { color: var(--base-yellow-500); }
+.sp-status .st-paused { color: var(--tp-caution-ink); }
 .sp-noalert { color: var(--element-neutral-color); }
 
 /* With no GRIB loaded there is nothing to step through, compare or route: hide those controls */
@@ -2293,7 +2298,7 @@ html:is([data-palette="night-red"], [data-palette="night-green"]) .flow-canvas {
 /* ---------- the panel's GRIB pieces and the dock, compact (mouse and keyboard) ---------- */
 .sp-wx-gribs { font-size: 12px; color: var(--tile-quiet); margin: 2px 0; }
 .sp-wx-gribs > summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-wx-gribs.warn > summary, .sp-wx-gribs.stale > summary { color: var(--base-yellow-500); }
+.sp-wx-gribs.warn > summary, .sp-wx-gribs.stale > summary { color: var(--tp-caution-ink); }
 .sp-wx-gribs > :not(summary) { margin-left: 12px; }
 .sp-env-data { font-size: 13px; }
 .sp-env-data h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin: 8px 0 4px; }
@@ -2365,7 +2370,7 @@ html[data-view="plan"] :is(#side, #work) .sp-routewx { display: none !important;
 /* light fills written into single rules, given dark equivalents inside the drawer */
 #drawer :is(.list li.active, .list li.editing) { background: var(--container-background-color); }
 #drawer :is(.edit, .lib-manage, .ly-head, .anc-card .anc-state) { background: var(--card-bg); border-color: var(--line); }
-#drawer .anc-card .anc-state.on { background: var(--alert-warning-color); color: var(--base-orange-500); }
+#drawer .anc-card .anc-state.on { background: var(--alert-running-container-background-color); color: var(--element-active-color); }
 #drawer .progress { background: var(--container-background-color); }
 #drawer table.cmp th, #drawer #tgt-table th { background: var(--container-background-color); }
 #drawer table.cmp tr:hover td { background: var(--container-background-color); }
@@ -2375,7 +2380,7 @@ html[data-view="plan"] :is(#side, #work) .sp-routewx { display: none !important;
 #drawer .wx-mini .chip.on { background: var(--selected-enabled-background-color); border-color: var(--accent-text); }
 #drawer .wx-combine { background: var(--container-background-color); border-color: var(--selected-enabled-background-color); }
 #drawer :is(.ly-gear:hover, .ll-ftog.on) { background: var(--selected-enabled-background-color); color: var(--on-selected-active-color); border-color: var(--selected-enabled-background-color); }
-#drawer .ly-get { background: transparent; color: var(--base-orange-500); border-color: var(--alert-warning-color); }
+#drawer .ly-get { background: transparent; color: var(--tp-warning-ink); border-color: var(--alert-warning-color); }
 #drawer .ll-body .main input.nm:is(:hover, :focus) { background: var(--in-bg); }
 #drawer .dcard > summary .dc-info:hover { color: var(--accent-text); }
 #drawer .wx-row button.armed { color: var(--element-neutral-color); }
@@ -2429,7 +2434,7 @@ html[data-palette="iho-night"] body > #calib-img { filter: brightness(0.6); }
 .calib-pt.active { width: 28px; height: 28px; font-size: 14px; box-shadow: 0 0 0 2px #000, 0 0 0 5px var(--brand-amber); }
 #calib-pane .calib-name { font-weight: 700; margin: 2px 0 4px; overflow-wrap: anywhere; }
 #calib-pane .calib-help { margin: 2px 0 6px; }
-#calib-pane .calib-help.warn { color: var(--base-yellow-500); }
+#calib-pane .calib-help.warn { color: var(--tp-caution-ink); }
 .calib-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 2px 0 4px; }
 .calib-table th { font-size: 11px; font-weight: 600; color: var(--quiet); text-align: left; padding: 2px 4px; border-bottom: 1px solid var(--line); }
 .calib-table td { padding: 1px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -2439,7 +2444,7 @@ html[data-palette="iho-night"] body > #calib-img { filter: brightness(0.6); }
 .calib-table tr.off td { color: var(--quiet); text-decoration: line-through; }
 .calib-table tr.off td:nth-last-child(-n+2) { text-decoration: none; }
 .calib-table td.far { color: var(--alert-alarm-color); font-weight: 700; }
-.calib-table .need { color: var(--base-yellow-500); font-size: 11px; }
+.calib-table .need { color: var(--tp-caution-ink); font-size: 11px; }
 .calib-table button.ly-gear { min-height: 0; padding: 0 3px; }
 .calib-op { width: 90px; flex: none; }
 .calib-actions button { flex: 1; }
@@ -2469,20 +2474,20 @@ button.link-btn[hidden] { display: none; }
 #alarm-banner .alarm.warn .txt small { opacity: 1; }
 .al-active li.al-warn .al-lv { color: var(--element-neutral-color); }
 #drawer, :is(#side, #work) { }
-#drawer :is(.wx-note.warn, .warn:not(button):not(.dcard)) { color: var(--base-yellow-500); }
+#drawer :is(.wx-note.warn, .warn:not(button):not(.dcard)) { color: var(--tp-caution-ink); }
 :is(#side, #work) { }
 :is(#side, #work) .wx-note { color: var(--tile-quiet); }
 /* status dots: the shape says it as well as the colour */
 .dot { background: transparent; box-shadow: inset 0 0 0 2px var(--bad); }
 .dot.on, .dot.ok { background: var(--good); box-shadow: none; }
-.dot.paused { background: linear-gradient(90deg, var(--alert-caution-color) 50%, transparent 50%); box-shadow: inset 0 0 0 2px #d8a500; }
+.dot.paused { background: linear-gradient(90deg, var(--alert-caution-color) 50%, transparent 50%); box-shadow: inset 0 0 0 2px var(--alert-caution-outline-color); }
 .dot.part { background: linear-gradient(90deg, var(--good) 50%, transparent 50%); box-shadow: inset 0 0 0 2px var(--good); }
 /* dangerous targets: a warning sign, not only red */
 #ais-list li.danger b::before, #tgt-table tr.danger td:first-child::before, .sp-li.danger .nm::before { content: "⚠ "; }
 #drawer #ais-list li.danger b { color: var(--bad); }
 /* activity cards: ✓ done, ⚠ failed */
 .act-card.ok .act-title::before { content: "✓ "; color: var(--good); }
-.act-card.failed .act-title::before { content: "⚠ "; color: var(--base-orange-500); }
+.act-card.failed .act-title::before { content: "⚠ "; color: var(--tp-warning-ink); }
 /* compass: bearing to the mark as a hollow magenta diamond, COG a filled orange triangle */
 .dial .m-btw { fill: none; stroke: var(--base-purple-500); stroke-width: 2; stroke-linejoin: round; }
 /* calibration: a point far out from the others is marked, not only red */
@@ -2978,7 +2983,7 @@ html[data-palette="iho-night"] {
 .pe-grid td.pe-h input, .pe-grid td.pe-a input { font-weight: 700; }
 .pe-grid td.pe-a { position: sticky; left: 0; background: var(--panel-bg); }
 .pe-grid td.col { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.pe-grid td.chg { background: color-mix(in srgb, #e6ab02 28%, transparent); }
+.pe-grid td.chg { background: var(--alert-caution-container-background-color); }
 .pe-grid td.sel { background: color-mix(in srgb, var(--accent) 26%, transparent); }
 .pe-grid td.bad { box-shadow: inset 0 0 0 2px var(--bad); }
 .pe-grid td input[type="text"]:focus { box-shadow: inset 0 0 0 2px var(--accent); }
@@ -3108,7 +3113,7 @@ html.work-on body { --side-lx: var(--work-w, 250px); }
 .voy-sw { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
 .voy-adv { margin: 6px 0; }
 .voy-adv summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
-.voy-warn { color: var(--alert-warning-color, #b46a00); }
+.voy-warn { color: var(--tp-warning-ink); }
 .voy-list { width: min(560px, 92vw); }
 .voy-rows { max-height: 60vh; overflow: auto; margin: 8px 0; }
 .voy-row { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line); }
