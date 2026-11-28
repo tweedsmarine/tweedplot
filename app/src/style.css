@@ -1869,7 +1869,6 @@ html.weather-focus #side-strip :is(#mob-btn, #drop-btn, #anchor-btn) { height: c
 html.weather-focus #side-strip .sp-row.own .v { font-size: calc(5 * var(--u) * var(--ss-k, 1)); }
 html.weather-focus #side-strip .sp-row .l { font-size: calc(2.7 * var(--u) * var(--ss-k, 1)); }
 html.weather-focus #side-strip .ss-show { display: none; }
-html.weather-focus #side :is(.sp-own, .sp-alerts) { display: none; }
 html.weather-focus #side .sp-body:not([hidden]) { display: flex; flex-direction: column; }
 html.weather-focus #side .sp-body > * { flex-shrink: 0; }
 html.side-narrow.weather-focus:not(.side-left) :is(#side-strip, #dock) { right: var(--side-w); }
@@ -3006,3 +3005,34 @@ html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-bo
 /* (#side: the OpenBridge row rules, html.ob-shell .sp-row …, outrank a plain .sp-mob prefix) */
 #side .sp-mob h4, #side .sp-mob .sp-row .l, #side .sp-mob .sp-row .v, #side .sp-mob .sp-row.alarm .v, #side .sp-mob .sp-row .v .u, #side .sp-mob .sp-row .sd { color: var(--on-alarm-color); }
 #side .sp-mob .sp-row.alarm { animation: none; }
+
+/* the position's quality and the inputs, under the own-ship block (ownstatus.js) */
+.sp-ownstat { padding: calc(0.6 * var(--u)) calc(1.5 * var(--u)) calc(0.8 * var(--u)); border-bottom: 2px solid var(--border-outline-color); font-size: calc(2.9 * var(--u)); line-height: 1.35; }
+.sp-ownstat:empty { display: none; }
+.os-gnss { color: var(--element-active-color); font-variant-numeric: tabular-nums; border-radius: 3px; padding: 1px 4px; margin: 0 -4px; }
+.os-gnss .os-k { font-weight: 600; margin-right: 0.5em; color: var(--element-neutral-color, inherit); }
+.os-gnss.warn { background: var(--alert-warning-color); color: var(--on-warning-color, #000); }
+.os-gnss.alarm { background: var(--alert-alarm-color); color: var(--on-alarm-color, #fff); }
+.os-gnss.none { color: var(--element-disabled-color); }
+.os-gnss:is(.warn, .alarm) .os-k { color: inherit; }
+.os-inputs { display: flex; flex-wrap: wrap; gap: 2px calc(2.5 * var(--u)); margin-top: 2px; }
+.os-in { white-space: nowrap; }
+.os-what { opacity: 0.75; font-size: 0.9em; }
+.os-led { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; margin-right: 0.35em; vertical-align: 0.05em; background: var(--alert-alarm-color); }
+.os-led.warn { background: var(--alert-warning-color); }
+.os-led.live { background: var(--alert-running-color, #2a9d3c); animation: os-breathe 2.4s ease-in-out infinite; }
+@keyframes os-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .os-led.live { animation: none; } }
+
+/* the satellites (folded away until opened): OpenBridge's sky plot and each satellite's signal */
+.sp-sky { border-bottom: 2px solid var(--border-outline-color); padding: 0 calc(1.5 * var(--u)); font-size: calc(2.9 * var(--u)); }
+.sp-sky[hidden] { display: none; }
+.sp-sky > summary { cursor: pointer; padding: calc(0.6 * var(--u)) 0; font-weight: 600; }
+.sp-sky .sky-sum { font-weight: 400; opacity: 0.8; }
+.sp-sky .sky-plot { display: block; width: 100%; max-width: calc(60 * var(--u)); aspect-ratio: 1; margin: 0 auto; }
+.sky-text { margin: 4px 0 2px; }
+.sky-bars { display: flex; align-items: flex-end; gap: 2px; height: calc(12 * var(--u)); padding-bottom: calc(3 * var(--u)); }
+.sky-bar { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; }
+.sky-bar i { display: block; width: 100%; background: var(--element-disabled-color); border-radius: 1px 1px 0 0; }
+.sky-bar.used i { background: var(--instrument-enhanced-secondary-color, var(--element-active-color)); }
+.sky-bar b { position: absolute; top: 100%; left: 0; right: 0; text-align: center; font-weight: 400; font-size: calc(2 * var(--u)); overflow: hidden; }

@@ -8,6 +8,7 @@ pub mod autopilot;
 pub mod dsc;
 pub mod fixstreams;
 pub mod radar;
+pub mod sky;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

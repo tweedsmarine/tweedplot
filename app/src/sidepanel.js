@@ -24,6 +24,7 @@ import { s52PxPerMm } from "./chartfeatures.js";
 import { displayScale } from "./marinermath.js";
 import { VIEWS } from "./views.js";
 import { own } from "./role.js";
+import { setupOwnStatus } from "./ownstatus.js";
 
 const KEY = "racenav.side"; // layouts, shared by every window
 const PKEY = "racenav.side.prefs"; // side, text size, width (every window)
@@ -37,6 +38,7 @@ function store(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } c
 export function setupSidePanel({ inst, views, use, map, getAis = () => null, centreOn = () => {}, centreBoat = () => {} }) {
   const side = $("side"), strip = $("side-strip"), root = document.documentElement;
   const body = side.querySelector(".sp-body"), ownEl = side.querySelector(".sp-own"), mobEl = side.querySelector(".sp-mob");
+  const ownStat = setupOwnStatus(side.querySelector(".sp-ownstat"), { inst, skyEl: side.querySelector(".sp-sky") });
   const pinnedTime = side.querySelector(".sp-pinned-time"), pinnedPoint = side.querySelector(".sp-pinned-point");
   const routeWeather = side.querySelector(".sp-routewx");
   const weatherSection = $("side-weather"), weatherTime = $("side-wx-clock");
@@ -142,11 +144,13 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     const n = narrow();
     const on = hasPanel() && (n ? sheet : !hidden[view()]);
     const focus = on && ["plan", "env"].includes(view());
-    const line = hasPanel() && (n || !!hidden[view()] || focus);
+    // the line under the chart only when the panel is hidden (or the screen too narrow for it):
+    // with the panel shown, own ship is at its top in every view, never at the bottom
+    const line = hasPanel() && (n || !!hidden[view()]);
     side.hidden = !on;
     routeWeather.hidden = !["plan", "env"].includes(view());
     side.querySelector(".sp-edit").hidden = view() === "env";
-    strip.hidden = !line || (n && on && !focus);
+    strip.hidden = !line || (n && on);
     root.classList.toggle("side-narrow", n);
     root.classList.toggle("side-on", on);
     root.classList.toggle("side-strip", line);
@@ -187,7 +191,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     const where = document.getElementById("ob-actions") ?? (on ? actions : line ? strip.querySelector(".ss-actions") : home);
     for (const b of chrome) put(b, where);
     // the alerts: in the panel, or on the line under the chart (never over the chart)
-    put(banner, on && !focus ? alerts : line ? strip.querySelector(".ss-alerts") : home);
+    put(banner, on ? alerts : line ? strip.querySelector(".ss-alerts") : home);
     // the cursor's position, depth and bearing and range from the boat: off the chart too
     put(cursorEl, on ? cursorSlot : line ? strip.querySelector(".ss-cursor") : home);
   }
@@ -381,6 +385,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     const ctx = inst.ctx();
     if (!side.hidden) {
       status();
+      ownStat.paint();
       for (const el of side.querySelectorAll(".sp-row")) paintRow(el, ctx);
       for (const g of side.querySelectorAll(".sp-sec:not(.collapsed) .sp-g, .sp-mob .sp-g")) {
         const it = ITEMS[g.dataset.k];

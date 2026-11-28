@@ -214,6 +214,22 @@ static POSITION_OBSERVATION: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 static STATUS_DIRTY: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
 /// Sentences heard since the last "nmea-observation" event, per source.
 static RECENT: Mutex<BTreeMap<String, (String, MonitorRing)>> = Mutex::new(BTreeMap::new());
+/// Each input's satellites (GSV, GSA) and when they were last sent to the sky plot.
+static SKIES: Mutex<BTreeMap<String, (marine_nmea::sky::Sky, Option<Instant>)>> = Mutex::new(BTreeMap::new());
+
+/// Satellites in view and in use, for the GNSS status sky plot: sent as "gnss-sky" with the
+/// input's id, at most once a second, when a GSV set completes or the satellites in use change.
+fn sky_sentence(app: &tauri::AppHandle, source: &SourceConfig, sentence: &marine_nmea::Sentence) {
+    let mut skies = SKIES.lock().unwrap_or_else(|e| e.into_inner());
+    let (sky, sent) = skies.entry(source.id.clone()).or_default();
+    if !sky.apply(sentence) || sent.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+        return;
+    }
+    *sent = Some(Instant::now());
+    let satellites = sky.satellites();
+    drop(skies);
+    let _ = app.emit("gnss-sky", serde_json::json!({ "sourceId": source.id, "satellites": satellites }));
+}
 /// AIS messages over NMEA are put together and decoded per source.
 static AIS_DECODERS: Mutex<BTreeMap<String, ais::nmea::Decoder>> = Mutex::new(BTreeMap::new());
 /// Sentences to send out on a connected serial or TCP source (the autopilot output), by source id.
@@ -773,6 +789,9 @@ fn consume_bytes(app: &tauri::AppHandle, source: &SourceConfig, generation: u64,
                 } else if matches!(sentence.formatter.as_str(), "TTM" | "TLL") {
                     radar_target(app, source, &sentence);
                 } else {
+                    if matches!(sentence.formatter.as_str(), "GSV" | "GSA") {
+                        sky_sentence(app, source, &sentence);
+                    }
                     observation.apply(&sentence);
                     let mut hub = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner());
                     let source_observation = hub.sources.entry(source.id.clone()).or_default();
