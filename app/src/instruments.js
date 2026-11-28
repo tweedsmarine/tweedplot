@@ -597,16 +597,24 @@ function renderHighway(host, raw, ctx) {
     highwayRibbonAngles.set(host, ribbonHeading);
     const base = Math.round(ribbonHeading / 10) * 10;
     const fraction = ribbonHeading - base;
+    // the ribbon's drawing is as wide as its box (in its own 50-high units), so the figures keep
+    // their shape at any size and a wider ribbon shows more of the compass, not stretched figures
+    const svg = ribbon.ownerSVGElement;
+    const bw = svg?.clientWidth, bh = svg?.clientHeight;
+    const vw = bw && bh ? Math.max(120, Math.min(2400, (50 * bw) / bh)) : 600;
+    const vb = `${(300 - vw / 2).toFixed(1)} 0 ${vw.toFixed(1)} 50`;
+    if (svg && svg.getAttribute("viewBox") !== vb) { svg.setAttribute("viewBox", vb); svg.setAttribute("preserveAspectRatio", "xMidYMid meet"); }
+    const n = Math.ceil(vw / 60) + 1;
     let marks = "";
-    for (let i = -9; i <= 9; i++) {
+    for (let i = -n; i <= n; i++) {
       const x = 300 + i * 30;
       const value = base + i * 10;
       const bearing = ((value % 360) + 360) % 360;
       marks += `<path d="M${x} 0V22" class="hw-ribbon-tick"/><text x="${x}" y="40" text-anchor="middle" class="hw-ribbon-label${value % 20 ? " hw-odd" : ""}">${String(bearing).padStart(3, "0")}</text>`;
     }
-    if (ribbon.dataset.base !== String(base)) {
+    if (ribbon.dataset.base !== `${base}/${n}`) {
       ribbon.innerHTML = marks;
-      ribbon.dataset.base = String(base);
+      ribbon.dataset.base = `${base}/${n}`;
     }
     ribbon.setAttribute("transform", `translate(${(-fraction * 3).toFixed(1)} 0)`);
   }
@@ -786,12 +794,17 @@ function fitText(t, v) {
   v.style.fontSize = `${Math.max(8, Math.min(400, Math.floor(k * 100)))}px`;
   t._fit = key;
 }
-/** Scale the highway's drawing, laid out at its design size, to fill its cell. */
+/** Lay the highway out to fill its tile: the numbers sized from the tile (--u), the picture taking
+ *  the height that's left. (It used to be its 680 × 470 drawing scaled to fit, which left wide bands
+ *  of empty tile above and below unless the tile happened to have that shape.) */
 function fitHighway(v) {
   const d = v.querySelector(".hw-dashboard");
   if (!d || !v.clientWidth || !v.clientHeight) return;
-  const k = Math.min(v.clientWidth / 680, v.clientHeight / 470);
-  d.style.transform = `translate(${((v.clientWidth - 680 * k) / 2).toFixed(1)}px, ${((v.clientHeight - 470 * k) / 2).toFixed(1)}px) scale(${k.toFixed(4)})`;
+  v.classList.add("hw-fluid");
+  d.style.transform = "";
+  const u = Math.max(2.5, Math.min(16, v.clientWidth / 80, v.clientHeight / 52));
+  const val = `${u.toFixed(2)}px`;
+  if (v.style.getPropertyValue("--u") !== val) v.style.setProperty("--u", val);
 }
 
 /** A graphic reading (dial, highway, sounder, history plot) drawn into `host`, sized by its box. */
@@ -806,14 +819,11 @@ export function paintGraphic(host, it, ctx) {
   // in the data panel the highway lays itself out to the panel's width (CSS .hw-fluid), rather than
   // being its full-screen drawing shrunk to fit, which made it unreadably small
   if (it.highway) {
-    const fluid = !!host.closest("#side");
-    host.classList.toggle("hw-fluid", fluid);
-    const d = host.querySelector(".hw-dashboard");
-    if (fluid) { if (d) d.style.transform = ""; } else fitHighway(host);
-    // narrow: the compass ribbon keeps its proportions (cropped at the sides) so its figures stay readable
-    const rib = host.querySelector(".hw-ribbon svg");
-    const par = fluid ? "xMidYMid slice" : "none";
-    if (rib && rib.getAttribute("preserveAspectRatio") !== par) rib.setAttribute("preserveAspectRatio", par);
+    if (host.closest("#side")) {
+      host.classList.add("hw-fluid");
+      const d = host.querySelector(".hw-dashboard");
+      if (d) d.style.transform = "";
+    } else fitHighway(host);
   }
 }
 

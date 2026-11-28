@@ -804,7 +804,9 @@ html[data-view="inst"] #itiles { display: grid; }
 .itile:not(.graphic) .v { line-height: 1; }
 .itile.highway-card { padding: 2px; }
 .itile.highway-card .v { position: relative; overflow: hidden; contain: strict; }
-.itile.highway-card .hw-dashboard { position: absolute; left: 0; top: 0; width: 680px; height: 470px; transform-origin: 0 0; }
+.itile.highway-card { min-height: 0; }
+/* the highway fills its tile (fitHighway sets --u from the tile's size) */
+.itile.highway-card .v.hw-fluid .hw-dashboard { position: absolute; inset: 0; width: auto; height: auto; }
 /* a heading naming a group of instruments (A9) */
 .itile.ihead { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; padding: 2px 8px 3px; background: transparent; border-color: transparent; box-shadow: none; border-bottom: 2px solid var(--tile-quiet, var(--normal-enabled-border-color)); border-radius: 0; }
 .itile.ihead .hd { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--tile-quiet, var(--element-inactive-color)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
