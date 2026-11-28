@@ -587,7 +587,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     });
   }
   function addSection(rect) {
-    const graphics = [["WDIAL", "Wind dial", 48], ["COMPASS", "Compass", 48], ["HIGHWAY", "Highway", 70], ["SOUNDER", "Sounder history", 40]];
+    const graphics = [["WDIAL", "Wind dial", 48], ["COMPASS", "Compass", 48], ["HIGHWAY", "Highway", 70], ["SOUNDER", "Sounder history", 40], ["RUDDER", "Rudder angle", 32]];
     const current = layout();
     const weatherChoices = Object.entries(WEATHER_SECTIONS).filter(([kind]) => !current.some((s) => s.kind === kind)).map(([kind, label]) => `<button data-kind="${kind}">${label}</button>`).join("");
     let html = `<div class="grp">Add a section</div><button data-kind="readings">Readings</button><button data-kind="marks">Marks ahead (route)</button><button data-kind="targets">AIS targets (closest by CPA)</button>${weatherChoices}<div class="grp">Graphics</div><div class="items">`;

@@ -4,7 +4,7 @@
 //
 // A layout is a list of sections:
 //   { id, kind: "readings", title, cols: 1 | 2, items: [reading keys], trend: show a 3-hour trend line under readings that have a history }
-//   { id, kind: "graphic", title, item: "WDIAL" | "HIGHWAY" | "SOUNDER" | "H_<history>" | "COMPASS", h: mm }
+//   { id, kind: "graphic", title, item: "WDIAL" | "HIGHWAY" | "SOUNDER" | "H_<history>" | "COMPASS" | "RUDDER", h: mm }
 //   { id, kind: "marks", title, n }   the route's next n marks, with distance and ETA
 //   { id, kind: "targets", title, n } the n AIS targets that matter most (distress, danger, CPA)
 // The own-ship block (top), the MOB section and the alerts (bottom) are not in the list: they

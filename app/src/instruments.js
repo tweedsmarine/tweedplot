@@ -10,6 +10,7 @@ import { setupTiles } from "./insttiles.js";
 import { CHANNELS as HIST, sample as histSample, renderHistoryTile, openHistoryCard, recorder as histRec } from "./history.js";
 import { depthFresh, depthHistoryV } from "./depth-watch.js";
 import { setDrift } from "./setdrift.js";
+import "@oicl/openbridge-webcomponents/dist/navigation-instruments/rudder/rudder.js";
 
 const KEY = "racenav.instruments";
 const STALE_S = 10;
@@ -192,6 +193,26 @@ ITEMS.WDIAL = { label: "Wind", unit: "", group: "Graphic", live: true, graphic: 
   get: (c) => (c.v.awa == null && c.v.twa == null ? null : { awa: c.v.awa, twa: c.v.twa, aws: c.v.aws, tws: c.v.tws }), fmt: windDial };
 ITEMS.COMPASS = { label: "Compass", unit: "", group: "Graphic", live: true, graphic: true,
   get: (c) => (c.v.heading == null && c.v.cog == null ? null : { hdg: c.v.heading, cog: c.v.cog, btw: c.wp?.btw }), fmt: compassRose };
+// the rudder angle (RSA, Signal K steering.rudderAngle) on OpenBridge's rudder instrument:
+// + = to starboard, ±45° full scale (most rudders stop at 35°), with the angle in figures under it
+ITEMS.RUDDER = { label: "Rudder angle", unit: "°", group: "Graphic", live: true, graphic: true,
+  get: (c) => c.v.rudder ?? null,
+  render(host, a) {
+    let el = host.querySelector("obc-rudder");
+    if (!el) {
+      host.innerHTML = `<div class="rud-wrap"><obc-rudder variant="bar"></obc-rudder><div class="rud-num"></div></div>`;
+      el = host.querySelector("obc-rudder");
+      el.maxAngle = 45;
+      el.showLabels = true;
+    }
+    if (a == null) { el.state = "off"; host.querySelector(".rud-num").textContent = "—"; return; }
+    el.state = "active";
+    if (el.angle !== a) el.angle = a;
+    const t = Math.abs(a) < 0.5 ? "0°" : `${Math.abs(a).toFixed(0)}° ${a < 0 ? "port" : "stbd"}`;
+    const n = host.querySelector(".rud-num");
+    if (n.textContent !== t) n.textContent = t;
+  },
+};
 ITEMS.HIGHWAY = {
   label: "Highway", unit: "", group: "Graphic", live: true, graphic: true, wide: true, highway: true,
   get: highwayData, fmt: highwayMarkup, render: renderHighway,

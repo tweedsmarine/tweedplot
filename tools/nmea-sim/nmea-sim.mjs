@@ -14,7 +14,7 @@
 //       depth, wind and tidal stream to expect there (see nelson-wellington.json); a GPX route
 //       exported from TweedPlot works too (default depth, wind and no stream).
 // play  sends the file to TweedPlot a second at a time (with an invented sky of satellites,
-//       GSV and GSA, when the file has none), as a UDP broadcast or as a TCP server.
+//       GSV and GSA, and a rudder angle, RSA, when the file has none), as a UDP broadcast or as a TCP server.
 //       The times in the file are replaced by the computer's own (--keep-time leaves them), so
 //       the passage always happens now. In TweedPlot: Settings › Connections › NMEA data
 //       sources › Add source › UDP listener, 127.0.0.1:10110 (or TCP client, 127.0.0.1:10110).
@@ -461,6 +461,8 @@ function play(args) {
   for (const ln of all) { if (/^\$..RMC,/.test(ln) || !groups.length) groups.push([]); groups.at(-1).push(ln); }
   let k = 0;
   const hasSky = all.some((ln) => /^\$..GSV,/.test(ln));
+  const hasRudder = all.some((ln) => /^\$..RSA,/.test(ln));
+  let lastHdt = null;
   if (args.from) { const [h, m = 0] = String(args.from).split(":").map(Number); k = Math.min(groups.length - 1, h * 3600 + m * 60); }
   const restamp = (ln, now) => {
     // a DSC call's time (field 7, hhmm UTC) follows the clock too, unless it is 8888 (not known)
@@ -496,6 +498,18 @@ function play(args) {
     const now = new Date();
     let g = args["keep-time"] ? groups[k] : groups[k].map((ln) => restamp(ln, now));
     if (!hasSky) g = [...g, ...skySentences(now)];
+    // a rudder angle (RSA) from the turn, when the file has none: about 4° of rudder per degree a
+    // second of turn, with a little steering noise, ±35° at most
+    if (!hasRudder) {
+      const hdt = g.map((ln) => /^\$..HDT,([\d.]+)/.exec(ln)?.[1]).find(Boolean);
+      if (hdt != null) {
+        const h = Number(hdt);
+        const turn = lastHdt == null ? 0 : norm180(h - lastHdt);
+        lastHdt = h;
+        const rud = Math.max(-35, Math.min(35, turn * 4 + 1.5 * Math.sin(Date.now() / 3700)));
+        g = [...g, sentence(`IIRSA,${rud.toFixed(1)},A,,V`)];
+      }
+    }
     send(g.join("\r\n") + "\r\n");
     if (k % 60 === 0) {
       const f = g[0].split(",");

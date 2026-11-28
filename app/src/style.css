@@ -3036,3 +3036,8 @@ html.ob-shell #drawer .ll-body .main input.nm:is(:hover, :focus), #drawer .ll-bo
 .sky-bar i { display: block; width: 100%; background: var(--element-disabled-color); border-radius: 1px 1px 0 0; }
 .sky-bar.used i { background: var(--instrument-enhanced-secondary-color, var(--element-active-color)); }
 .sky-bar b { position: absolute; top: 100%; left: 0; right: 0; text-align: center; font-weight: 400; font-size: calc(2 * var(--u)); overflow: hidden; }
+
+/* the rudder angle on OpenBridge's rudder instrument (instruments.js ITEMS.RUDDER) */
+.rud-wrap { display: flex; flex-direction: column; align-items: center; height: 100%; }
+.rud-wrap obc-rudder { flex: 1 1 auto; width: 100%; min-height: 0; }
+.rud-num { font-variant-numeric: tabular-nums; font-size: 1.1em; }
