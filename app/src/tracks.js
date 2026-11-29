@@ -16,6 +16,7 @@ import { floatDrag } from "./floatdrag.js";
 import { sharedTest, sharedActive, onShared } from "./libfilter.js";
 import { listen } from "@tauri-apps/api/event";
 import { askDepthRef, setDepthRef, DEPTH_REF } from "./depthref.js";
+import { hoverCursor } from "./hover.js";
 
 const KEY = "racenav.tracks";
 const PALETTE = ["#d35400", "#8e44ad", "#16a085", "#c0392b", "#2c3e50", "#27ae60", "#2980b9", "#b7950b"];
@@ -297,8 +298,7 @@ export function setupTracks(map, { before, getTime, onTime, status }) {
     el.querySelectorAll("tr").forEach((tr, i) => { tr.cells[0].textContent = rows[i][0]; tr.cells[1].textContent = rows[i][1]; });
     infoBox(map, "track", { width: 260, height: 170 }).open(el, { title: s.name, at: [best[0], best[1]] });
   });
-  map.on("mouseenter", "trk-lines", () => { if (!placing()) map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "trk-lines", () => { if (!placing()) map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "trk-lines", "pointer", () => !placing());
 
   // ---------- list ----------------------------------------------------------
   async function refresh() {

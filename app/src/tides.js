@@ -6,6 +6,7 @@ import { infoBox } from "./infobox.js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { setupTidalStreams } from "./tidalstreams.js";
+import { hoverCursor } from "./hover.js";
 
 const KEY = "racenav.tides";
 const DAY = 86400;
@@ -193,8 +194,7 @@ export function setupTides(map, { before, getTime, onTime }) {
       const f = e.features[0];
       show(f.properties.id, f.geometry.coordinates);
     });
-    map.on("mouseenter", l, () => { if (!placing()) map.getCanvas().style.cursor = "pointer"; });
-    map.on("mouseleave", l, () => { if (!placing()) map.getCanvas().style.cursor = ""; });
+    hoverCursor(map, l, "pointer", () => !placing());
   }
   // the planning time moved: follow it if the box shows that day
   let pending = null;

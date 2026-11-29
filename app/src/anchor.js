@@ -16,6 +16,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createInfoBox } from "./infobox.js";
 import { rhumb, rhumbDestination, fmtBrg, ddm, bowOf } from "./navmath.js";
+import { hoverCursor } from "./hover.js";
 
 export const ANCHOR_GROUP = "Anchorages";
 const ORANGE = "#c45500";
@@ -196,8 +197,7 @@ export function setupAnchor(map, { library, alarms, getBoat, getVessel, getAnten
     toast(`Anchor ${fromBow(p) || `at ${ddm(p[1], "N", "S")} ${ddm(p[0], "E", "W")}`}.`, 4000);
     draw(); refreshCard();
   }
-  map.on("mouseenter", "anc-sym", () => { if (!drag) map.getCanvas().style.cursor = "grab"; });
-  map.on("mouseleave", "anc-sym", () => { if (!drag) map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "anc-sym", "grab", () => !drag);
   let downAt = null;
   map.on("mousedown", "anc-sym", (e) => { downAt = [e.point.x, e.point.y]; });
   map.on("click", "anc-sym", (e) => {

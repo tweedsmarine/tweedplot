@@ -19,6 +19,7 @@ import { exportDialog, chooseFromLibraryFile, importSoundings } from "./libshare
 import { askAfterImport } from "./depthref.js";
 import { addKindOptions, symImage, SYMBOL_KINDS } from "./marksymbols.js";
 import { onSettled } from "./settle.js";
+import { hoverCursor } from "./hover.js";
 
 const KEY = "racenav.library";
 
@@ -97,8 +98,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     map.getSource("lib-marks").setData({ type: "FeatureCollection", features: shown.filter((m) => !hidden.has(m.id) && !excluded.has(m.id)).map((m) => ({
       type: "Feature", properties: m.colour ? { id: m.id, name: m.name, kind: m.kind, colour: m.colour } : { id: m.id, name: m.name, kind: m.kind }, geometry: { type: "Point", coordinates: [m.lon, m.lat] } })) });
   }
-  map.on("mouseenter", "lib-marks", () => { if (!dragging) map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "lib-marks", () => { if (!dragging) map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "lib-marks", "pointer", () => !dragging);
 
   // ---------- selecting and moving marks on the chart ----------------------------------
   // As course marks and barrier points: click a mark (amber ring), wait for the ring to

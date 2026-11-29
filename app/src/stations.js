@@ -6,6 +6,7 @@ import { infoBox } from "./infobox.js";
 import { invoke } from "@tauri-apps/api/core";
 import { ddm } from "./navmath.js";
 import { onSettled } from "./settle.js";
+import { hoverCursor } from "./hover.js";
 
 const KEY = "racenav.stations";
 const DEFAULTS = { show: false, sources: { metservice: true, metar: true, ndbc: false } };
@@ -241,8 +242,7 @@ export function setupStations(map, { weather }) {
   map.on("click", "stn-dot", (e) => { const f = e.features?.[0]; if (f) open(obs[f.properties.i]); });
   map.on("click", "stn-sym", (e) => { const f = e.features?.[0]; if (f) open(obs[f.properties.i]); });
   for (const l of ["stn-dot", "stn-sym"]) {
-    map.on("mouseenter", l, () => { map.getCanvas().style.cursor = "pointer"; });
-    map.on("mouseleave", l, () => { map.getCanvas().style.cursor = ""; });
+    hoverCursor(map, l);
   }
 
   // ---------- settings ----------------------------------------------------------------

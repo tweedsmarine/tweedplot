@@ -16,6 +16,7 @@ import { aisVisibleInView } from "./ais-visibility.js";
 import { collisionAlarmEligible } from "./ais-collision.js";
 import { targetLost } from "./ais-lost.js";
 import { onSettled } from "./settle.js";
+import { hoverCursor } from "./hover.js";
 
 const KEY = "racenav.ais";
 const VIEW_VISIBILITY_KEY = "racenav.ais.views";
@@ -582,8 +583,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
   }
   for (const l of ["ais-shapes"]) {
     map.on("click", l, (e) => { const f = e.features?.[0]; if (f) openPopup(f.properties.mmsi); });
-    map.on("mouseenter", l, () => { map.getCanvas().style.cursor = "pointer"; });
-    map.on("mouseleave", l, () => { map.getCanvas().style.cursor = ""; });
+    hoverCursor(map, l);
   }
   // symbols or outlines to scale, by zoom
   map.on("zoomend", () => draw());

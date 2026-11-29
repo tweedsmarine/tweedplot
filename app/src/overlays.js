@@ -11,6 +11,7 @@ import { addMarkLayers, plainLibrary } from "./library.js";
 import { sharedTest, sharedActive, onShared } from "./libfilter.js";
 import { markInTrip, trackInTrip } from "./tripstore.js";
 import { infoBox } from "./infobox.js";
+import { hoverCursor } from "./hover.js";
 
 const KEY = "racenav.overlays";
 const COLOURS = ["#8e44ad", "#16a085", "#d35400", "#2c3e50", "#c2185b", "#7f8c00"];
@@ -89,8 +90,7 @@ export function setupOverlays(map, { library }) {
     el.querySelectorAll("tr").forEach((tr, i) => { tr.cells[0].textContent = rows[i][0]; tr.cells[1].textContent = rows[i][1]; });
     infoBox(map, "overlay-mark", { width: 280, height: 200 }).open(el, { title: m.name || "Mark", at: [m.lon, m.lat] });
   });
-  map.on("mouseenter", "ovl-ring", () => { if (!placing()) map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "ovl-ring", () => { if (!placing()) map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "ovl-ring", "pointer", () => !placing());
 
   // ---------- opening them ----------
   async function load(o) {

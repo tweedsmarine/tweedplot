@@ -443,6 +443,16 @@ function useInitialPosition([lon, lat]) {
   map.jumpTo(startupCamera);
 }
 window.__map = map; // handy for debugging in devtools
+// Setting a layout property restyles the whole chart on the next frame, even when the value is the
+// one it already has. Many modules set visibility on every redraw (AIS every 2 s for 13 layers, say):
+// a plain value the layer already has is left alone.
+{
+  const setLayout = map.setLayoutProperty.bind(map);
+  map.setLayoutProperty = (id, name, value, options) => {
+    if ((value === null || typeof value !== "object") && map.getLayer(id) && map.getLayoutProperty(id, name) === value) return map;
+    return setLayout(id, name, value, options);
+  };
+}
 // (no map scale at the bottom right: the S-52 scale bar or latitude scale at the left edge, mariner.js, is the scale)
 setupUiPrefs();
 setupTooltips();
@@ -1353,7 +1363,20 @@ setupKeys(map, {
 const TRACK_MAX = 20000;
 let track = [];
 let trackT = []; // the time of each track point (Unix seconds), for the time marks
-document.getElementById("clear-track").onclick = () => { track = []; trackT = []; setData("track", line(track)); mariner?.track(track, trackT); };
+document.getElementById("clear-track").onclick = () => { track = []; trackT = []; clearTimeout(trackTimer); trackTimer = 0; setData("track", line(track)); mariner?.track(track, trackT); };
+// The past track (up to TRACK_MAX points) goes to the chart at most once a second: sent whole and cut
+// into tiles again each time, it was sent with every fix (up to ten a second). The boat symbol
+// still moves with every fix; the line catches up within the second.
+let trackTimer = 0, trackDrawn = 0;
+function drawTrackSoon() {
+  if (trackTimer) return;
+  trackTimer = setTimeout(() => {
+    trackTimer = 0;
+    trackDrawn = Date.now();
+    setData("track", line(track));
+    mariner?.track(track, trackT);
+  }, Math.max(0, trackDrawn + 1000 - Date.now()));
+}
 
 // ---------- Signal K events -------------------------------------------------
 // ---------- Signal K status, live / planning ----------------------------------
@@ -1795,8 +1818,7 @@ listen("vessel", ({ payload }) => {
     track.push(pos);
     trackT.push(boatTime());
     if (track.length > TRACK_MAX) { track.shift(); trackT.shift(); }
-    setData("track", line(track));
-    mariner?.track(track, trackT);
+    drawTrackSoon();
   }
   if (follow && ctx.hidden && !boatDrag) followBoat(pos); // the menu stays where it was opened
   if (!(arrowsAtCursor && cursorArrows())) arrows?.live(pos, v);

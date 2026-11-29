@@ -10,6 +10,7 @@ import { placing } from "./modes.js";
 import { invoke } from "@tauri-apps/api/core";
 import { greatCircle, greatCircleGeometry, greatCirclePath, rhumb, fmtBrg, fmtNm } from "./navmath.js";
 import { onSettled } from "./settle.js";
+import { hoverCursor } from "./hover.js";
 
 const KEY = "racenav.rulers";
 const COLOUR = "#c2185b";
@@ -204,8 +205,7 @@ export function setupRuler(map, { before, ui, library, route, toast, getVariatio
     save();
     draw();
   });
-  map.on("mouseenter", "ruler-pt", () => { if (!armed && !dragging) map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "ruler-pt", () => { if (!armed && !dragging) map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "ruler-pt", "pointer", () => !armed && !dragging);
 
   // ---------- right-click actions (offered by the chart's menu) ----------------------------------------------------------
   /** The ruler (and point) under a screen point, for the right-click menu: { rid, i?, points } or null. */

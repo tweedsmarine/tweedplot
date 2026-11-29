@@ -16,6 +16,7 @@ import { ddm, exportLibraryFile } from "./library.js";
 import { sharedTest, sharedActive, onShared } from "./libfilter.js";
 import { distNm } from "./instruments.js";
 import { infoBox } from "./infobox.js";
+import { hoverCursor } from "./hover.js";
 
 const $ = (id) => document.getElementById(id);
 const KEY = "racenav.events";
@@ -422,8 +423,7 @@ export function setupEvents(map, { ui, getBoat }) {
     ui.openTab("library", "log");
     if (!list.highlight(ev.id)) { list.clearFilters(); list.highlight(ev.id); }
   });
-  map.on("mouseenter", "evt-icons", () => { map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "evt-icons", () => { map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "evt-icons");
   onShared(() => { draw(); renderFloatNote(); });
 
   async function refresh() {

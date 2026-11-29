@@ -74,7 +74,9 @@ export function createFlow(map, opts = {}) {
 
   function size() {
     const c = map.getCanvas();
-    dpr = window.devicePixelRatio || 1;
+    // drawn at one canvas pixel per screen pixel, not the screen's device pixels: the trails are soft
+    // anyway, and on a high-DPI screen the fading and the sweep below cost two to four times as much
+    dpr = 1;
     const w = c.clientWidth, h = c.clientHeight;
     // only when it changes: setting the size clears the canvas (and the trails with it)
     const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
@@ -142,9 +144,9 @@ export function createFlow(map, opts = {}) {
     const dt = Math.min(0.1, last ? (now - last) / 1000 : 1 / 30);
     last = now;
     // trails: fade what is there. Canvas alpha (0–255) stops fading once a·fade rounds to nothing
-    // (below about 0.5/fade), so every 20 frames whatever is that faint is wiped, rather than left
+    // (below about 0.5/fade), so every 40 frames whatever is that faint is wiped, rather than left
     // as ghost trails: a trail lasts about ln(floor/255)/ln(1 − fade) frames (≈ 2 s at 0.015).
-    if (++frames % 20 === 0) sweep();
+    if (++frames % 40 === 0) sweep();
     ctx.save();
     ctx.globalCompositeOperation = "destination-out";
     ctx.fillStyle = `rgba(0,0,0,${o.fade})`;

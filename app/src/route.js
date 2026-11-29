@@ -9,6 +9,7 @@ import { ask } from "./ask.js";
 import { s52PxPerMm } from "./chartfeatures.js";
 import { greatCircleGeometry, greatCircle as gcInitial, rhumb } from "./navmath.js";
 import { onSettled } from "./settle.js";
+import { hoverCursor } from "./hover.js";
 
 const ACTIVE_KEY = "racenav.route.active"; // the route being navigated: its own copy, so another can be planned meanwhile
 const WORK_KEY = "racenav.route.work"; // the route being edited survives a restart
@@ -459,8 +460,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     map.getCanvas().style.cursor = mode ? "crosshair" : "";
     changed();
   });
-  map.on("mouseenter", "rt-marks", () => { if (!mode && !dragging) map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "rt-marks", () => { if (!mode && !dragging) map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "rt-marks", "pointer", () => !mode && !dragging);
   // Esc deselects, unless it is closing a menu.
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;

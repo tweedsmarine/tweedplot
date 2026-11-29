@@ -8,6 +8,7 @@ import { placing } from "./modes.js";
 import { invoke } from "@tauri-apps/api/core";
 import { infoBox } from "./infobox.js";
 import { onSettled } from "./settle.js";
+import { hoverCursor } from "./hover.js";
 
 const MAGENTA = "#b5359a";
 const MINZOOM = 9;
@@ -146,8 +147,7 @@ export function setupTidalStreams(map, { before, getTime, onTime, isOn, status =
   }
   for (const l of ["ts-diamond", "ts-arrow"]) {
     map.on("click", l, (e) => { if (placing()) return; const f = e.features?.[0]; if (f) showPanel(f.properties.i); });
-    map.on("mouseenter", l, () => { if (!placing()) map.getCanvas().style.cursor = "pointer"; });
-    map.on("mouseleave", l, () => { if (!placing()) map.getCanvas().style.cursor = ""; });
+    hoverCursor(map, l, "pointer", () => !placing());
   }
 
   let t0 = null;
