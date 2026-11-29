@@ -7,6 +7,7 @@
 import { placing } from "./modes.js";
 import { invoke } from "@tauri-apps/api/core";
 import { infoBox } from "./infobox.js";
+import { onSettled } from "./settle.js";
 
 const MAGENTA = "#b5359a";
 const MINZOOM = 9;
@@ -150,7 +151,7 @@ export function setupTidalStreams(map, { before, getTime, onTime, isOn, status =
   }
 
   let t0 = null;
-  map.on("moveend", () => { clearTimeout(t0); t0 = setTimeout(refresh, 300); });
+  onSettled(map, () => { clearTimeout(t0); t0 = setTimeout(refresh, 300); }, 10000);
   onTime?.(() => { clearTimeout(t0); t0 = setTimeout(refresh, 250); });
   window.addEventListener("racenav-charts", (e) => { if (e.detail?.ready !== false) { counted = false; setTimeout(() => { refresh(); count(); }, 500); } });
   setInterval(refresh, 60_000);

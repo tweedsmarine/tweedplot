@@ -5,6 +5,7 @@ import { css } from "./theme.js";
 import { infoBox } from "./infobox.js";
 import { invoke } from "@tauri-apps/api/core";
 import { ddm } from "./navmath.js";
+import { onSettled } from "./settle.js";
 
 const KEY = "racenav.stations";
 const DEFAULTS = { show: false, sources: { metservice: true, metar: true, ndbc: false } };
@@ -253,7 +254,7 @@ export function setupStations(map, { weather }) {
   $("stn-show").onchange = (e) => { s.show = e.target.checked; save(); draw(); if (s.show) refresh(); else $("stn-status").textContent = ""; };
   $("stn-refresh").onclick = () => refresh(true);
   let moveTimer = null;
-  map.on("moveend", () => { clearTimeout(moveTimer); moveTimer = setTimeout(() => refresh(), 1500); });
+  onSettled(map, () => { clearTimeout(moveTimer); moveTimer = setTimeout(() => refresh(), 1500); }, 10000);
   setInterval(() => refresh(), 10 * 60 * 1000);
   draw();
   if (s.show) setTimeout(() => refresh(), 2000);

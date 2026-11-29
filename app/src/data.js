@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import * as activity from "./activity.js";
 import { listen } from "@tauri-apps/api/event";
+import { onSettled } from "./settle.js";
 
 const $ = (id) => document.getElementById(id);
 const LDS = "https://data.linz.govt.nz/";
@@ -354,7 +355,7 @@ export function setupData(map, { toast, reloadTiles } = {}) {
   $("data-cancel").onclick = () => invoke("data_cancel").catch(() => {});
   $("data-linz").onclick = () => invoke("open_url", { url: LDS }).catch(() => {});
   $("data-etopo-res").onchange = plan;
-  map.on("moveend", () => { if (!document.getElementById("data-box").closest(".pane")?.hidden) plan(); });
+  onSettled(map, () => { if (!document.getElementById("data-box").closest(".pane")?.hidden) plan(); }, 10000);
   window.addEventListener("racenav-charts", refresh);
   refresh();
   refreshHires();

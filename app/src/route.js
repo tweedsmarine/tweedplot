@@ -8,6 +8,7 @@ import { distNm } from "./instruments.js";
 import { ask } from "./ask.js";
 import { s52PxPerMm } from "./chartfeatures.js";
 import { greatCircleGeometry, greatCircle as gcInitial, rhumb } from "./navmath.js";
+import { onSettled } from "./settle.js";
 
 const ACTIVE_KEY = "racenav.route.active"; // the route being navigated: its own copy, so another can be planned meanwhile
 const WORK_KEY = "racenav.route.work"; // the route being edited survives a restart
@@ -214,7 +215,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     }
     map.getSource("s52-rt-leglbl").setData({ type: "FeatureCollection", features: ll });
   }
-  map.on("moveend", () => { if (iho) drawLegLabels(); }); // the side of the leg depends on the view
+  onSettled(map, () => { if (iho) drawLegLabels(); }, 10000); // the side of the leg depends on the view
 
   // with the IHO symbols the name sits beside the mark, clear of the next mark's outer ring
   // (3.4 mm radius, at the screen calibration) rather than a fixed distance that a big screen overlaps

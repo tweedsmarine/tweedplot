@@ -6,6 +6,8 @@
 // array: no projection per particle. While the chart moves the particles are cleared, and they
 // start again from new random places when it stops.
 
+import { isFollow } from "./settle.js";
+
 /** A field on a regular grid: values east (u) and north (v), knots; missing as null or NaN. */
 export function fieldFromDirSpeed(dir, spd) {
   // dir: the way the flow goes, degrees true; spd: knots (grib_grid "currentdir" and "current")
@@ -74,10 +76,14 @@ export function createFlow(map, opts = {}) {
     const c = map.getCanvas();
     dpr = window.devicePixelRatio || 1;
     const w = c.clientWidth, h = c.clientHeight;
-    canvas.style.width = `${w}px`;
-    canvas.style.height = `${h}px`;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+    // only when it changes: setting the size clears the canvas (and the trails with it)
+    const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      canvas.width = cw;
+      canvas.height = ch;
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return { w, h };
   }
@@ -187,8 +193,23 @@ export function createFlow(map, opts = {}) {
   const run = () => { if (!raf && grid && !moving) { last = 0; raf = requestAnimationFrame(frame); } };
   const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
 
-  const onMoveStart = () => { moving = true; stop(); ctx.clearRect(0, 0, canvas.width, canvas.height); };
-  const onMoveEnd = () => { moving = false; build(); run(); };
+  // Following the boat moves the chart a little on every fix: the particles carry on (they would
+  // otherwise be cleared and seeded afresh each time, and never get going), and the screen grid is
+  // made again for the new view at most every 3 s, keeping the particles where they are.
+  let followBuilt = 0, followTimer = 0;
+  const onMoveStart = (e) => {
+    if (isFollow(e)) return;
+    clearTimeout(followTimer); followTimer = 0;
+    moving = true; stop(); ctx.clearRect(0, 0, canvas.width, canvas.height);
+  };
+  const onMoveEnd = (e) => {
+    if (isFollow(e) && !moving) {
+      if (followTimer) return;
+      followTimer = setTimeout(() => { followTimer = 0; followBuilt = Date.now(); build(false); run(); }, Math.max(0, followBuilt + 3000 - Date.now()));
+      return;
+    }
+    moving = false; build(); run();
+  };
   const onResize = () => { build(); run(); };
   const onVis = () => { if (!document.hidden) run(); };
   map.on("movestart", onMoveStart);

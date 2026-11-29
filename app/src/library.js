@@ -18,6 +18,7 @@ import { sharedTest, sharedActive, sharedState, viewMoved, mountShared } from ".
 import { exportDialog, chooseFromLibraryFile, importSoundings } from "./libshare.js";
 import { askAfterImport } from "./depthref.js";
 import { addKindOptions, symImage, SYMBOL_KINDS } from "./marksymbols.js";
+import { onSettled } from "./settle.js";
 
 const KEY = "racenav.library";
 
@@ -432,7 +433,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
   }
   // the chart-view filter follows the chart
   let viewTimer = null;
-  map.on("moveend", () => {
+  onSettled(map, () => {
     const view = !!sharedState().view;
     if (!view && markList.sort !== "near") return;
     clearTimeout(viewTimer);

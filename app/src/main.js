@@ -101,6 +101,7 @@ import { setupEquipmentAlerts } from "./equipment.js";
 import { setupRadarTargets } from "./arpa.js";
 import { setupHistorySettings, restoreHistoryCards, recorder as histRecorder } from "./history.js";
 import { setupNmeaMonitor, openMonitorWindow } from "./nmeamonitor.js";
+import { FOLLOW, isFollow } from "./settle.js";
 
 /** A "1"/"0" flag from localStorage; false where storage is unavailable. */
 const storedFlag = (key) => { try { return localStorage.getItem(key) === "1"; } catch { return false; } };
@@ -460,12 +461,17 @@ map.on("error", (e) => {
 });
 map.on("sourcedata", (e) => {
   if (e.sourceId !== "chart" || e.tile?.state !== "loaded") return;
-  chartTileLoaded = true;
   clearTimeout(chartTileRetry);
   chartTileRetry = null;
   clearTimeout(tileRetry);
   tileRetry = null;
   chartTileRetryAttempt = 0;
+  if (!startup.finished) finishStartupWhenReady();
+  // the land and splash only for the first chart tile to arrive (after start, or after the tiles were
+  // dropped to be asked for again), not for every one: setting the land's visibility restyles the
+  // whole chart each time, many times a second while tiles stream in
+  if (chartTileLoaded) return;
+  chartTileLoaded = true;
   setChartFallbackRange(false);
   document.getElementById("startup-splash").hidden = true;
   finishStartupWhenReady();
@@ -1259,6 +1265,15 @@ const followOffset = () => {
   const c = map.getCanvas();
   return [followFrac[0] * c.clientWidth, followFrac[1] * c.clientHeight];
 };
+/** Keep the boat at its place on the screen: a short ease, tagged as a follow move (settle.js), and
+ *  none while it is still within a pixel and a half of that place (a fix that moved it less than
+ *  a pixel would only make every move handler run for nothing). */
+function followBoat(pos) {
+  const [ox, oy] = followOffset(), c = map.getCanvas();
+  const p = map.project(pos);
+  if (Math.hypot(p.x - (c.clientWidth / 2 + ox), p.y - (c.clientHeight / 2 + oy)) < 1.5) return;
+  map.easeTo({ center: pos, offset: [ox, oy], duration: 200 }, FOLLOW);
+}
 const saveFollowFrac = () => { try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(followFrac)); } catch { /* ignore */ } };
 let boatDrag = false;
 const onBoat = (point) => {
@@ -1783,7 +1798,7 @@ listen("vessel", ({ payload }) => {
     setData("track", line(track));
     mariner?.track(track, trackT);
   }
-  if (follow && ctx.hidden && !boatDrag) map.easeTo({ center: pos, offset: followOffset(), duration: 200 }); // the menu stays where it was opened
+  if (follow && ctx.hidden && !boatDrag) followBoat(pos); // the menu stays where it was opened
   if (!(arrowsAtCursor && cursorArrows())) arrows?.live(pos, v);
   if (!gotoTarget) route?.boatAt(pos); // a go to holds the route where it was
   feed();
@@ -1812,7 +1827,8 @@ function drawLines(v) {
   setData("hdgline", one(settings.hdgLine, v?.heading, settings.hdgLen, v?.stw ?? v?.sog));
   setData("cogline", one(settings.cogLine, v?.cog, settings.cogLen, v?.sog));
 }
-map.on("moveend", () => { if (lineBoat && (settings.hdgLen === "inf" || settings.cogLen === "inf")) drawLines(lineBoat); });
+// (a boat-follow move needn't: the lines are drawn again with each fix)
+map.on("moveend", (e) => { if (!isFollow(e) && lineBoat && (settings.hdgLen === "inf" || settings.cogLen === "inf")) drawLines(lineBoat); });
 
 const LEN_OPTIONS = [["inf", "To the edge of the chart"], ["1", "1 min"], ["2", "2 min"], ["5", "5 min"], ["10", "10 min"], ["15", "15 min"],
   ["20", "20 min"], ["30", "30 min"], ["60", "1 h"], ["120", "2 h"], ["180", "3 h"], ["360", "6 h"], ["720", "12 h"], ["1440", "24 h"], ["2880", "48 h"]];

@@ -1,6 +1,7 @@
 // Weather panel: GRIB files, time slider, wind barbs and speed shading,
 // and a table comparing every loaded run at the cursor.
 import { createFlow, fieldFromDirSpeed } from "./flow.js";
+import { onSettled } from "./settle.js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -986,13 +987,14 @@ export function setupWeather(map, layers) {
   // ---------- drawing --------------------------------------------------------------
   let pending = false;
   let drawVersion = 0;
-  async function draw() {
+  // `moved`: drawn again because the chart moved, not the time: the time listeners aren't told
+  async function draw(moved = false) {
     drawVersion++;
     const slider = $("side-wx-time");
     slider.step = times.length ? sliderStepForTime(t, Number(slider.min), timeStep) : timeStep;
     slider.value = t;
     syncMirrors(true);
-    for (const fn of timeListeners) fn(t);
+    if (moved !== true) for (const fn of timeListeners) fn(t);
     updatePoint();
     if (pending) return;
     pending = true;
@@ -1138,7 +1140,8 @@ export function setupWeather(map, layers) {
       map.getSource("wx-isobars").setData(fc(gp ? isobars(gp, isobarStep()) : []));
     });
   }
-  map.on("moveend", draw);
+  // following the boat moves the chart on every fix: the weather is fetched again at most every 10 s then
+  onSettled(map, () => draw(true), 10000);
 
   /** Under the legend: which GRIBs an agreement display compares (or why it can't). */
   function showCompareNote(layer, r) {

@@ -12,6 +12,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ask } from "./ask.js";
+import { onSettled } from "./settle.js";
 
 const $ = (id) => document.getElementById(id);
 // invisible marker layers that keep the two places images go, whatever else moves
@@ -567,9 +568,9 @@ export function setupImages(map, { tileUrl, toast }) {
     n.className = `wx-note${big ? " warn" : ""}`;
     $("img-s2-search").disabled = big;
   }
-  map.on("moveend", showArea);
+  onSettled(map, showArea, 10000);
   // the credits are for the images in view
-  map.on("moveend", credit);
+  onSettled(map, credit, 10000);
   $("img-s2-toggle").onclick = () => { $("img-s2").hidden = !$("img-s2").hidden; showArea(); };
 
   const fmtDate = (s) => { const d = new Date(s); return isNaN(d) ? s : d.toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric" }); };

@@ -15,6 +15,7 @@ import { s52PxPerMm } from "./chartfeatures.js";
 import { aisVisibleInView } from "./ais-visibility.js";
 import { collisionAlarmEligible } from "./ais-collision.js";
 import { targetLost } from "./ais-lost.js";
+import { onSettled } from "./settle.js";
 
 const KEY = "racenav.ais";
 const VIEW_VISIBILITY_KEY = "racenav.ais.views";
@@ -587,7 +588,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
   // symbols or outlines to scale, by zoom
   map.on("zoomend", () => draw());
   let panTimer = null;
-  map.on("moveend", () => { if (targets.size > CULL_ABOVE) { clearTimeout(panTimer); panTimer = setTimeout(draw, 150); } });
+  onSettled(map, () => { if (targets.size > CULL_ABOVE) { clearTimeout(panTimer); panTimer = setTimeout(draw, 150); } }, 5000);
   window.addEventListener("racenav-screen-calibration", () => draw());
 
   // ---------- list ----------------------------------------------------------------
@@ -780,7 +781,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
       invoke("ais_online", { provider: id, key, boxes: bx }).catch(() => {});
     }
   }
-  map.on("moveend", () => { if (s.netMode === "boat") return; clearTimeout(subTimer); subTimer = setTimeout(() => subscribe(false), 5000); });
+  onSettled(map, () => { if (s.netMode === "boat") return; clearTimeout(subTimer); subTimer = setTimeout(() => subscribe(false), 5000); }, 10000);
   // round own boat: asked again when the boat has moved a fifth of the range
   let subAt = null;
   setInterval(() => {

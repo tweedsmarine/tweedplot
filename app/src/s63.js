@@ -3,6 +3,7 @@
 // installed ENCs, and the S-63 messages (SSE codes).
 
 import { invoke } from "@tauri-apps/api/core";
+import { onSettled } from "./settle.js";
 
 const $ = (id) => document.getElementById(id);
 const fmtDate = (d) => (d && d.length === 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : d || "");
@@ -36,7 +37,7 @@ export function setupS63(map, { toast } = {}) {
     if (shown.length > 3) lines.push(`<div>… and ${shown.length - 3} more ENCs: see Chart › Encrypted charts</div>`);
     el.innerHTML = lines.join("");
   }
-  map.on("moveend", banner);
+  onSettled(map, banner, 3000);
 
   /** Show a report: [{ cell, level, text }] or a single line. */
   // the plugin's own messages go under its buttons: the rest of the section is hidden until it runs
