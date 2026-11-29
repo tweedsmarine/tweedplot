@@ -547,7 +547,7 @@ pub(crate) fn voyage_streams(app: tauri::AppHandle, streams: Streams) -> serde_j
     status_value()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn voyages_list() -> Result<Vec<serde_json::Value>, String> {
     rec_flush();
     let mut out: Vec<Voyage> = std::fs::read_dir(root()?)

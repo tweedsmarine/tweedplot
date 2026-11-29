@@ -268,7 +268,7 @@ pub(crate) async fn tracks_density(
 
 // ---------- the fishing log ----------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn events_list() -> Result<Vec<library::Event>, String> {
     lib()?.events().map_err(es)
 }
@@ -286,13 +286,17 @@ pub(crate) fn events_delete(app: tauri::AppHandle, ids: Vec<String>) -> Result<u
 }
 /// Events as CSV in the export folder; returns the file.
 #[tauri::command]
-pub(crate) fn events_csv(name: String, ids: Vec<String>) -> Result<String, String> {
+pub(crate) async fn events_csv(name: String, ids: Vec<String>) -> Result<String, String> {
+    crate::blocking_res(move || events_csv_now(name, ids)).await
+}
+
+pub(crate) fn events_csv_now(name: String, ids: Vec<String>) -> Result<String, String> {
     lib()?.export_events_csv(&name, &ids).map(|p| p.to_string_lossy().into_owned()).map_err(es)
 }
 
 // ---------- trips ----------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn trips_list() -> Result<Vec<library::Trip>, String> {
     rec_flush();
     lib()?.trips().map_err(es)
@@ -328,7 +332,11 @@ pub(crate) fn trips_delete(app: tauri::AppHandle, ids: Vec<i64>) -> Result<usize
 }
 /// The marks and tracks made in a trip: { marks: [ids], tracks: [ids] }.
 #[tauri::command]
-pub(crate) fn trip_contents(id: i64) -> Result<serde_json::Value, String> {
+pub(crate) async fn trip_contents(id: i64) -> Result<serde_json::Value, String> {
+    crate::blocking_res(move || trip_contents_now(id)).await
+}
+
+pub(crate) fn trip_contents_now(id: i64) -> Result<serde_json::Value, String> {
     let l = lib()?;
     let (marks, tracks) = l.trip_contents(id).map_err(es)?;
     let events = l.trip_events(id).map_err(es)?;
@@ -353,7 +361,7 @@ pub(crate) fn library_restore(app: tauri::AppHandle, kind: String, ids: Vec<Stri
 pub(crate) fn library_purge(kind: String, ids: Vec<String>) -> Result<usize, String> {
     lib()?.purge(&kind, &ids).map_err(es)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn library_imports() -> Result<Vec<library::ImportInfo>, String> {
     lib()?.imports().map_err(es)
 }
@@ -509,7 +517,11 @@ pub(crate) async fn overlay_track(path: String, id: String) -> Result<serde_json
 
 /// The library's own backups (newest first): file, date, size.
 #[tauri::command]
-pub(crate) fn library_backups() -> Result<Vec<serde_json::Value>, String> {
+pub(crate) async fn library_backups() -> Result<Vec<serde_json::Value>, String> {
+    crate::blocking_res(library_backups_now).await
+}
+
+pub(crate) fn library_backups_now() -> Result<Vec<serde_json::Value>, String> {
     let l = lib()?;
     let dir = l.dir().join("backups");
     let prefix = format!("{}-", l.name());
@@ -639,7 +651,11 @@ pub(crate) fn marks_update(
 
 /// Several tracks in one GPX file in the export folder; returns its path.
 #[tauri::command]
-pub(crate) fn tracks_export(name: String, ids: Vec<String>) -> Result<String, String> {
+pub(crate) async fn tracks_export(name: String, ids: Vec<String>) -> Result<String, String> {
+    crate::blocking_res(move || tracks_export_now(name, ids)).await
+}
+
+pub(crate) fn tracks_export_now(name: String, ids: Vec<String>) -> Result<String, String> {
     rec_flush();
     let l = lib()?;
     let text = l.export_tracks_gpx(&ids).map_err(es)?;
@@ -665,7 +681,7 @@ pub(crate) fn es(e: library::Error) -> String {
     e.to_string()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn barriers_list() -> Result<Vec<library::Barrier>, String> {
     lib()?.barriers().map_err(es)
 }
@@ -686,7 +702,11 @@ pub(crate) fn library_changed(app: &tauri::AppHandle) {
 }
 
 #[tauri::command]
-pub(crate) fn marks_list() -> Result<Vec<library::Mark>, String> {
+pub(crate) async fn marks_list() -> Result<Vec<library::Mark>, String> {
+    crate::blocking_res(marks_list_now).await
+}
+
+pub(crate) fn marks_list_now() -> Result<Vec<library::Mark>, String> {
     lib()?.marks().map_err(es)
 }
 #[tauri::command]
@@ -706,7 +726,7 @@ pub(crate) fn mark_delete(app: tauri::AppHandle, id: String, force: bool) -> Res
     Ok(())
 }
 /// The TimeZero symbols the marks use, with what each has been given to mean.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn symbols_list() -> Result<Vec<library::SymbolUse>, String> {
     lib()?.symbols().map_err(es)
 }
@@ -729,7 +749,7 @@ pub(crate) fn marks_delete(app: tauri::AppHandle, ids: Vec<String>, force: bool)
     library_changed(&app);
     Ok(n)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn routes_list() -> Result<Vec<library::Route>, String> {
     lib()?.routes().map_err(es)
 }
@@ -745,11 +765,11 @@ pub(crate) fn route_delete(app: tauri::AppHandle, id: String) -> Result<(), Stri
     library_changed(&app);
     Ok(())
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn routings_list() -> Result<Vec<library::RoutingSummary>, String> {
     lib()?.routings().map_err(es)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn routing_get(id: String) -> Result<library::Routing, String> {
     lib()?.routing(&id).map_err(es)
 }
@@ -767,13 +787,17 @@ pub(crate) fn routing_delete(app: tauri::AppHandle, id: String) -> Result<(), St
 }
 /// GPX of marks and routes (empty lists = everything) written to the export folder.
 #[tauri::command]
-pub(crate) fn gpx_export(name: String, mark_ids: Vec<String>, route_ids: Vec<String>) -> Result<String, String> {
+pub(crate) async fn gpx_export(name: String, mark_ids: Vec<String>, route_ids: Vec<String>) -> Result<String, String> {
+    crate::blocking_res(move || gpx_export_now(name, mark_ids, route_ids)).await
+}
+
+pub(crate) fn gpx_export_now(name: String, mark_ids: Vec<String>, route_ids: Vec<String>) -> Result<String, String> {
     let l = lib()?;
     let text = l.export_gpx(&mark_ids, &route_ids).map_err(es)?;
     Ok(l.write_export(&name, &text).map_err(es)?.to_string_lossy().into_owned())
 }
 /// Any GPX text the page made (e.g. a routing with times) written to the export folder.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn gpx_write(name: String, text: String) -> Result<String, String> {
     Ok(lib()?.write_export(&name, &text).map_err(es)?.to_string_lossy().into_owned())
 }

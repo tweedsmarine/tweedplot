@@ -52,7 +52,7 @@ pub(crate) fn tile(how: &str, rest: &str) -> Option<(Vec<u8>, &'static str)> {
     STORE.get()?.tile(id, how, z, x, y)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn images_list() -> Result<Vec<Entry>, String> {
     Ok(store()?.list())
 }

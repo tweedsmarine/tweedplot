@@ -46,7 +46,7 @@ fn cached_polar(path: &str) -> Option<Arc<polar::Polar>> {
 }
 
 /// A polar file as a table for the polar editor: { name, path, yours, tws, twa, speeds }.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn polar_table(app: tauri::AppHandle, path: String) -> Result<serde_json::Value, String> {
     let p = polar::Polar::from_path(&path).map_err(|e| format!("Could not read the polar: {e}"))?;
     let yours = std::path::Path::new(&path).parent().map(|d| d == user_polar_dir(&app)).unwrap_or(false);
@@ -84,7 +84,7 @@ pub(crate) fn polar_save(app: tauri::AppHandle, name: String, tws: Vec<f64>, twa
 
 /// The true wind angles (deg) giving the best VMG upwind and downwind at a TWS: what the
 /// laylines are drawn at. None if the polar can't be read or has no useful speed there.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn polar_vmg_angles(path: String, tws: f64) -> Option<serde_json::Value> {
     let p = cached_polar(&path)?;
     let up = p.best_vmg_up(tws, 20.0);

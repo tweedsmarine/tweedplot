@@ -149,7 +149,7 @@ pub fn start(app: &tauri::AppHandle) {
 // ---------- AIS commands ----------------------------------------------------------
 
 /// Every AIS target known now (for a page that has just loaded).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ais_targets() -> Vec<ais::Target> {
     with_targets(|t| t.all())
 }
@@ -198,7 +198,7 @@ pub fn ais_set_own(mmsi: Option<u32>) {
 }
 
 /// Recent tracks of the given targets: MMSI → [[t, lon, lat], …].
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ais_tracks(mmsis: Vec<u32>) -> std::collections::HashMap<u32, Vec<[f64; 3]>> {
     with_targets(|t| mmsis.iter().filter_map(|m| t.tracks.get(m).map(|tr| (*m, tr.clone()))).collect())
 }

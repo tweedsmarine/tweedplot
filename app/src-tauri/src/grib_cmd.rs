@@ -228,7 +228,11 @@ pub(crate) fn grib_loaded() -> Vec<grib::Summary> {
 
 /// Wind on a thinned grid inside `bbox` [w, s, e, n] at time `t`, at most about `max_points` points.
 #[tauri::command]
-pub(crate) fn grib_wind_grid(path: String, t: i64, bbox: [f64; 4], max_points: usize, over: Option<Vec<String>>) -> Option<serde_json::Value> {
+pub(crate) async fn grib_wind_grid(path: String, t: i64, bbox: [f64; 4], max_points: usize, over: Option<Vec<String>>) -> Option<serde_json::Value> {
+    crate::blocking(move || grib_wind_grid_now(path, t, bbox, max_points, over)).await
+}
+
+pub(crate) fn grib_wind_grid_now(path: String, t: i64, bbox: [f64; 4], max_points: usize, over: Option<Vec<String>>) -> Option<serde_json::Value> {
     let f = GRIBS.lock().unwrap_or_else(|e| e.into_inner()).get(&path)?.clone();
     let (g, u) = f.grid_at(grib::Param::WindU, t)?;
     let (_, v) = f.grid_at(grib::Param::WindV, t)?;
@@ -499,7 +503,19 @@ fn layer_values(f: &grib::GribFile, layer: &str, t: i64, depth: Option<f64>) -> 
 /// Files at the same resolution are left out (other runs or models are for comparing), except other
 /// areas of the same model and run, which are laid alongside.
 #[tauri::command]
-pub(crate) fn grib_grid(
+pub(crate) async fn grib_grid(
+    path: String,
+    layer: String,
+    t: i64,
+    bbox: [f64; 4],
+    max_points: usize,
+    depth: Option<f64>,
+    over: Option<Vec<String>>,
+) -> Option<serde_json::Value> {
+    crate::blocking(move || grib_grid_now(path, layer, t, bbox, max_points, depth, over)).await
+}
+
+pub(crate) fn grib_grid_now(
     path: String,
     layer: String,
     t: i64,
@@ -565,7 +581,11 @@ pub(crate) fn grib_grid(
 /// How much the loaded GRIBs in `paths` disagree at time `t` over `bbox` (see
 /// `grib::compare`): `metric` is vector, speed, direction, pressure or trend.
 #[tauri::command]
-pub(crate) fn grib_compare(paths: Vec<String>, metric: String, t: i64, bbox: [f64; 4], max_points: usize) -> Result<serde_json::Value, String> {
+pub(crate) async fn grib_compare(paths: Vec<String>, metric: String, t: i64, bbox: [f64; 4], max_points: usize) -> Result<serde_json::Value, String> {
+    crate::blocking_res(move || grib_compare_now(paths, metric, t, bbox, max_points)).await
+}
+
+pub(crate) fn grib_compare_now(paths: Vec<String>, metric: String, t: i64, bbox: [f64; 4], max_points: usize) -> Result<serde_json::Value, String> {
     let m = grib::compare::Metric::parse(&metric).ok_or("unknown comparison")?;
     let files: Vec<(String, Arc<grib::GribFile>)> = {
         let g = GRIBS.lock().unwrap_or_else(|e| e.into_inner());
@@ -653,7 +673,11 @@ pub(crate) fn score_json(files: &[(String, Arc<grib::GribFile>)], s: &grib::veri
 
 /// Verify times among the loaded GRIBs: a run's hour 0 that earlier runs forecast.
 #[tauri::command]
-pub(crate) fn grib_verify_times(paths: Vec<String>) -> Vec<serde_json::Value> {
+pub(crate) async fn grib_verify_times(paths: Vec<String>) -> Vec<serde_json::Value> {
+    crate::blocking(move || grib_verify_times_now(paths)).await
+}
+
+pub(crate) fn grib_verify_times_now(paths: Vec<String>) -> Vec<serde_json::Value> {
     let files = loaded(&paths);
     let refs: Vec<&grib::GribFile> = files.iter().map(|(_, f)| f.as_ref()).collect();
     grib::verify::verify_times(&refs)
@@ -701,7 +725,19 @@ pub(crate) async fn grib_verify_track(paths: Vec<String>, bbox: [f64; 4]) -> Vec
 
 /// The error field of the forecast in `forecast` against the later run(s) at time `at` (their hour 0 when `at` is the verify time `t`); `kind` is vector, speed or direction.
 #[tauri::command]
-pub(crate) fn grib_verify_grid(
+pub(crate) async fn grib_verify_grid(
+    paths: Vec<String>,
+    t: i64,
+    at: i64,
+    forecast: String,
+    kind: String,
+    bbox: [f64; 4],
+    max_points: usize,
+) -> Result<serde_json::Value, String> {
+    crate::blocking_res(move || grib_verify_grid_now(paths, t, at, forecast, kind, bbox, max_points)).await
+}
+
+pub(crate) fn grib_verify_grid_now(
     paths: Vec<String>,
     t: i64,
     at: i64,
@@ -726,7 +762,7 @@ pub(crate) fn grib_verify_grid(
 }
 
 /// Every loaded GRIB at one point and time: the quick agreement check.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn grib_point(lat: f64, lon: f64, t: i64, depth: Option<f64>) -> Vec<serde_json::Value> {
     let files: Vec<(String, Arc<grib::GribFile>)> = GRIBS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     files
@@ -743,7 +779,11 @@ pub(crate) fn grib_point(lat: f64, lon: f64, t: i64, depth: Option<f64>) -> Vec<
 /// The water column at a point and time from a file with a depth stack (temperature, salinity,
 /// current at each depth, with the thermocline and shear), or null.
 #[tauri::command]
-pub(crate) fn grib_profile(path: String, lat: f64, lon: f64, t: i64) -> Option<grib::stack::Profile> {
+pub(crate) async fn grib_profile(path: String, lat: f64, lon: f64, t: i64) -> Option<grib::stack::Profile> {
+    crate::blocking(move || grib_profile_now(path, lat, lon, t)).await
+}
+
+pub(crate) fn grib_profile_now(path: String, lat: f64, lon: f64, t: i64) -> Option<grib::stack::Profile> {
     let f = GRIBS.lock().unwrap_or_else(|e| e.into_inner()).get(&path)?.clone();
     grib::stack::profile(&f, lat, lon, t)
 }

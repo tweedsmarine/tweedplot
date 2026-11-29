@@ -337,7 +337,7 @@ fn activity_log(app: tauri::AppHandle, line: String) -> Result<(), String> {
 }
 
 /// The last `n` lines of the activity log, and where it is.
-#[tauri::command]
+#[tauri::command(async)]
 fn activity_log_read(app: tauri::AppHandle, n: usize) -> serde_json::Value {
     let p = activity_log_path(&app);
     let text = std::fs::read_to_string(&p).unwrap_or_default();
@@ -501,7 +501,7 @@ pub(crate) fn rec_stop_quiet() {
     rec_settings_save(false, &id);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn tracks_list() -> Result<Vec<library::TrackSummary>, String> {
     rec_flush();
     lib()?.tracks().map_err(es)
@@ -509,7 +509,11 @@ fn tracks_list() -> Result<Vec<library::TrackSummary>, String> {
 
 /// A track's points for drawing: segments of [lon, lat, t, sog, cog].
 #[tauri::command]
-fn track_get(id: String) -> Result<serde_json::Value, String> {
+async fn track_get(id: String) -> Result<serde_json::Value, String> {
+    crate::blocking_res(move || track_get_now(id)).await
+}
+
+fn track_get_now(id: String) -> Result<serde_json::Value, String> {
     let t = {
         let g = REC.lock().unwrap_or_else(|e| e.into_inner());
         match g.as_ref().filter(|r| r.track.id == id) {
@@ -593,7 +597,7 @@ fn tides_info() -> serde_json::Value {
 }
 
 /// Every tide station as GeoJSON points (`kind`: daily, secondary, levels).
-#[tauri::command]
+#[tauri::command(async)]
 fn tides_stations() -> serde_json::Value {
     let db = tide_db();
     let features: Vec<serde_json::Value> = db
@@ -617,7 +621,11 @@ fn tides_stations() -> serde_json::Value {
 /// Tides at a station from `t0` to `t1` (Unix seconds): highs and lows, the curve
 /// every 10 minutes, mean levels, and how the prediction is made.
 #[tauri::command]
-fn tides_curve(id: String, t0: i64, t1: i64) -> Result<serde_json::Value, String> {
+async fn tides_curve(id: String, t0: i64, t1: i64) -> Result<serde_json::Value, String> {
+    crate::blocking_res(move || tides_curve_now(id, t0, t1)).await
+}
+
+fn tides_curve_now(id: String, t0: i64, t1: i64) -> Result<serde_json::Value, String> {
     let db = tide_db();
     let s = db.station(&id).ok_or("No such tide station.")?;
     let ext = db.extremes(&id, t0, t1).unwrap_or_default();
@@ -652,7 +660,11 @@ fn tides_curve(id: String, t0: i64, t1: i64) -> Result<serde_json::Value, String
 /// Where the tide is at every station at `t` (the gauges beside the tide diamonds):
 /// [{id, f: 0 low .. 1 high, rising}], for stations with predictions.
 #[tauri::command]
-fn tides_phase(t: i64) -> Vec<serde_json::Value> {
+async fn tides_phase(t: i64) -> Vec<serde_json::Value> {
+    crate::blocking(move || tides_phase_now(t)).await
+}
+
+fn tides_phase_now(t: i64) -> Vec<serde_json::Value> {
     let db = tide_db();
     db.stations
         .iter()
@@ -1331,7 +1343,11 @@ fn data_status(app: tauri::AppHandle) -> serde_json::Value {
 
 /// Points and stride an ETOPO download of `area` at `arcsec` would fetch.
 #[tauri::command]
-fn data_etopo_plan(area: [f64; 4], arcsec: u32) -> serde_json::Value {
+async fn data_etopo_plan(area: [f64; 4], arcsec: u32) -> serde_json::Value {
+    crate::blocking(move || data_etopo_plan_now(area, arcsec)).await
+}
+
+fn data_etopo_plan_now(area: [f64; 4], arcsec: u32) -> serde_json::Value {
     let (points, stride) = gribdl::data::etopo_plan(area, arcsec);
     serde_json::json!({ "points": points, "spacing": 15 * stride, "bytes": points * 4 })
 }
@@ -1413,12 +1429,16 @@ async fn data_mpi(app: tauri::AppHandle) -> Result<gribdl::marine::MpiSummary, S
 /// The fishing rules at each of `points` ([lon, lat]): rule id and flags (see
 /// `chart::marine`). For the closed-area alarm and the rules at the cursor.
 #[tauri::command]
-fn rules_at(points: Vec<[f64; 2]>) -> Vec<Vec<chart::marine::RuleHit>> {
+async fn rules_at(points: Vec<[f64; 2]>) -> Vec<Vec<chart::marine::RuleHit>> {
+    crate::blocking(move || rules_at_now(points)).await
+}
+
+fn rules_at_now(points: Vec<[f64; 2]>) -> Vec<Vec<chart::marine::RuleHit>> {
     charts().map(|s| s.rules_at(&points)).unwrap_or_else(|| vec![Vec::new(); points.len()])
 }
 
 /// One fishing rule's details: the MPI layers it's in and all its attributes.
-#[tauri::command]
+#[tauri::command(async)]
 fn rule_info(rid: i64) -> Option<serde_json::Value> {
     let (layers, attrs) = charts()?.rule_info(rid)?;
     Some(serde_json::json!({ "layers": layers, "attrs": attrs }))
@@ -1719,7 +1739,11 @@ async fn chart_scale_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
 /// The charted depth at a place (a click on open water): the depth area or dredged area of the
 /// largest-scale chart there, as a feature report.
 #[tauri::command]
-fn chart_depth_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
+async fn chart_depth_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
+    crate::blocking(move || chart_depth_at_now(lon, lat)).await
+}
+
+fn chart_depth_at_now(lon: f64, lat: f64) -> Option<serde_json::Value> {
     let (band, table, d1, d2, dredged) = charts()?.depth_area_at(lon, lat)?;
     let m = |v: f64| format!("{} m", (v * 10.0).round() / 10.0);
     let enc = if table.is_empty() { charts()?.band_is_enc(band) } else { table.to_ascii_lowercase().contains("_enc_b") };
@@ -1773,7 +1797,11 @@ fn chart_depth_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
 
 /// All attributes of a chart feature (table index and fid from the tiles), in words.
 #[tauri::command]
-fn chart_feature(t: usize, fid: i64) -> Option<serde_json::Value> {
+async fn chart_feature(t: usize, fid: i64) -> Option<serde_json::Value> {
+    crate::blocking(move || chart_feature_now(t, fid)).await
+}
+
+fn chart_feature_now(t: usize, fid: i64) -> Option<serde_json::Value> {
     let f = charts()?.feature(t, fid)?;
     Some(serde_json::json!({
         "code": f.code, "name": f.class_name, "band": f.band, "position": f.position,
@@ -1849,7 +1877,11 @@ async fn monitor_close(app: tauri::AppHandle, label: String) -> Result<(), Strin
 
 /// Charted vertical clearances (bridges, overhead cables) within `radius_m` of a point, nearest first.
 #[tauri::command]
-fn chart_clearances(lat: f64, lon: f64, radius_m: f64) -> Vec<chart::Clearance> {
+async fn chart_clearances(lat: f64, lon: f64, radius_m: f64) -> Vec<chart::Clearance> {
+    crate::blocking(move || chart_clearances_now(lat, lon, radius_m)).await
+}
+
+fn chart_clearances_now(lat: f64, lon: f64, radius_m: f64) -> Vec<chart::Clearance> {
     charts().map(|s| s.clearances([lon, lat], radius_m.min(20_000.0))).unwrap_or_default()
 }
 
@@ -1901,6 +1933,18 @@ fn chart_info() -> serde_json::Value {
         }),
         None => serde_json::json!({ "ready": ready, "tables": 0, "error": error }),
     }
+}
+
+/// Runs a command's work on the blocking pool. A `#[tauri::command] fn` that isn't async runs
+/// on the main thread, which also hands the WebView its chart tiles and every other reply, so
+/// anything that reads files, the chart store or whole GRIB grids goes through here.
+pub(crate) async fn blocking<T: Send + Default + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    tauri::async_runtime::spawn_blocking(f).await.unwrap_or_default()
+}
+
+/// [`blocking`] for commands that answer with a Result.
+pub(crate) async fn blocking_res<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("stopped: {e}"))?
 }
 
 fn tile_response(path: &str) -> Response<Vec<u8>> {
@@ -2004,7 +2048,17 @@ struct TileJobs {
     responders: std::collections::HashMap<String, Vec<tauri::UriSchemeResponder>>,
 }
 
+/// Two pools: the chart's own (vector) tiles, and the pictures drawn over or under it (images,
+/// own soundings, the depth images). Each picture layer shown adds a screenful of tiles that take
+/// longer to draw than the chart's, and in one queue the chart waited behind them.
 static TILE_QUEUE: OnceLock<Arc<(Mutex<TileJobs>, std::sync::Condvar)>> = OnceLock::new();
+static RASTER_QUEUE: OnceLock<Arc<(Mutex<TileJobs>, std::sync::Condvar)>> = OnceLock::new();
+
+/// Whether a chart:// path is one of the pictures (served by the second pool).
+fn is_raster_path(path: &str) -> bool {
+    let p = path.trim_start_matches('/');
+    ["img/", "imgd/", "imgp/", "pbathy/", "hires/", "depthpack/", "nzbathy/"].iter().any(|k| p.starts_with(k))
+}
 static TILE_LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 static TILE_LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -2034,7 +2088,9 @@ fn log_chart_tile(message: &str) {
 }
 
 fn queue_tile(path: String, responder: tauri::UriSchemeResponder) {
-    let q = TILE_QUEUE.get_or_init(|| {
+    let raster = is_raster_path(&path);
+    let (cell, name) = if raster { (&RASTER_QUEUE, "pictures") } else { (&TILE_QUEUE, "tiles") };
+    let q = cell.get_or_init(|| {
         let q = Arc::new((
             Mutex::new(TileJobs {
                 queued: std::collections::VecDeque::new(),
@@ -2043,13 +2099,15 @@ fn queue_tile(path: String, responder: tauri::UriSchemeResponder) {
             }),
             std::sync::Condvar::new(),
         ));
-        let n = std::thread::available_parallelism()
-            .map_or(2, |n| n.get().saturating_sub(1).clamp(1, 3));
-        log_chart_tile(&format!("chart tiles: starting {n} workers"));
+        // chart: all but one core, up to 4; pictures: half the cores, up to 4. While both are busy
+        // they share the cores; the chart no longer queues behind the pictures.
+        let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let n = if raster { (cores / 2).clamp(1, 4) } else { cores.saturating_sub(1).clamp(1, 4) };
+        log_chart_tile(&format!("chart {name}: starting {n} workers"));
         for i in 0..n {
             let q = q.clone();
             std::thread::Builder::new()
-                .name(format!("tiles-{i}"))
+                .name(format!("{name}-{i}"))
                 .spawn(move || loop {
                     let (job, enqueued_at, queued_at_start) = {
                         let mut jobs = q.0.lock().unwrap_or_else(|e| e.into_inner());
