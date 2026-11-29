@@ -51,3 +51,9 @@ test("satellites used: the fix's count when the receiver's GSA names none", () =
   assert.match(skySummary(sats, 5).text, /doesn't say which/);
   assert.equal(skySummary(sats).used, 0);
 });
+
+test("the one-line summary: fix, HDOP, datum", () => {
+  assert.deepEqual(gnssState({ hasPos: true, stale: false, fix: 3, sats: 9, hdop: 1, err: 2.4, datum: "W84" }).short, ["3D", "HDOP 1.0", "WGS 84"]);
+  assert.deepEqual(gnssState({ hasPos: true, stale: true, fix: 3, hdop: 1 }).short, ["Stale", "3D", "HDOP 1.0", "WGS 84"]);
+  assert.deepEqual(gnssState({ hasPos: false }).short, ["No position"]);
+});

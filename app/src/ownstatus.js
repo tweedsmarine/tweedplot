@@ -3,9 +3,11 @@
 // integrity; the datum and the positioning source, as type-approved ECDIS put them by the
 // position).
 //
-//  - GNSS: the fix (3D, 2D, none), satellites used, HDOP, the position error the receiver
-//    estimates (GST) and the datum (NMEA DTM; WGS 84 assumed when the receiver doesn't say),
+//  - GNSS, on one line: a light for the position's input (on while its data arrives), the fix
+//    (3D, 2D, none), HDOP and the datum (NMEA DTM; WGS 84 assumed when the receiver doesn't say),
 //    coloured by how far it can be trusted: normal, amber (degraded) or red (not to be trusted).
+//    Its arrow opens the rest: satellites used, the position error the receiver estimates (GST),
+//    the inputs and the satellites.
 //  - Satellites (folded away until opened): OpenBridge's GNSS sky plot of the satellites the
 //    position's receiver sees (GSV) and uses (GSA), coloured by constellation, and each one's
 //    signal strength.
@@ -21,13 +23,14 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 export const DATUMS = { W84: "WGS 84", W72: "WGS 72", S85: "SGS 85", P90: "PE 90", "999": "user defined" };
 
 /**
- * The position's quality: { level: "ok" | "warn" | "alarm" | "none", parts: [text], why: [reason] }.
+ * The position's quality: { level: "ok" | "warn" | "alarm" | "none", parts: [text], short: [text]
+ * (the one-line summary: fix, HDOP, datum), why: [reason] }.
  * q: { hasPos, stale, fix (1 none, 2 2D, 3 3D), sats, hdop, err (m), datum (DTM code) }.
  * HDOP up to 2 is good; over 2.5 degraded; over 5 poor. Four satellites are the least for a 3D
  * fix; under six there is little to spare.
  */
 export function gnssState(q) {
-  if (!q.hasPos) return { level: "none", parts: ["No position"], why: ["No position from any input"] };
+  if (!q.hasPos) return { level: "none", parts: ["No position"], short: ["No position"], why: ["No position from any input"] };
   let level = "ok";
   const why = [];
   const worse = (l, w) => { if (l === "alarm" || level === "ok") level = l; why.push(w); };
@@ -48,14 +51,19 @@ export function gnssState(q) {
     if (q.err > 25) worse("alarm", `Estimated position error ${Math.round(q.err)} m`);
     else if (q.err > 10) worse("warn", `Estimated position error ${Math.round(q.err)} m`);
   }
+  const fix = q.fix === 3 ? "3D" : q.fix === 2 ? "2D" : q.fix === 1 ? "No fix" : "";
+  const hdop = q.hdop != null ? `HDOP ${q.hdop.toFixed(1)}` : "";
+  const datum = datumOff ? `DATUM ${DATUMS[q.datum] ?? q.datum}` : "WGS 84";
   const parts = [
-    q.fix === 3 ? "3D" : q.fix === 2 ? "2D" : q.fix === 1 ? "No fix" : "",
+    fix,
     q.sats != null ? `${q.sats} sats` : "",
-    q.hdop != null ? `HDOP ${q.hdop.toFixed(1)}` : "",
+    hdop,
     q.err != null ? `±${q.err < 10 ? q.err.toFixed(1) : Math.round(q.err)} m` : "",
-    datumOff ? `DATUM ${DATUMS[q.datum] ?? q.datum}` : "WGS 84",
+    datum,
   ].filter(Boolean);
-  return { level, parts, why };
+  // stale: said on the short line too (the fix and HDOP shown are the last ones heard)
+  const short = [q.stale ? "Stale" : "", fix, hdop, datum].filter(Boolean);
+  return { level, parts, short, why };
 }
 
 /** What an input gives, as short tags (the multiplexer's groups). */
@@ -84,6 +92,17 @@ export function setupOwnStatus(el, { inst, skyEl = null }) {
   const skies = new Map(); // input id → { at, satellites }
   let groupSources = {}; // group → input id
   const SKY_KEY = "tweedplot.sky.open";
+  // the GNSS line opened (the details, the inputs and the satellites) or folded to its one line
+  const OPEN_KEY = "tweedplot.gnss.open";
+  let open = false;
+  try { open = localStorage.getItem(OPEN_KEY) === "1"; } catch { /* ignore */ }
+  el.addEventListener("click", (e) => {
+    if (!e.target.closest(".os-line")) return;
+    open = !open;
+    try { localStorage.setItem(OPEN_KEY, open ? "1" : "0"); } catch { /* ignore */ }
+    paint();
+  });
+  el.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest(".os-line")) { e.preventDefault(); e.target.click(); } });
   if (skyEl) {
     try { skyEl.open = localStorage.getItem(SKY_KEY) === "1"; } catch { /* ignore */ }
     skyEl.addEventListener("toggle", () => { try { localStorage.setItem(SKY_KEY, skyEl.open ? "1" : "0"); } catch { /* ignore */ } paintSky(); });
@@ -102,8 +121,8 @@ export function setupOwnStatus(el, { inst, skyEl = null }) {
     for (const [id, s] of skies) if (now - s.at > 15000) skies.delete(id);
     // the receiver the position comes from, else the one heard last
     const pick = skies.get(groupSources.position) ?? [...skies.values()].sort((a, b) => b.at - a.at)[0];
-    skyEl.hidden = !pick;
-    if (!pick) return;
+    skyEl.hidden = !pick || !open; // with the GNSS line opened only
+    if (!pick || !open) return;
     const sum = skySummary(pick.satellites, q.sats);
     skyEl.querySelector(".sky-sum").textContent = `· ${sum.used}/${sum.inView}`;
     skyEl.title = sum.text;
@@ -157,8 +176,12 @@ export function setupOwnStatus(el, { inst, skyEl = null }) {
     const gTitle = (g.why.length ? g.why.join("\n") : "Position quality good") + datumNote;
     const now = Date.now();
     const rows = [];
-    if (replay && now - replayAt < 5000) rows.push(`<span class="os-in">${light("live", "Replaying a recorded passage")}Replay</span>`);
-    else replay = false;
+    // the position's input: its light leads the GNSS line
+    let posLed = light("off", "No position input heard from");
+    if (replay && now - replayAt < 5000) {
+      rows.push(`<span class="os-in">${light("live", "Replaying a recorded passage")}Replay</span>`);
+      posLed = light("live", "Replaying a recorded passage");
+    } else replay = false;
     if (nmeaInUse) {
       for (const [id, name] of names) {
         const s = inputs.get(id);
@@ -169,14 +192,18 @@ export function setupOwnStatus(el, { inst, skyEl = null }) {
         const what = Object.entries(groupSources).filter(([, src]) => src === id).map(([gk]) => TAGS[gk]).filter(Boolean);
         const title = `${name}: ${fresh ? "receiving data" : connected ? "connected, no data for 3 s" : `not connected${s?.state ? ` (${s.state})` : ""}`}${what.length ? `\nIn use for ${what.join(", ")}` : "\nNothing taken from it now (another input is preferred, or it sends nothing used)"}`;
         rows.push(`<span class="os-in" title="${esc(title)}">${light(cls, title)}${esc(name)}${what.length ? ` <span class="os-what">${what.join(" ")}</span>` : ""}</span>`);
+        if (groupSources.position === id && !replay) posLed = light(cls, `Position from ${title}`);
       }
     } else {
       const fresh = now - sk.at < 3000;
       const cls = fresh ? "live" : "off";
       const title = `Signal K: ${fresh ? "receiving data" : sk.connected ? "connected, no data for 3 s" : "not connected"}`;
       rows.push(`<span class="os-in" title="${esc(title)}">${light(cls, title)}Signal K</span>`);
+      if (!replay) posLed = light(cls, `Position from ${title}`);
     }
-    const next = `<div class="os-gnss ${g.level}" title="${esc(gTitle)}"><span class="os-k">GNSS</span>${g.parts.map(esc).join(" · ")}</div><div class="os-inputs">${rows.join("")}</div>`;
+    const line = `<div class="os-line" role="button" tabindex="0" aria-expanded="${open}" title="${esc(`${gTitle}\n\n${open ? "Click to fold away the details" : "Click for the details, the inputs and the satellites"}`)}">${posLed}<span class="os-gnss ${g.level}"><span class="os-k">GNSS</span>${g.short.map(esc).join(" · ")}</span><span class="os-arrow" aria-hidden="true">${open ? "▾" : "▸"}</span></div>`;
+    const more = open ? `<div class="os-more"><div class="os-detail">${g.parts.map(esc).join(" · ")}</div>${g.why.length ? `<div class="os-why">${g.why.map(esc).join("<br>")}</div>` : ""}<div class="os-inputs">${rows.join("")}</div></div>` : "";
+    const next = line + more;
     if (next !== html) { el.innerHTML = next; html = next; }
     paintSky();
   }

@@ -1849,8 +1849,8 @@ input.sp-title { flex: 1; min-width: 0; font-size: calc(2.6 * var(--u)); padding
 .sp-addsec button.on { background: var(--accent); border-color: var(--accent); }
 /* the alerts: always at the bottom of the panel (the banner moves in here) */
 .sp-alerts { flex: none; position: sticky; bottom: 0; z-index: 3; margin-top: auto; max-height: 40%; overflow-y: auto; border-top: 2px solid var(--border-outline-color); padding: calc(1 * var(--u)) calc(1.2 * var(--u)); background: var(--container-background-color); }
-.sp-noalert { font-size: calc(2.5 * var(--u)); color: var(--element-inactive-color); }
-.sp-alerts:has(#alarm-banner:not([hidden])) .sp-noalert { display: none; }
+/* nothing at the foot while no alert is active: the top bar always shows the alert state */
+.sp-alerts:not(:has(#alarm-banner:not([hidden]))) { display: none; }
 .sp-alerts #alarm-banner { position: static; transform: none; width: auto; max-height: none; overflow: visible; }
 .sp-alerts #alarm-banner .alarm { padding: calc(1 * var(--u)) calc(1.2 * var(--u)); font-size: calc(3 * var(--u)); box-shadow: none; border-radius: 4px; }
 .sp-alerts #alarm-banner .txt small { font-size: calc(2.5 * var(--u)); }
@@ -2209,7 +2209,6 @@ html[data-view="inst"] #inst-views button:hover { background: var(--selected-ena
 
 /* Night legibility: brighter status text */
 .sp-status .st-paused { color: var(--tp-caution-ink); }
-.sp-noalert { color: var(--element-neutral-color); }
 
 /* With no GRIB loaded there is nothing to step through, compare or route: hide those controls */
 :is(#side, #work).no-grib :is(#side-wx-time, .sp-wx-transport, .sp-routewx, #wxp-cmp-point, #wxp-cmp-point + h5, #wxp-cmp-verify, #wxp-cmp-show, #wxp-cmp-note) { display: none; }
@@ -3050,6 +3049,15 @@ html.ob-shell :is(#side, #work).sp-slim .sp-status { white-space: normal; overfl
 .os-gnss.alarm { background: var(--alert-invalid-background-color); outline-color: var(--alert-invalid-border-color); }
 .os-gnss.none { color: var(--element-disabled-color); }
 
+/* the GNSS line: the position input's light, fix · HDOP · datum, and the arrow that opens the rest */
+.os-line { display: flex; align-items: center; gap: 0; cursor: pointer; border-radius: 3px; }
+.os-line:hover { background: var(--normal-hover-background-color, color-mix(in srgb, currentColor 8%, transparent)); }
+.os-line:focus-visible { outline: 2px solid var(--border-focus-color, currentColor); outline-offset: 1px; }
+.os-line .os-gnss { flex: 1 1 auto; min-width: 0; margin: 0 0 0 0.1em; }
+.os-arrow { flex: none; margin-left: 0.5em; color: var(--element-neutral-color, inherit); }
+.os-more { margin: 2px 0 0 1.05em; }
+.os-detail { font-variant-numeric: tabular-nums; }
+.os-why { font-size: 0.9em; opacity: 0.85; margin-top: 1px; }
 .os-inputs { display: flex; flex-wrap: wrap; gap: 2px calc(2.5 * var(--u)); margin-top: 2px; }
 .os-in { white-space: nowrap; }
 .os-what { opacity: 0.75; font-size: 0.9em; }
