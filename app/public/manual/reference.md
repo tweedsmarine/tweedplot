@@ -1214,7 +1214,7 @@ In Planning, forecast time stays above the scrolling panel. Cursor values identi
 | Current direction | Blue arrows pointing the way the current flows, longer where it is stronger. Needs a GRIB with currents (ECMWF surface currents or HYCOM) |
 | Current flow (animated) | Moving particles that drift with the current, faster and brighter where it runs harder, so eddies, rips and where two flows meet show at a glance. Off to begin with. They pause while the chart is moved and start again when it stops, and follow the chart time as it steps or plays. Same data as Current direction; dim at night |
 | Isobars | Pressure lines at 1 to 10 hPa intervals (2 hPa suits the tropics, 4 hPa higher latitudes); **Auto** widens the interval when zoomed out |
-| Display | Barb density and size, shading opacity and steps (smooth, or 1, 2 or 5 kn bands), shading under the land or under the coastline only |
+| Display | Barb density and size, shading opacity and steps (smooth, or 1, 2 or 5 kn bands), shading under the land or under the coastline only. **Blend between grid points** (off by default) shades smoothly between the GRIB's grid points instead of one colour per grid cell; off shows the data as it is. **Draw as grid cells (older, slower)** draws the shading the way earlier versions did, for comparing; it will go in a later version |
 
 The data panel offers layers and overlays supplied by the loaded GRIBs, and a wave-only GRIB switches to wave height by itself. Isobar spacing and other display settings are in Weather and tides › **Advanced display and verification**.
 

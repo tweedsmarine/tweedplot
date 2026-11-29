@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseColour, compileColour, compileOpacity, shadeImage } from "./wxshade.js";
+
+test("colours", () => {
+  assert.deepEqual(parseColour("#ff8000"), [255, 128, 0, 255]);
+  assert.deepEqual(parseColour("#f80"), [255, 136, 0, 255]);
+  assert.deepEqual(parseColour("rgba(10, 20, 30, 0.5)"), [10, 20, 30, 128]);
+});
+
+test("step and interpolate expressions as MapLibre reads them", () => {
+  const step = compileColour(["step", ["get", "v"], "#000000", 10, "#ff0000", 20, "#00ff00"]);
+  assert.deepEqual(step(5), [0, 0, 0, 255]);
+  assert.deepEqual(step(10), [255, 0, 0, 255]);
+  assert.deepEqual(step(25), [0, 255, 0, 255]);
+  const lin = compileColour(["interpolate", ["linear"], ["get", "v"], 0, "#000000", 10, "#ffffff"]);
+  assert.deepEqual(lin(-1), [0, 0, 0, 255]);
+  assert.deepEqual(lin(5).map(Math.round), [128, 128, 128, 255]);
+  assert.deepEqual(lin(99), [255, 255, 255, 255]);
+  const fade = compileOpacity(["case", ["all", [">=", ["get", "v"], 2], ["<=", ["get", "v"], 4]], 0.5, 0.1]);
+  assert.equal(fade(3), 0.5);
+  assert.equal(fade(5), 0.1);
+  assert.equal(compileOpacity(0.4)(1), 0.4);
+});
+
+const grid = { lon0: 170, lat0: -40, dlon: 1, dlat: 1, ni: 3, nj: 2, values: [1, 2, null, 4, 5, 6] };
+const style = { colour: compileColour(["step", ["get", "v"], "#000000", 3, "#ffffff"]), opacity: () => 1 };
+
+test("the picture covers the cells' edges, north at the top", () => {
+  const img = shadeImage(grid, style);
+  assert.deepEqual(img.coordinates, [[169.5, -38.5], [172.5, -38.5], [172.5, -40.5], [169.5, -40.5]]);
+  assert.equal(img.width, 3);
+  assert.equal(img.height, 4);
+  const px = (x, y) => [...img.data.slice((y * img.width + x) * 4, (y * img.width + x) * 4 + 4)];
+  // top rows are the northern grid row (lat -39: 4, 5, 6 → white), bottom the southern (1, 2, missing)
+  assert.deepEqual(px(0, 0), [255, 255, 255, 255]);
+  assert.deepEqual(px(0, 3), [0, 0, 0, 255]);
+  assert.equal(px(2, 3)[3], 0, "a missing value is clear");
+});
+
+test("Mercator rows: a row's share of the picture follows the projection", () => {
+  // two rows far south: the southern one is taller on a Mercator chart
+  const g = { lon0: 0, lat0: -75, dlon: 10, dlat: 10, ni: 1, nj: 2, values: [1, 9] };
+  const img = shadeImage({ ...g }, style);
+  let south = 0;
+  for (let y = 0; y < img.height; y++) if (img.data[y * 4] === 0) south++;
+  assert.ok(south > img.height / 2, `southern row ${south} of ${img.height}`);
+});
+
+test("hidden ends, below the minimum, and dlat running south", () => {
+  const img = shadeImage(grid, { ...style, lo: 2, hi: 5, min: -Infinity });
+  const alpha = [];
+  for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) alpha.push(img.data[(y * img.width + x) * 4 + 3] > 0 ? 1 : 0);
+  // rows top to bottom: 4 5 6 | 4 5 6 | 1 2 – | 1 2 –
+  assert.deepEqual(alpha, [1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0]);
+  const flipped = { ...grid, lat0: -39, dlat: -1, values: [4, 5, 6, 1, 2, null] };
+  assert.deepEqual([...shadeImage(flipped, style).data], [...shadeImage(grid, style).data]);
+});
+
+test("blending runs between rows and stops at a gap", () => {
+  const lin = { colour: compileColour(["interpolate", ["linear"], ["get", "v"], 0, "#000000", 10, "#ffffff"]), opacity: () => 1 };
+  const g = { lon0: 0, lat0: 0, dlon: 1, dlat: 1, ni: 1, nj: 2, values: [0, 10] };
+  const img = shadeImage(g, lin, true);
+  const reds = [];
+  for (let y = 0; y < img.height; y++) reds.push(img.data[y * 4]);
+  // north (10, white) to south (0, black), getting darker all the way
+  assert.ok(reds[0] > reds.at(-1));
+  assert.ok(reds.some((r) => r > 20 && r < 235), "shades in between");
+});
