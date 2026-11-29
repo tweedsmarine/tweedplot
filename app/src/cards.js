@@ -9,7 +9,7 @@ const line = (on, len) => (val(on)?.checked ? sel(len) || "on" : "off");
 
 // summaries by heading text
 const SUMMARY = {
-  Safety: () => `depth ${num("set-safety-depth")} m · contour ${num("set-safety-contour")} m`,
+  Safety: () => `contour ${num("set-safety-contour")} m · depth ${num("set-safety-depth")} m`,
   "Chart display": () => sel("set-dispcat"),
   "Own ship": () => `heading line ${line("set-hdg-line", "set-hdg-len")} · COG line ${line("set-cog-line", "set-cog-len")}`,
   Use: () => sel("set-use"),

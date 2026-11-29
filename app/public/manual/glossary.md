@@ -38,6 +38,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Damping | Averaging a reading over a few seconds to steady it |
 | Data panel | The column of readings beside the chart: status, own ship, the readings for the view, the cursor and the alerts |
 | Day shape | A black ball, cone, cylinder or diamond hoisted by day to show a vessel's status (at anchor, not under command, fishing...); TweedPlot shows the matching shape beside an AIS target |
+| Deep contour | With four depth shades, the depth beyond which water is drawn white: often about twice the draft |
 | Depth package | A file (.tpdepth) of LINZ survey depths prepared by Tweedsmarine for one region or the whole country |
 | DGPS, RTK | More accurate kinds of satellite fix: differential GPS (corrected, about a metre) and real-time kinematic (centimetres) |
 | Display base | The part of the chart an ECDIS never lets you remove: coastline, the safety contour, dangers, and the scale and north arrow |
@@ -131,7 +132,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | S-52, S-57, S-63 | IHO standards: how charts are drawn on screen; the official vector chart format; and its encryption and licensing scheme |
 | SA key | The IHO Scheme Administrator's key, which proves that encrypted chart cells come from an approved data server |
 | Safety contour | The depth contour drawn bold, separating water too shallow for the boat |
-| Safety depth | The least depth the boat will route through: draft plus margins |
+| Safety depth | The depth that decides whether a spot sounding is drawn bold (as deep or shallower) or grey; in TweedPlot also the least depth the boat will route through and the shallow alarm's depth. Usually the same as the safety contour |
 | Sag ratio | When shooting a longline, the boat's speed over the line shooter's speed: below 1 the line goes out slack and fishes deeper |
 | Saildocs | A free service that emails GRIB files in reply to a request email |
 | Scale band | The range of scales a chart is made for: overview, general, coastal, approach, harbour, berthing |
@@ -141,6 +142,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Sea surface height | The height of the sea surface above its long-term mean, with the tide left out; its slopes show eddies and currents |
 | Seat | One of the (up to three) computers on a vessel covered by its encrypted-chart licence |
 | Secondary port | A place whose tides are worked out from a standard port's by time and height differences |
+| Shallow contour | With four depth shades, the depth below which water is drawn darkest blue: usually the draft |
 | Signal K | An open standard and server that collects boat instrument data and shares it with apps |
 | Slack water | The short period around the turn of the tide when the stream is weakest |
 | Sleeping target | An AIS target that is slow or far away, drawn small or hidden to keep the chart clear |

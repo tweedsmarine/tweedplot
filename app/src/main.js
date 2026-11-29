@@ -109,7 +109,11 @@ const css = (name) => getComputedStyle(document.documentElement).getPropertyValu
 
 // ---------- chart settings (kept per viewer in local storage) ----------------
 const DEFAULTS = {
+  // the four depths (Chart › Safety): shallow contour ≤ safety contour ≤ deep contour (S-52), and
+  // the safety depth for soundings (the IHO recommends the safety contour's value)
   shallow: 2, safetyDepth: 3, safetyContour: 5, deep: 10,
+  // the Work out from the draft box: squat, under-keel clearance, height of tide counted on (m)
+  safeCalc: { squat: 0.3, ukc: 0.5, tide: 0 },
   // S-52 mariner option: the isolated danger symbol for dangers in water shallower than the
   // safety contour too (the IHO catalogue's default is on; off keeps the chart clear)
   shallowDangers: false,
@@ -1140,6 +1144,9 @@ function sendPortrayalContext() {
 function sendPortrayalContextNow() {
   invoke("chart_s52_context", { id: "SafetyContour", value: String(settings.safetyContour) }).catch(() => {});
   invoke("chart_s52_context", { id: "SafetyDepth", value: String(settings.safetyDepth) }).catch(() => {});
+  invoke("chart_s52_context", { id: "FourShades", value: String(settings.fourShades !== false) }).catch(() => {});
+  invoke("chart_s52_context", { id: "ShallowContour", value: String(settings.shallow) }).catch(() => {});
+  invoke("chart_s52_context", { id: "DeepContour", value: String(settings.deep) }).catch(() => {});
   invoke("chart_s52_context", { id: "ShallowWaterDangers", value: String(!!settings.shallowDangers) }).catch(() => {});
   invoke("chart_s52_context", { id: "FullLightLines", value: String(!!settings.fullLightLines) }).catch(() => {});
 }
@@ -1164,14 +1171,73 @@ function applyChartSettings() {
   map.setLayoutProperty("soundg", "icon-image", soundingImage());
   features?.setSafetyContour(settings.safetyContour, !!settings.shallowDangers);
 }
-for (const [id, key] of [["set-safety-depth", "safetyDepth"], ["set-safety-contour", "safetyContour"]]) {
+// Chart › Safety: the four depths. S-52 needs shallow ≤ safety contour ≤ deep: the one just set
+// stands and the others move to keep that order.
+const DEPTH_INPUTS = [["set-shallow", "shallow"], ["set-safety-contour", "safetyContour"], ["set-deep", "deep"], ["set-safety-depth", "safetyDepth"]];
+function orderDepths(changed) {
+  const s = settings;
+  if (changed === "shallow") { if (s.safetyContour < s.shallow) s.safetyContour = s.shallow; if (s.deep < s.safetyContour) s.deep = s.safetyContour; }
+  if (changed === "safetyContour") { if (s.shallow > s.safetyContour) s.shallow = s.safetyContour; if (s.deep < s.safetyContour) s.deep = s.safetyContour; }
+  if (changed === "deep") { if (s.safetyContour > s.deep) s.safetyContour = s.deep; if (s.shallow > s.safetyContour) s.shallow = s.safetyContour; }
+}
+function showDepths() {
+  for (const [id, key] of DEPTH_INPUTS) { const el = document.getElementById(id); if (el) el.value = settings[key]; }
+  // the shallow and deep contours only part the shades with four of them (S-101: enabled by FourShades)
+  for (const id of ["set-shallow", "set-deep"]) { const el = document.getElementById(id); if (el) el.disabled = settings.fourShades === false; }
+}
+for (const [id, key] of DEPTH_INPUTS) {
   const el = document.getElementById(id);
-  el.value = settings[key];
+  if (!el) continue;
   el.onchange = () => {
     const v = parseFloat(el.value);
-    if (Number.isFinite(v) && v >= 0) { settings[key] = v; saveSettings(); applyChartSettings(); feed(); safeNote(); }
+    if (Number.isFinite(v) && v >= 0) { settings[key] = v; orderDepths(key); saveSettings(); applyChartSettings(); feed(); safeNote(); }
+    showDepths();
   };
 }
+showDepths();
+// Work out from the draft: shallow contour = draft; safety contour = draft + squat + under-keel
+// clearance − height of tide counted on (never less than the draft); deep contour = twice the draft;
+// safety depth = the safety contour (IHO DIPWG's recommendation).
+const roundUp = (v) => Math.ceil(v * 10 - 1e-9) / 10;
+function safeSuggestion() {
+  const d = Number(boat?.get?.().draft) || 0;
+  if (!(d > 0)) return null;
+  const c = settings.safeCalc ?? (settings.safeCalc = { ...DEFAULTS.safeCalc });
+  const contour = roundUp(Math.max(d, d + (c.squat || 0) + (c.ukc || 0) - (c.tide || 0)));
+  return { draft: d, shallow: roundUp(d), safetyContour: contour, deep: roundUp(Math.max(contour, 2 * d)), safetyDepth: contour };
+}
+function showSuggestion() {
+  const out = document.getElementById("sc-out"), use = document.getElementById("sc-use");
+  if (!out) return;
+  const g = safeSuggestion();
+  out.textContent = g
+    ? `Draft ${g.draft} m. Shallow contour ${g.shallow} m, safety contour ${g.safetyContour} m, deep contour ${g.deep} m, safety depth ${g.safetyDepth} m.`
+    : "Set the draft in Settings › Vessel first.";
+  if (use) use.disabled = !g;
+}
+for (const [id, key] of [["sc-squat", "squat"], ["sc-ukc", "ukc"], ["sc-tide", "tide"]]) {
+  const el = document.getElementById(id);
+  if (!el) continue;
+  settings.safeCalc ??= { ...DEFAULTS.safeCalc };
+  el.value = settings.safeCalc[key] ?? DEFAULTS.safeCalc[key];
+  el.onchange = () => {
+    const v = parseFloat(el.value);
+    if (Number.isFinite(v) && v >= 0) { settings.safeCalc[key] = v; saveSettings(); }
+    el.value = settings.safeCalc[key];
+    showSuggestion();
+  };
+}
+{
+  const use = document.getElementById("sc-use");
+  if (use) use.onclick = () => {
+    const g = safeSuggestion();
+    if (!g) return;
+    Object.assign(settings, { shallow: g.shallow, safetyContour: g.safetyContour, deep: g.deep, safetyDepth: g.safetyDepth });
+    saveSettings(); applyChartSettings(); feed(); safeNote(); showDepths();
+  };
+}
+window.addEventListener("racenav-boat", showSuggestion);
+setTimeout(showSuggestion, 0);
 {
   const el = document.getElementById("set-shallow-dangers");
   if (el) {
@@ -1181,7 +1247,7 @@ for (const [id, key] of [["set-safety-depth", "safetyDepth"], ["set-safety-conto
   const sh = document.getElementById("set-shades");
   if (sh) {
     sh.value = settings.fourShades === false ? "2" : "4";
-    sh.onchange = () => { settings.fourShades = sh.value !== "2"; saveSettings(); applyChartSettings(); };
+    sh.onchange = () => { settings.fourShades = sh.value !== "2"; saveSettings(); applyChartSettings(); showDepths(); };
   }
   const cl = document.getElementById("set-contour-labels");
   if (cl) {
@@ -1205,10 +1271,15 @@ function safeNote() {
   const el = document.getElementById("safe-note");
   if (!el) return;
   const d = Number(boat?.get?.().draft) || 0;
+  const sc = settings.safetyContour, sd = settings.safetyDepth;
+  const low = d > 0 && (sc <= d || sd <= d);
   el.textContent = d > 0
-    ? `Draft ${d} m (Settings): safety depth ${settings.safetyDepth} m leaves ${(settings.safetyDepth - d).toFixed(1)} m under the keel.${settings.safetyDepth <= d ? " Raise it: it is no deeper than the draft." : ""} The safety contour is drawn bold; deeper dangers show as their depth only.`
-    : "Set the draft in Settings › Vessel. Safety depth: the draft plus a margin for swell, squat and chart error. The safety contour is drawn bold.";
-  el.classList.toggle("warn", d > 0 && settings.safetyDepth <= d);
+    ? `Draft ${d} m (Settings › Vessel): the safety contour ${sc} m leaves ${(sc - d).toFixed(1)} m under the keel at chart datum.`
+      + (sc <= d ? " Raise it: it is no deeper than the draft." : "")
+      + (sd <= d ? " The safety depth is no deeper than the draft." : "")
+      + (sd !== sc ? ` The safety depth (${sd} m) differs from the safety contour: soundings between them are drawn ${sd < sc ? "grey on the unsafe side" : "black on the safe side"} of it.` : "")
+    : "Set the draft in Settings › Vessel. Safety contour: the draft plus squat and under-keel clearance (Work out from the draft).";
+  el.classList.toggle("warn", low);
 }
 window.addEventListener("racenav-boat", safeNote);
 setTimeout(safeNote, 0);

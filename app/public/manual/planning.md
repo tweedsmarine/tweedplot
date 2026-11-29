@@ -47,7 +47,7 @@ Start from the deepest point of the boat and add allowances for everything that 
 | Chart and survey error | 0.5–1 m, more in old surveys | Depths in remote areas may date from lead-line surveys |
 | Tide | Use the tide at your time, or assume chart datum (the lowest tide) for a plan that works at any time |  |
 
-Set the result as TweedPlot's **safety depth**, and the next charted contour deeper than it as the **safety contour**. The routing will not go shallower, and the chart shades the water inside the safety contour darker so it stands out.
+Set the result as TweedPlot's **safety contour** and **safety depth** (the IHO recommends the same value for both). Where the chart has no contour at that depth, the next deeper one is drawn bold. The routing will not go shallower, and the chart shades the water inside the safety contour darker so it stands out. With four depth shades, the **shallow contour** (usually the draft) and the **deep contour** (often twice the draft) split the water further. **Chart › Safety › Work out from the draft** does the sum for you from the draft, squat, under-keel clearance and any tide you count on.
 
 ![Chart › Safety north of French Pass: safety depth and safety contour 5 m, four depth shades with the shallow water pattern and contour labels](img/33-chart-safety.jpg)
 
