@@ -111,7 +111,7 @@ Nothing covers the chart. The top bar, the open drawer, the toolbar, the data pa
 | Chart's left edge | **The toolbar**: a strip of buttons, outside the chart | See *The toolbar* below. Hover a button for what it does and its key |
 | Middle | **The chart** | Drag to pan, scroll to zoom. Click a light, buoy, target or area for its details. Right-click for the chart menu |
 | On the chart, left | The scale bar and north arrow | See *Scale bar, north arrow and overscale* under Charts |
-| Beside the chart, on the right | **The data panel**: status, own ship, readings for the view, the cursor readout and a line for the alerts | **O** hides it to one line under the chart; **✎** changes what it shows. It can go on the left: Settings › Display › **Data panel side** |
+| Beside the chart, on the right | **The data panel**: status, own ship, readings for the view and the cursor readout | **O** hides it to one line under the chart; **✎** changes what it shows. It can go on the left: Settings › Display › **Data panel side** |
 | Under the chart | **The dock**: Compare routings, Gates, Fleet, Meteogram, Verify, Weather on route and the ocean views | Opens from buttons in the drawers or Weather on route in Planning; drag its top edge to resize; **✕** closes it |
 | Over the chart, when asked for | Info windows, the target list, the readout, history cards, the own soundings card and activity cards | Drag one by its title bar or grip; **✕** closes it. Each remembers where you put it |
 | Bottom centre of the chart | **Zoom out** and **Zoom in**, two round buttons well apart | Off unless you choose Show in Settings › Display › Screen controls (for a trackball or a mouse without a wheel) |
@@ -250,7 +250,6 @@ From top to bottom:
 - **Trend lines**: in sections with ∿ switched on (Wind and Weather to begin with), a reading that has a history gets a thin line under it: the last 3 hours from the history record, so a rising wind, a veer or a falling barometer can be seen at a glance. Right-click the reading for its full history.
 - **Clicks**: outside editing, clicking a reading can show its place on the chart: Position centres on the boat (and follows it); the next mark's readings (BTW, DTW, TTG, ETA) show the mark; XTE shows the leg being sailed; the MOB readings show the MOB position; the cursor's position shows the cursor. Showing a place turns Follow off; B or Position brings the boat back.
 - **Cursor readout**: the position under the cursor, its depth, and bearing and range from the boat, on one line at the foot of the panel (on the line under the chart when the panel is hidden).
-- **Alerts**, at the very bottom while any are in force, with their buttons; nothing while there are none (the alert button in the top bar always shows the alert state, see *Alarms*). The edge of the chart flashes red while an alarm is unacknowledged.
 
 ![The data panel hidden: one line under the chart keeps HDG, COG, SOG, depth, position, the time, the cursor readout and ⟨ Panel](img/14-panel-hidden.jpg)
 
@@ -366,7 +365,7 @@ Click the anchor any time to open its card. **Alarms › Anchor watch** sets the
 
 ## Alarms
 
-Alarms show in the **top bar**, in every view and every window: the most important one not yet acknowledged as a message, and the **alert button** beside it with the number in force, coloured for the highest level (alarm red, warning orange, caution yellow) and flashing while any is unacknowledged. They sound until acknowledged, and the edge of the chart flashes red while one is unacknowledged. The alerts line at the foot of the data panel repeats them. They work from live data (or a replay), not in planning.
+Alarms show in the **top bar**, in every view and every window: the most important one not yet acknowledged as a message, and the **alert button** beside it with the number in force, coloured for the highest level (alarm red, warning orange, caution yellow) and flashing while any is unacknowledged. They sound until acknowledged, and the edge of the chart flashes red while one is unacknowledged. They work from live data (or a replay), not in planning.
 
 - **The alert list**: click the alert button. **Unacked** lists the alerts still to be acknowledged, **Active** every alert in force: those not yet acknowledged first, then by level, newest first, each with its time. Click an alert's text to show its place on the chart; click the message in the top bar to do the same for the one it shows.
 - **ACK** (acknowledge) stops the sound only: the alarm stays in the list, marked acknowledged, while its cause lasts. It clears when the cause ends or you change the limits. **ACK visible**, at the foot of the list, acknowledges every one in the list shown; **Shift+A** acknowledges them all from the keyboard.
@@ -1508,7 +1507,7 @@ Ruler bearings and distances are rhumb lines: a constant compass course, which i
 
 **Cursor readout**
 
-The data panel shows the cursor's position, the depth there, and the bearing and range to it from the boat, on one line above the alerts (on the line under the chart when the panel is hidden). The Planning view's **Cursor** section also shows the own sounding there.
+The data panel shows the cursor's position, the depth there, and the bearing and range to it from the boat, on one line at the foot of the panel (on the line under the chart when the panel is hidden). The Planning view's **Cursor** section also shows the own sounding there.
 
 **The readout: the GRIBs at the cursor.** Press **Readout** in the toolbar (or **Q**) for a small panel over the chart with what the loaded GRIBs say under the cursor at the chart time. It is off until you want it; Q again (or ✕) puts it away.
 

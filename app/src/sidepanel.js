@@ -70,7 +70,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     return true;
   }
   planAway.querySelector("button").onclick = revealPlan;
-  const statusEl = side.querySelector(".sp-status"), actions = side.querySelector(".sp-actions"), alerts = side.querySelector(".sp-alerts");
+  const statusEl = side.querySelector(".sp-status"), actions = side.querySelector(".sp-actions");
   const cursorSlot = side.querySelector(".sp-cursor");
   const menu = $("tile-menu");
   // the controls panel on the left in Planning and Environment (index.html #work)
@@ -224,10 +224,9 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
   side.querySelector(".sp-hide").onclick = toggle;
   strip.querySelector(".ss-show").onclick = toggle;
 
-  // MOB, Drop and Anchor, and the alerts, go where the panel is: in it, on its line under the
-  // chart, or back over the screen in the views without a chart
+  // MOB, Drop and Anchor go where the panel is: in it, on its line under the chart, or back over
+  // the screen in the views without a chart. (The alerts are only in the top bar: obalerts.js.)
   const chrome = ["mob-btn", "drop-btn", "anchor-btn"].map($).filter(Boolean);
-  const banner = $("alarm-banner");
   const cursorEl = $("cursor");
   const home = document.body;
   const put = (el, where) => { if (el && el.parentElement !== where) where.append(el); };
@@ -237,8 +236,6 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     // with the OpenBridge frame: always in the top bar
     const where = document.getElementById("ob-actions") ?? (on ? actions : line ? strip.querySelector(".ss-actions") : home);
     for (const b of chrome) put(b, where);
-    // the alerts: in the panel, or on the line under the chart (never over the chart)
-    put(banner, on ? alerts : line ? strip.querySelector(".ss-alerts") : home);
     // the cursor's position, depth and bearing and range from the boat: off the chart too
     put(cursorEl, on ? cursorSlot : line ? strip.querySelector(".ss-cursor") : home);
   }
