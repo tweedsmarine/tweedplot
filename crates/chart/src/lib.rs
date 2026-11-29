@@ -40,7 +40,6 @@ pub mod shp;
 pub mod tidal;
 pub use features::{Clearance, FeatureInfo};
 
-use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -163,10 +162,44 @@ fn band_visible(z: u8, band: u8, start: u8, skin_early: Option<u8>) -> bool {
     z >= start || skin_early.is_some_and(|e| z.saturating_add(e) >= band_minzoom(band))
 }
 
+/// Drawn tiles kept for drawing again, to [`TILE_BUDGET`] bytes (oldest used dropped first). A
+/// count alone (it was 2048 tiles) let dense S-52 tiles of 50–200 KB take several hundred MB.
+#[derive(Default)]
+struct TileCache {
+    tiles: Option<lru::LruCache<(u8, u32, u32), Arc<Vec<u8>>>>,
+    bytes: usize,
+}
+const TILE_BUDGET: usize = 160 * 1024 * 1024;
+/// At most this many tiles whatever their size (empty sea is a few bytes a tile).
+const TILE_MAX: usize = 8192;
+
+impl TileCache {
+    fn get(&mut self, k: (u8, u32, u32)) -> Option<Arc<Vec<u8>>> {
+        self.tiles.as_mut()?.get(&k).cloned()
+    }
+    fn put(&mut self, k: (u8, u32, u32), t: Arc<Vec<u8>>) {
+        let tiles = self.tiles.get_or_insert_with(lru::LruCache::unbounded);
+        self.bytes += t.len();
+        if let Some(old) = tiles.put(k, t) {
+            self.bytes -= old.len();
+        }
+        while (self.bytes > TILE_BUDGET || tiles.len() > TILE_MAX) && tiles.len() > 1 {
+            match tiles.pop_lru() {
+                Some((_, old)) => self.bytes -= old.len(),
+                None => break,
+            }
+        }
+    }
+    fn clear(&mut self) {
+        self.tiles = None;
+        self.bytes = 0;
+    }
+}
+
 pub struct ChartStore {
     pub(crate) dbs: Vec<remote::Db>,
     pub tables: Vec<TableInfo>,
-    cache: Mutex<lru::LruCache<(u8, u32, u32), Arc<Vec<u8>>>>,
+    cache: Mutex<TileCache>,
     /// Moves on each time the cache is cleared: a tile that started drawing before a clear
     /// (with the old symbols, or before the IHO portrayal was ready) isn't put back in the
     /// cache after it, where it would be served for the rest of the session.
@@ -303,7 +336,7 @@ impl ChartStore {
         Ok(Self {
             dbs,
             tables,
-            cache: Mutex::new(lru::LruCache::new(NonZeroUsize::new(2048).unwrap())),
+            cache: Mutex::new(TileCache::default()),
             cache_epoch: std::sync::atomic::AtomicU64::new(0),
             coverage: std::sync::OnceLock::new(),
             scamin_median: Mutex::new(std::collections::HashMap::new()),
@@ -319,7 +352,7 @@ impl ChartStore {
     /// [`tile`](Self::tile), or None if drawing it failed (a bug: the panic is reported
     /// on the terminal with the tile, and nothing is cached, so it is tried again).
     pub fn try_tile(&self, z: u8, x: u32, y: u32) -> Option<Arc<Vec<u8>>> {
-        if let Some(t) = self.cache.lock().unwrap_or_else(|e| e.into_inner()).get(&(z, x, y)) {
+        if let Some(t) = self.cache.lock().unwrap_or_else(|e| e.into_inner()).get((z, x, y)) {
             return Some(t.clone());
         }
         // TWEEDPLOT_TILE_LOG=1: each tile as it starts and how long it took (finding a tile
