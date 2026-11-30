@@ -468,10 +468,12 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
         const h = r?.hazard;
         if (h) {
           const mins = h.dist_m / speedMpm;
-          const what = h.kind === "land" ? "LAND AHEAD" : h.kind === "danger" ? "DANGER AHEAD" : "SAFETY CONTOUR AHEAD";
-          const why = h.kind === "land" ? "Land" : h.kind === "danger" ? `A charted rock, wreck or obstruction with less water than the ${contour} m safety contour` : `Water shallower than the ${contour} m safety contour`;
+          // the charts first: "coastline" is land from Topo50 or the world coastline where no chart covers the place
+          const what = h.kind === "land" ? "LAND AHEAD" : h.kind === "coastline" ? "LAND AHEAD (NO CHART)" : h.kind === "danger" ? "DANGER AHEAD" : "SAFETY CONTOUR AHEAD";
+          const why = h.kind === "land" ? "Charted land" : h.kind === "coastline" ? "Land from the coastline data, where no chart covers the place,"
+            : h.kind === "danger" ? `A charted rock, wreck or obstruction with less water than the ${contour} m safety contour` : `Charted water shallower than the ${contour} m safety contour`;
           raise("contour", { level: "alarm", stage: stageBelow(mins, z.minutes), text: `${what}: ${fmtDist(h.dist_m)} (${fmtMins(mins)})`,
-            detail: `${why} in the look-ahead zone on your predicted track (charted depths)` });
+            detail: `${why} in the look-ahead zone on your predicted track` });
         } else clear("contour");
         if (r?.farm) {
           const mins = r.farm.dist_m / speedMpm;

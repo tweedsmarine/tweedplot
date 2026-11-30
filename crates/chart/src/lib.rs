@@ -1036,6 +1036,36 @@ impl ChartStore {
         }
     }
 
+    /// The charts' own land touching `bbox`, for alarms that go by the charts first: each ENC
+    /// cell's land area (LNDARE) and each LINZ chart's land, `f(band, rings)`, in no set order.
+    /// Not Topo50 or the world coastline, which are not charts.
+    pub fn for_each_chart_land(&self, bbox: [f64; 4], mut f: impl FnMut(u8, &[geom::Ring])) {
+        for t in self.tables.iter().filter(|t| (t.kind == Kind::Land && t.band > 0) || t.kind == Kind::ChartLand) {
+            self.query(t, bbox, &[], |_, g| {
+                if let Geom::Polygons(polys) = g {
+                    for p in &polys {
+                        f(t.band, p);
+                    }
+                }
+            });
+        }
+    }
+
+    /// Every chart cell's coverage (S-57 M_COVR, not the "no coverage" ones) touching `bbox`:
+    /// `f(band, rings)` with the outer ring first.
+    pub fn for_each_coverage(&self, bbox: [f64; 4], mut f: impl FnMut(u8, &[geom::Ring])) {
+        use geo::CoordsIter;
+        for (band, b, poly) in self.coverage().intersecting(bbox) {
+            if b[2] < bbox[0] || b[0] > bbox[2] || b[3] < bbox[1] || b[1] > bbox[3] {
+                continue;
+            }
+            let ring = |ls: &geo::LineString<f64>| -> geom::Ring { ls.coords_iter().map(|c| [c.x, c.y]).collect() };
+            let mut rings = vec![ring(poly.exterior())];
+            rings.extend(poly.interiors().iter().map(ring));
+            f(*band, &rings);
+        }
+    }
+
     fn has_topo50(&self) -> bool {
         self.tables.iter().any(|t| t.kind == Kind::Land && t.band == 0)
     }

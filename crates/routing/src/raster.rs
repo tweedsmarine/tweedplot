@@ -200,6 +200,11 @@ impl Raster {
 
     /// Mark every cell an outline passes through as blocked.
     pub fn block_outline(&mut self, rings: &[Ring]) {
+        self.outline(rings, BLOCKED);
+    }
+
+    /// Set the cells along a polygon's rings to `value`.
+    pub fn outline(&mut self, rings: &[Ring], value: u8) {
         for r in rings {
             for e in r.windows(2) {
                 let (x0, y0) = self.xy(&e[0]);
@@ -209,7 +214,7 @@ impl Raster {
                     let t = k as f64 / n as f64;
                     let (x, y) = (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
                     if x >= 0.0 && y >= 0.0 && x < self.w as f64 && y < self.h as f64 {
-                        self.cells[y as usize * self.w + x as usize] = BLOCKED;
+                        self.cells[y as usize * self.w + x as usize] = value;
                     }
                 }
             }
@@ -218,9 +223,14 @@ impl Raster {
 
     /// Block the cell holding a point (a rock, a wreck...).
     pub fn block_point(&mut self, p: &[f64; 2]) {
+        self.mark_point(p, BLOCKED);
+    }
+
+    /// Set the cell holding a point to `value`.
+    pub fn mark_point(&mut self, p: &[f64; 2], value: u8) {
         let (x, y) = self.xy(p);
         if x >= 0.0 && y >= 0.0 && x < self.w as f64 && y < self.h as f64 {
-            self.cells[y as usize * self.w + x as usize] = BLOCKED;
+            self.cells[y as usize * self.w + x as usize] = value;
         }
     }
 
