@@ -39,7 +39,7 @@ Hover any button for what it does. When the window is too short for all of them,
 ## First start
 
 1. **Welcome**: choose what the boat is mostly for: **Cruising**, **Fishing** or **Racing**. This sets up the toolbar, the data panel and the Instruments view. You can change it later in Settings › Display › **Use**.
-2. ☰ › {icon:settings} **Settings › Vessel**: the boat's name, **MMSI** (so your own AIS isn't shown as a target), **draft**, **length**, **air draft**, **transducer depth**, and where the GPS antenna is (metres from the bow). Press **Save vessel details**.
+2. ☰ › {icon:settings} **Settings › Vessel**: the boat's name, **MMSI** (so your own AIS isn't shown as a target), **draft**, **length**, **air draft**, **transducer depth**, and where the GPS antenna is (metres from the bow). Each is saved as you change it.
 3. **Settings › Connections**: where the live data comes from: a **Signal K** server, or **NMEA 0183** straight from a COM port, TCP or UDP. The live data light in the toolbar reads **DATA** once a position arrives.
 4. ☰ › {icon:chart} **Chart › Safety**: the **safety depth** (draft plus a margin) and the **safety contour** (drawn bold).
 5. **Settings › Display › Screen calibration**: measure the bar on the screen with a ruler, so that symbols and text are drawn at their true size.

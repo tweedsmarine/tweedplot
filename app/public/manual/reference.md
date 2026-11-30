@@ -86,7 +86,7 @@ Type that into the address bar of File Explorer to open it. You rarely need to: 
 
 **First start checklist**
 
-- [ ] {icon:settings} **Settings › Vessel**: the vessel's name, MMSI, draft, length, breadth, air draft, transducer depth and where the GPS antenna is. Press **Save vessel details**.
+- [ ] {icon:settings} **Settings › Vessel**: the vessel's name, MMSI, draft, length, breadth, air draft, transducer depth and where the GPS antenna is (saved as you change them).
 - [ ] {icon:settings} **Settings › Connections**: start your Signal K server, or add direct NMEA sources under **NMEA 0183 inputs**. The live data button in the toolbar turns green {icon:sk}.
 - [ ] {icon:chart} **Chart › Get data**: get the charts and depths for where you sail.
 - [ ] {icon:chart} **Chart › Safety**: set your **safety depth** and **safety contour**.
@@ -1536,7 +1536,7 @@ The data panel shows the cursor's position, the depth there, and the bearing and
 | **Laylines** | **Show laylines**, **Show tacking cone**, the tacking and gybing angles without a polar, the cone's half-angle | Laylines and the tacking cone (also switched in Chart › Layers › My things and the right-click menu; not drawn in the Fishing use) |
 | **Fishing** | The methods the boat fishes (bottom trawl, longline, potting…) | Chart › Layers › Fishing closures with **My methods**, and the closed-area alarm |
 
-Press **Save vessel details** after changing the identity, dimensions or antenna; the polar settings save as you change them.
+The identity, dimensions and antenna are saved as you change each one, as the polar settings are; the line at the foot says **Vessel details saved**, or **Not saved** and why when a value is out of range.
 
 **Connections**
 

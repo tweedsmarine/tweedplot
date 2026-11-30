@@ -21,7 +21,7 @@ export async function askDepthRef({ title, note = "", current = null }) {
   let last = {};
   try { last = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { /* none */ }
   const s = await invoke("settings_get").catch(() => null);
-  const tdep = s?.vessel?.transducer_depth_m, draft = s?.vessel?.draft_m;
+  const tdep = s?.vessel?.transducerDepthM, draft = s?.vessel?.draftM; // (sent in camelCase)
   const fromSettings = [tdep != null ? `transducer ${tdep} m` : "transducer not set", draft != null ? `draft ${draft} m` : "draft not set"].join(", ");
   const kind0 = current?.kind || last.kind || "transducer";
   const off0 = current ? current.offset : last.offset;

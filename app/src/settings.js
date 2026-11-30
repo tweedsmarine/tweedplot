@@ -48,7 +48,6 @@ function applyToBoat(profile) {
 export function setupSettings({ boat, ui, onReferencePosition }) {
   const form = document.getElementById("vessel-settings");
   const status = document.getElementById("settings-status");
-  const saveButton = form.querySelector('button[type="submit"]');
   const sourceForm = document.getElementById("nmea-source-form");
   const sourceName = sourceForm.elements.namedItem("name");
   const sourceType = sourceForm.elements.namedItem("type");
@@ -150,8 +149,8 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       };
       const t = typed.get(id);
       el.append(name,
-        field("bow", "Aft of bow (m)", { min: 0, max: 1000, step: 0.1, placeholder: "default" }, t ? t.bow : was?.fromBowM),
-        field("centre", "Off centreline (m)", { min: -500, max: 500, step: 0.1, placeholder: "port −" }, t ? t.centre : was?.fromCenterlineM));
+        field("bow", "Aft of bow (m)", { min: 0, max: 1000, step: "any", placeholder: "default" }, t ? t.bow : was?.fromBowM),
+        field("centre", "Off centreline (m)", { min: -500, max: 500, step: "any", placeholder: "port −" }, t ? t.centre : was?.fromCenterlineM));
       if (row.stale) {
         const remove = document.createElement("button");
         remove.type = "button";
@@ -181,6 +180,9 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
   // opening Settings no longer puts the cursor in Vessel name: an empty field with a focus ring read as
   // an error, and a stray key press would type into it
 
+  // Saved as each field is changed, as every other setting in TweedPlot is: with only the button at
+  // the foot of the Vessel tab, a value typed and left (the tab closed, the app shut) was never saved.
+  form.addEventListener("change", () => form.requestSubmit());
   // an edit since the last save: the old "saved" no longer says anything about the form
   form.addEventListener("input", () => { if (status.classList.contains("good")) showStatus(""); });
   // a value the form can't take (out of range) stops the save: say so in the status line too, not
@@ -199,7 +201,6 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       profile[key] = input.type === "number" ? optionalNumber(input.value) : input.value.trim();
     }
     profile.gpsAntennas = antennasFromForm();
-    saveButton.disabled = true;
     showStatus("Saving…");
     try {
       // the settings as they are on disk now, not as this window read them at start-up: the whole
@@ -214,8 +215,6 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       showStatus("Vessel details saved.", "good");
     } catch (error) {
       showStatus(`Could not save vessel details: ${error}`, "bad");
-    } finally {
-      saveButton.disabled = false;
     }
   });
 
@@ -663,7 +662,6 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     saveSources(sources, { ...arbitration, staleAfterSeconds: Number(staleAfterSelect.value) });
   });
 
-  saveButton.disabled = true;
   invoke("settings_get").then(async (settings) => {
     saved = settings;
     let profile = { ...EMPTY_PROFILE, ...(settings.vessel || {}) };
@@ -680,7 +678,6 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     fill(profile);
     applyToBoat(profile);
     applyReferencePosition(profile);
-    saveButton.disabled = false;
     await loadSources();
   }).catch((error) => {
     showStatus(`Could not load vessel settings: ${error}`, "bad");
