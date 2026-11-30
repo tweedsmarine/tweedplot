@@ -1435,7 +1435,7 @@ export function setupWeather(map, layers) {
       const dp = Math.max(0, -Math.round(Math.log10(q)));
       const fmtv = (v) => (layer.log ? fmtChl(10 ** v) : `${v.toFixed(dp)}${layer.unit === "°C" ? "°" : ""}`);
       box.querySelector(".v.lo").textContent = fmtv(f.lo);
-      box.querySelector(".v.tg").textContent = f.tg == null ? "no target" : `target ${fmtv(f.tg)}`;
+      box.querySelector(".v.tg").textContent = f.tg == null ? "" : `target ${fmtv(f.tg)}`;
       box.querySelector(".v.blo").textContent = band ? `band ${fmtv(bl)}` : "no band";
       box.querySelector(".v.bhi").textContent = band ? `–${fmtv(bh)}` : "";
       box.querySelector(".v.hi").textContent = fmtv(f.hi);

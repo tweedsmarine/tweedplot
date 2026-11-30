@@ -56,7 +56,10 @@ export function addMarkLayers(map, p, before) {
   map.addLayer({ id: `${p}-sym`, type: "symbol", source: `${p}-marks`, filter: isSym,
     layout: { "icon-image": ["concat", "sym:", ["get", "kind"], ":", ["coalesce", ["get", "colour"], ""]], "icon-size": 0.8, "icon-allow-overlap": true, "icon-ignore-placement": true } }, `${p}-marks`);
   map.addLayer({ id: `${p}-labels`, type: "symbol", source: `${p}-marks`, minzoom: 8, filter: ["!=", ["get", "name"], ""],
-    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 6], "icon-allow-overlap": false } }, before);
+    // the name under the mark, clear of its symbol: the symbols and POI pictures are bigger than the dot
+    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top",
+      "icon-offset": ["case", isSym, ["literal", [0, 17]], isPoi, ["literal", [0, 16]], isBuoy, ["literal", [0, 5]], ["literal", [0, 11]]],
+      "icon-allow-overlap": false } }, before);
   return { isIcon };
 }
 

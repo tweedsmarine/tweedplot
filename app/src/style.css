@@ -2836,7 +2836,8 @@ html.ob-shell .dial :is(text, .num, .card) { font-family: var(--global-typograph
 html.ob-shell .snd-ctl button { color: #fff; }
 
 /* ---------- the panel's status line: one line in every view ---------- */
-html.ob-shell .sp-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+/* the status line: onto a second line when it doesn't fit, not cut short */
+html.ob-shell .sp-status { white-space: normal; overflow: hidden; overflow-wrap: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 html.ob-shell .sp-status.tight { font-size: 0.9em; letter-spacing: -0.01em; }
 
 /* ---------- inline actions in notes: "Route active: … [Stop navigating] to edit it" ---------- */
@@ -3143,3 +3144,15 @@ details.dcard.pinned > summary::before, html.ob-shell details.dcard.pinned > sum
 
 /* the rudder past the autopilot's soft limit, or hard over (rudderscale.js) */
 .rud-num.caution { background: var(--alert-caution-color); color: var(--on-caution-active-color, #000); border-radius: 4px; padding: 0 6px; }
+
+/* NMEA 2000 capture: the PGNs seen */
+.n2k-pgns { max-height: 320px; overflow: auto; font-size: 12px; }
+.n2k-pgns table { width: 100%; border-collapse: collapse; }
+.n2k-pgns th, .n2k-pgns td { text-align: left; padding: 2px 4px; border-bottom: 1px solid var(--border-divider-color); vertical-align: top; }
+.n2k-pgns td.hex { font-family: ui-monospace, Consolas, monospace; font-size: 11px; word-break: break-all; }
+
+/* the dock's views as one drop-down when the tabs would wrap (dock.js) */
+.dock-tabs.as-select select { min-height: var(--chip-h); font-size: 12px; max-width: 100%; }
+/* the filter's target: not red (red is for alarms); nothing written when there is none */
+.seafilter .h.tg, #wxp .seafilter .h.tg, #side-wx-clock .seafilter .h.tg { border-bottom-color: var(--instrument-enhanced-secondary-color, #2a6fdb) !important; }
+.seafilter .vals .tg, .trk-legend .ticks .tg { color: var(--instrument-enhanced-secondary-color, #2a6fdb) !important; }

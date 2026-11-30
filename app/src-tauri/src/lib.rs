@@ -15,6 +15,7 @@ mod imagery_cmd;
 mod library_cmd;
 mod live;
 mod lookahead;
+mod n2kcap;
 mod nmea;
 mod pbathy;
 mod plugin;
@@ -1650,6 +1651,7 @@ fn data_folders(app: &tauri::AppHandle) -> Vec<(&'static str, String, &'static s
         ("Tides", dir(tide_dir(app)), "Tide station data"),
         ("Library", dir(library_dir(app)), "Marks, routes, tracks, trips, the catch log, routings and barriers (library.gpkg), exports and backups"),
         ("Race tracking", dir(tracking_dir(app)), "YB race tracking data, one folder per race"),
+        ("NMEA 2000 captures", dir(n2kcap::capture_dir(app)), "Captures from an Actisense NGT-1 (Settings › Connections › NMEA 2000): .csv and raw .ngt"),
         ("Logs", dir(activity_log_path(app).parent().map(|p| p.to_path_buf()).unwrap_or_default()), "Activity log"),
     ]
 }
@@ -2262,6 +2264,10 @@ pub fn run() {
             settings::settings_get,
             settings::settings_save,
             nmea::nmea_ports,
+            n2kcap::n2k_capture_start,
+            n2kcap::n2k_capture_stop,
+            n2kcap::n2k_capture_note,
+            n2kcap::n2k_capture_status,
             nmea::autopilot_send,
             nmea::equipment_ack,
             nmea::nmea_sources_get,

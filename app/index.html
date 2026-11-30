@@ -1287,7 +1287,13 @@
             </form>
           </section>
 <h3 id="nmea-2000-section">NMEA 2000 inputs</h3>
-        <p id="nmea-2000-status" class="settings-note">Direct NMEA 2000 inputs are not supported. Connect an NMEA 2000 gateway to a Signal K server and configure it there; TweedPlot receives its data through Signal K.</p>
+        <p id="nmea-2000-status" class="settings-note">Direct NMEA 2000 inputs are coming. For now an Actisense NGT-1 can be captured here, to build that support from real data: nothing is shown on the chart or the instruments from it yet. (A gateway through a Signal K server works as before.)</p>
+        <div class="wx-row"><label class="grow" for="n2k-port">NGT-1 port</label><select id="n2k-port"></select><button type="button" id="n2k-ports" title="Look for serial ports again">↻</button></div>
+        <div class="wx-row checks"><label title="Sends the NGT-1 the command to pass every PGN on the bus (as canboat's actisense-serial does), not only its default list. The only thing sent to it"><input id="n2k-rxall" type="checkbox" checked /> Ask it for every PGN</label></div>
+        <div class="wx-row"><button type="button" id="n2k-go" class="grow">Start capture</button><button type="button" id="n2k-folder" title="Open the folder the captures are written to">Show the files</button></div>
+        <div class="wx-row"><input id="n2k-note" class="grow" type="text" maxlength="300" placeholder="What you did, e.g. autopilot engaged" autocomplete="off" /><button type="button" id="n2k-note-add" title="Write this note into the capture with the time, so the data can be matched to what was done">Add note</button></div>
+        <div id="n2k-state" class="wx-note"></div>
+        <div id="n2k-pgns" class="n2k-pgns"></div>
 <h3>Replay a log</h3>
         <div class="wx-row"><select id="replay-log" class="grow" title="Signal K sessions are logged while TweedPlot runs; play one back in place of the live data"></select>
           <button id="replay-play" title="Play this log in place of the live Signal K data">Replay</button></div>

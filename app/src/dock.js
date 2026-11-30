@@ -38,8 +38,11 @@ export function setupDock(map) {
     document.documentElement.style.setProperty("--dock-w", right ? `${sideW()}px` : "0px");
     window.dispatchEvent(new Event("racenav-layout")); // floating panels keep clear of the dock
   }
+  // the tabs as buttons; along the bottom, when they would wrap onto a second row, one drop-down
+  // instead (the view shown, the others in its list)
   function renderTabs() {
     tabs.innerHTML = "";
+    tabs.classList?.remove?.("as-select");
     for (const [name, v] of views) {
       const b = document.createElement("button");
       b.textContent = v.title;
@@ -47,7 +50,28 @@ export function setupDock(map) {
       b.onclick = () => show(name);
       tabs.append(b);
     }
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(fitTabs);
   }
+  function fitTabs() {
+    const bs = [...(tabs.children ?? [])];
+    if (bs.length < 2 || place.side === "right" || el.hidden) return;
+    if (bs.every((b) => b.offsetTop === bs[0].offsetTop)) return;
+    const sel = document.createElement("select");
+    sel.title = "The dock's views";
+    for (const [name, v] of views) {
+      const o = document.createElement("option");
+      o.value = name;
+      o.textContent = v.title;
+      o.selected = name === current;
+      sel.append(o);
+    }
+    sel.onchange = () => show(sel.value);
+    tabs.innerHTML = "";
+    tabs.classList.add("as-select");
+    tabs.append(sel);
+  }
+  // a wider or narrower window: buttons again if they now fit, or the drop-down
+  window.addEventListener?.("resize", () => { if (current) renderTabs(); });
   function show(name) {
     current = name;
     place = (name && views.get(name).placement?.()) || { side: "bottom" };

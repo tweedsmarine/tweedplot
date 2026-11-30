@@ -491,7 +491,7 @@ function makeCard(opts) {
     th.classList.toggle("off", tg == null);
     el.querySelector(".v.min").textContent = `${fmtM(min)} m`;
     el.querySelector(".v.lo").textContent = `${fmtM(s.shallow)} m`;
-    el.querySelector(".v.tg").textContent = tg == null ? "no target" : `target ${fmtM(tg)} m`;
+    el.querySelector(".v.tg").textContent = tg == null ? "" : `target ${fmtM(tg)} m`;
     el.querySelector(".v.hi").textContent = `${fmtM(s.deep)} m`;
     el.querySelector(".v.max").textContent = `${fmtM(max)} m`;
   }
