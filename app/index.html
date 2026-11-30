@@ -1071,19 +1071,19 @@
             </div>
             <h3>Vessel dimensions <small>metres</small></h3>
             <div class="settings-grid">
-              <label>Draft<input name="draftM" type="number" min="0" max="200" step="0.01" /></label>
-              <label>Length overall<input name="lengthM" type="number" min="0" max="1000" step="0.1" /></label>
-              <label>Breadth<input name="breadthM" type="number" min="0" max="200" step="0.1" /></label>
-              <label>Air draft<input name="airDraftM" type="number" min="0" max="300" step="0.1" /></label>
-              <label title="How far below the waterline the sounder's transducer is. Added to the depth below the transducer for own soundings, so they are depths below the surface">Transducer depth<input name="transducerDepthM" type="number" min="0" max="50" step="0.1" placeholder="for own soundings" /></label>
+              <label>Draft<input name="draftM" type="number" min="0" max="200" step="any" /></label>
+              <label>Length overall<input name="lengthM" type="number" min="0" max="1000" step="any" /></label>
+              <label>Breadth<input name="breadthM" type="number" min="0" max="200" step="any" /></label>
+              <label>Air draft<input name="airDraftM" type="number" min="0" max="300" step="any" /></label>
+              <label title="How far below the waterline the sounder's transducer is. Added to the depth below the transducer for own soundings, so they are depths below the surface">Transducer depth<input name="transducerDepthM" type="number" min="0" max="50" step="any" placeholder="for own soundings" /></label>
             </div>
             <h3>Position and GPS antenna</h3>
             <p class="settings-note">Optional default chart location when the app starts without a GPS fix. A live GPS fix takes precedence, and setting this will not move the chart after you have chosen a location.</p>
             <div class="settings-grid">
               <label>Reference latitude<input name="referenceLat" type="number" min="-90" max="90" step="0.000001" placeholder="Optional" /></label>
               <label>Reference longitude<input name="referenceLon" type="number" min="-180" max="180" step="0.000001" placeholder="Optional" /></label>
-              <label>GPS antenna aft of bow (m)<input name="gpsAntennaFromBowM" type="number" min="0" max="1000" step="0.1" /></label>
-              <label>GPS antenna off centreline (m)<input name="gpsAntennaFromCenterlineM" type="number" min="-500" max="500" step="0.1" placeholder="Port negative" /></label>
+              <label>GPS antenna aft of bow (m)<input name="gpsAntennaFromBowM" type="number" min="0" max="1000" step="any" /></label>
+              <label>GPS antenna off centreline (m)<input name="gpsAntennaFromCenterlineM" type="number" min="-500" max="500" step="any" placeholder="Port negative" /></label>
             </div>
             <div id="gps-antennas" class="gps-antennas" hidden>
               <p class="settings-note">Each receiver's antenna, when the position can come from more than one: several NMEA inputs, or two GPS told apart on one input. The bow (anchor alarm) and the hull outline use the antenna of the receiver in use. Blank: the two fields above.</p>

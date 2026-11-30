@@ -181,6 +181,15 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
   // opening Settings no longer puts the cursor in Vessel name: an empty field with a focus ring read as
   // an error, and a stray key press would type into it
 
+  // an edit since the last save: the old "saved" no longer says anything about the form
+  form.addEventListener("input", () => { if (status.classList.contains("good")) showStatus(""); });
+  // a value the form can't take (out of range) stops the save: say so in the status line too, not
+  // just in the browser's bubble by the field (and never leave the last "saved" showing)
+  form.addEventListener("invalid", (e) => {
+    const bad = e.target;
+    const label = bad.closest("label")?.firstChild?.textContent?.trim() || bad.name || "A field";
+    showStatus(`Not saved. ${label}: ${bad.validationMessage || "not a valid value"}`, "bad");
+  }, true);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!saved || !form.reportValidity()) return;
