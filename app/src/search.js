@@ -3,6 +3,7 @@
 // drift as it goes. The water searched is shaded, moving with the water.
 import { invoke } from "@tauri-apps/api/core";
 import { PRIMARY } from "./role.js";
+import { ask } from "./ask.js";
 import { setDrift } from "./setdrift.js";
 import { patternOutline, patternPoints, patternLegs, patternLength, groundPoints, arrivalAtCsp, datumAt, offset, between, polar,
   spacingNm, markerDrift, defaultRadius, PATTERNS } from "./sarpattern.js";
@@ -487,11 +488,17 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, w
     changed();
   };
   $("sr-end").onclick = () => { st.run = null; save(); changed(); };
-  $("sr-clear").onclick = () => {
+  /** Take the pattern off the chart (stopping the search if it runs; asked first then). */
+  async function clearPattern() {
+    if (st.run && running()) {
+      const v = await ask({ title: `Clear ${st.run.name}?`, note: "The search is running: clearing the pattern stops it, and its legs are no longer navigated.", ok: "Stop and clear" });
+      if (!v) return;
+    }
     if (st.run) route.stopExternal(TAG);
     st.run = null; st.datum = null; st.datumT = null; st.marker = null; st.markerDrift = null;
     save(); changed();
-  };
+  }
+  $("sr-clear").onclick = clearPattern;
   $("sr-swept-clear").onclick = () => { if (st.run) { st.run.track = []; save(); drawSwept(); } };
   $("sr-save").onclick = async () => {
     const r = st.run;
@@ -549,6 +556,19 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, w
     },
     fromMob,
     running,
+    /** The pattern under a map point (its legs, points, area or trail; the legs being navigated):
+     *  { name, running } or null. For the right-click menu. */
+    hitAt(point) {
+      if (!st.datum) return null;
+      const layers = ["sr-legs", "sr-pts", "sr-lbl", "sr-outline", "sr-trail"];
+      if (running()) layers.push("rt-act-legs", "rt-act-marks");
+      const box = [[point.x - 8, point.y - 8], [point.x + 8, point.y + 8]];
+      if (!map.queryRenderedFeatures(box, { layers: layers.filter((l) => map.getLayer(l)) }).length) return null;
+      return { name: st.run?.name ?? PATTERNS[st.type].name, running: running() };
+    },
+    clear: clearPattern,
+    stop: () => { if (running()) stop(); },
+    open: () => ui.open("search"),
     /** For testing: one tick and one track sample now. */
     _step() { record(); tick(); },
   };

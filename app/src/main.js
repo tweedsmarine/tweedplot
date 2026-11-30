@@ -1763,6 +1763,14 @@ map.on("contextmenu", (e) => {
       b.title = reach.locked ? "The route is being navigated: Stop navigating to change it" : "";
     }
   }
+  // a search pattern under the right-click: open, stop or clear it (instead of starting another)
+  const sr = search?.hitAt(e.point) ?? null;
+  for (const el of ctx.querySelectorAll(".sr-item")) el.hidden = !sr;
+  ctx.querySelector('[data-act="search-here"]').hidden = !!sr;
+  if (sr) {
+    ctx.querySelector(".ctx-head.sr-item").textContent = `Search: ${sr.name}`;
+    ctx.querySelector('[data-act="sr-stop"]').hidden = !sr.running;
+  }
   // a weather routing: find it on the list, hide or discard it
   ctxRouting = routing?.hitAt(e.point) ?? null;
   for (const el of ctx.querySelectorAll(".wr-item")) el.hidden = !ctxRouting;
@@ -1796,6 +1804,9 @@ ctx.addEventListener("click", (e) => {
   if (act === "mark") route?.addMark(ctxAt, ctxMark);
   if (act === "libmark") library?.newMarkAt(ctxAt);
   if (act === "search-here") search?.here(ctxAt);
+  if (act === "sr-open") search?.open();
+  if (act === "sr-stop") search?.stop();
+  if (act === "sr-clear") search?.clear();
   if (act === "rec-toggle") pbathy?.record(!pbathy.recording());
   if (act === "anc-drop") anchor?.drop(ctxAt);
   if (act === "anc-again" && ctxAnchor) anchor?.again(ctxAnchor);
