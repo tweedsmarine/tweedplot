@@ -864,14 +864,17 @@
           </select></div>
         <div id="sr-why" class="wx-note"></div>
         <div class="wx-row" id="sr-anchor-row" hidden><label class="grow" for="sr-anchor" title="Whether the position you set is the middle of the area (the datum, the most probable position) or where the search starts (the commence search point, as a coordinator may give it)">The position set is</label>
-          <select id="sr-anchor"><option value="middle">The middle of the area</option><option value="start">The start (CSP)</option></select></div>
-        <div class="wx-row"><span class="grow"><span id="sr-datum-lbl">Datum</span>: <b id="sr-datum">not set</b></span></div>
+          <select id="sr-anchor"><option value="start">The start (CSP)</option><option value="middle">The middle of the area</option></select></div>
+        <div class="wx-row"><span class="grow"><b id="sr-datum-lbl">Datum</b> <span id="sr-datum-from" class="wx-note"></span></span></div>
+        <div class="wx-row"><label class="grow" for="sr-lat" title="Type a position given to you (a MOB or a reported sighting): 41 05.20 S, 41°05.2'S or -41.0867">Latitude</label><input id="sr-lat" type="text" autocomplete="off" placeholder="41 05.20 S" /></div>
+        <div class="wx-row"><label class="grow" for="sr-lon" title="173 20.10 E, 173°20.1'E or 173.335">Longitude</label><input id="sr-lon" type="text" autocomplete="off" placeholder="173 20.10 E" /></div>
         <div class="wx-row">
           <button id="sr-at-boat" title="The datum where the boat is now">Boat</button>
           <button id="sr-at-chart" title="Click the chart to put the datum there (or right-click the chart › Search pattern here)">On the chart</button>
           <button id="sr-at-mob" title="The man-overboard position, at the time of the MOB" hidden>MOB</button>
         </div>
-        <div class="wx-row"><label class="grow" for="sr-datum-time" title="When the object was at the datum: the drift is reckoned from then. A MOB: the time of the MOB">Datum time</label><input id="sr-datum-time" type="datetime-local" /></div>
+        <div class="wx-row"><label class="grow" for="sr-datum-time" title="When the object was at that position: the drift is reckoned from then, so a position given to you some time ago is moved on to where the water has taken it. A MOB: the time of the MOB">Time it was there</label><input id="sr-datum-time" type="datetime-local" /></div>
+        <div id="sr-pos-note" class="wx-note"></div>
         <div class="wx-row"><label class="grow" for="sr-course" id="sr-course-lbl">First leg (°T)</label><input id="sr-course" type="number" min="0" max="359" step="any" /></div>
         <div class="wx-row checks"><label id="sr-course-auto-row" title="The first leg (expanding square, sector) or the legs (parallel sweep) run the way the drift goes, as IAMSAR advises. Off: the course you set"><input id="sr-course-auto" type="checkbox" /> Along the drift</label></div>
         <div class="wx-row"><label class="grow" for="sr-turn">First turn</label><select id="sr-turn"><option value="1">To starboard</option><option value="-1">To port</option></select></div>

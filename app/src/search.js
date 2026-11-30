@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { PRIMARY } from "./role.js";
 import { ask } from "./ask.js";
+import { parseCoord } from "./library.js";
 import { setDrift } from "./setdrift.js";
 import { patternOutline, patternPoints, pathAlong, patternLegs, patternLength, groundPoints, arrivalAtCsp, datumAt, offset, between, polar,
   spacingNm, markerDrift, defaultRadius, PATTERNS } from "./sarpattern.js";
@@ -45,12 +46,17 @@ const WHY = {
 const DEFAULTS = {
   type: "SS", datum: null, datumT: null, datumFrom: "", courseAuto: true, course: 0, turn: 1, radius: 0.5, secondPass: false,
   length: 2, width: 1, speed: 5, preset: "piw", poor: false, own: 0.2, swathM: 150, overlapPct: 20,
-  anchor: "middle", drift: "auto", set: 0, rate: 0, marker: null, markerDrift: null, liveDrift: null, swept: true,
+  anchor: "start", drift: "auto", set: 0, rate: 0, marker: null, markerDrift: null, liveDrift: null, swept: true,
   run: null, // while searching: { name, pts (water), legs, ref history, startT, nav, track: [[lon, lat, t]] }
 };
 
 function load() {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return { ...DEFAULTS }; }
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { /* ignore */ }
+  const s = { ...DEFAULTS, ...saved };
+  // the start (CSP) became the default after "middle" had been saved with everything else
+  if (!saved.anchorSet) { s.anchor = "start"; s.anchorSet = true; }
+  return s;
 }
 
 /** Where the datum is at `t`, from a history of drifts: [{ pos, t0, drift }] in time order (each from when it was set). */
@@ -191,7 +197,8 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
   const code = (t) => (t === "GL" ? "GL" : t);
   const fmtDur = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
     return h ? `${h} h ${String(m).padStart(2, "0")} min` : m >= 10 ? `${m} min` : `${m} min ${String(s % 60).padStart(2, "0")} s`; };
-  const ddm = (v, p, n) => { const a = Math.abs(v), d = Math.floor(a); return `${d}°${((a - d) * 60).toFixed(3)}′${v >= 0 ? p : n}`; };
+  /** A position for the boxes, in the form parseCoord reads back: 41 05.200 S */
+  const ddmIn = (v, p, n) => { const a = Math.abs(v), d = Math.floor(a); return `${d} ${((a - d) * 60).toFixed(3).padStart(6, "0")} ${v >= 0 ? p : n}`; };
   const clock = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
   function draw() {
@@ -289,6 +296,17 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
   num("sr-course", "course", 0); num("sr-radius", "radius", 0.01); num("sr-length", "length", 0.01); num("sr-width", "width", 0.01);
   num("sr-speed", "speed", 0.5); num("sr-own", "own", 0.001); num("sr-swath", "swathM", 1); num("sr-overlap", "overlapPct", 0);
   num("sr-set", "set", 0); num("sr-rate", "rate", 0);
+  // a position typed in (one given to you): the datum there, at the time in the box (now if none yet)
+  const typedPos = () => {
+    const lat = parseCoord($("sr-lat").value, "NS"), lon = parseCoord($("sr-lon").value, "EW");
+    if (lat == null || lon == null || Math.abs(lat) > 85 || Math.abs(lon) > 180) {
+      $("sr-pos-note").textContent = $("sr-lat").value && $("sr-lon").value ? "Not a position: try 41 05.20 S and 173 20.10 E." : "";
+      return;
+    }
+    $("sr-pos-note").textContent = "";
+    setDatum([lon, lat], Number.isFinite(st.datumT) && st.datum ? st.datumT : now(), "typed");
+  };
+  for (const id of ["sr-lat", "sr-lon"]) $(id).addEventListener("change", typedPos);
   $("sr-datum-time").addEventListener("change", (e) => {
     const t = new Date(e.target.value).getTime() / 1000;
     if (Number.isFinite(t)) { st.datumT = t; changed(); }
@@ -305,7 +323,8 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
   function fit() {
     const P = plan();
     if (!P) return;
-    const pts = P.ground.map((g) => [g.lon, g.lat]);
+    // the pattern, and where the object was reported (it has drifted on since)
+    const pts = [...P.ground.map((g) => [g.lon, g.lat]), st.datum];
     const b = getBoat();
     if (b && polar(between(b, st.datum)).nm < 20) pts.push(b);
     let w = 180, e = -180, so = 90, n = -90;
@@ -398,7 +417,12 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
         : st.drift === "marker" ? (st.marker ? `Marker dropped at ${clock(st.marker.t)}: press At the marker now when alongside it again.` : "Drop a marker at the datum and press Marker dropped.")
           : st.drift === "live" ? "The boat's set and drift is taken only while the boat lies stopped in the water (under 1 kn through the water): under way it shows mostly the log's error. Stop for a minute or two to take it."
             : "No drift known yet: the pattern stays fixed over the ground until there is one.";
-    $("sr-datum").textContent = st.datum ? `${ddm(st.datum[1], "N", "S")} ${ddm(st.datum[0], "E", "W")}${st.datumFrom === "mob" ? " (MOB)" : ""}` : "not set";
+    // the position, in the boxes (not while one is being typed)
+    for (const [id, v, p, n] of [["sr-lat", st.datum?.[1], "N", "S"], ["sr-lon", st.datum?.[0], "E", "W"]]) {
+      if (document.activeElement !== $(id)) $(id).value = st.datum ? ddmIn(v, p, n) : "";
+    }
+    $("sr-datum-from").textContent = !st.datum ? "not set: the boat, the chart, the MOB, or type it"
+      : { mob: "(the MOB)", boat: "(the boat)", chart: "(on the chart)", typed: "(typed)" }[st.datumFrom] ?? "";
     const dt = new Date(datumT() * 1000);
     $("sr-datum-time").value = st.datum ? new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
     // nothing about the pattern changes while it is searched (the drift can, and the shading): Stop first

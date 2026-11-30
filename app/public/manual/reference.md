@@ -373,7 +373,9 @@ Click the anchor any time to open its card. **Alarms › Anchor watch** sets the
 
 - **Search from MOB**, in the data panel's Man overboard section: an expanding square from the MOB position, with the person-in-the-water spacing and the best drift available;
 - right-click the chart › **Search pattern here**: the datum where you clicked (for gear, the middle of where the line was);
-- the drawer itself: **Pattern**, then the datum from the **Boat**, **On the chart** (click the chart) or the **MOB**.
+- the drawer itself: **Pattern**, then the datum from the **Boat**, **On the chart** (click the chart) or the **MOB**, or typed into **Latitude** and **Longitude** (41 05.20 S, 41°05.2'S or -41.0867) for a position given to you.
+
+**A position given to you with a time** (a MOB or a sighting passed on by the coastguard or another vessel): type it, then set **Time it was there**. The drift is reckoned from that time, so the datum is moved on to where the water has taken it since, with a dotted line back to where it was reported, and the pattern is laid out from there.
 
 The pattern shows at once, dashed and with its legs numbered, with a summary at the top: legs, distance and time at the search speed. **Start search** navigates it as a route (Route › Navigate shows it, the data panel shows the next turn, the cross-track error and the highway, and **Send to the autopilot** in the Route drawer steers it); **Stop search** ends it. Nothing about the pattern can be changed while it is searched (the drift and the shading can): stop, change it, and start again.
 
@@ -389,7 +391,7 @@ The pattern shows at once, dashed and with its legs numbered, with a summary at 
 | **Trackline, non-return (TSN)** | As TSR, once along the track. | Along the track. |
 | **Lost gear line** | A pot string, longline or net with a rough last known line: for a sonar search or for grappling. | Legs across the line (**Line lies**, **Line length**, **Searched across the line**), creeping along it from one end. |
 
-**First turn** sets which way the pattern turns (starboard is usual). For a parallel sweep, a creeping line or a gear line the position you set is the **middle** of the area (the datum, the most probable position) unless you choose **The position set is › The start (CSP)**: then the pattern starts there, as when a coordinator gives you a commence search point (or you want to start from where the boat is) and runs away from it along **Legs run** / **Creeps along**. With the middle, half the area lies each side of the position: a creeping line along 000° set at the boat starts half its length south of the boat.
+**First turn** sets which way the pattern turns (starboard is usual). For a parallel sweep, a creeping line or a gear line the position you set is where the search **starts** (the commence search point): the boat's position, or where you click the chart, and the pattern runs away from it along **Legs run** / **Creeps along**. Choose **The position set is › The middle of the area** for a datum (the most probable position) with the area laid round it, half each side: a creeping line along 000° then starts half its length south of the position.
 
 **Checked against the charts.** As you lay a pattern out, its legs are checked against the charts as the look-ahead alarm checks the water ahead (charts first; land, water shallower than the safety contour, charted dangers). The first thing in the way is ringed in red on the chart and named in the summary (*Leg 12 runs into charted land*); **Start search** then asks before going on. Move the position, turn the pattern, set the start instead of the middle, or make it smaller. For the patterns that start away from the datum, a white **CSP** (commence search point) marks the start, and the area, the track or the gear line is drawn as well.
 
