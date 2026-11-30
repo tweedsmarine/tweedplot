@@ -852,7 +852,7 @@ map.on("load", () => {
     getSafetyDepth: () => settings.safetyDepth, getAvoid: () => features.avoid(), getBoatSettings: boat.get });
   library.attach(route, routing);
   search = setupSearch(map, { route, library, ui, toast, weather, getBoat: () => lastBoat,
-    getStw: () => (live && Number.isFinite(vessel.stw) ? vessel.stw : null),
+    getStw: () => (live && Number.isFinite(vessel.stw) ? vessel.stw : null), getSafetyContour: () => settings.safetyContour,
     getSog: () => (live && positionWatch.age() != null && !positionWatch.lost() && Number.isFinite(vessel.sog) ? vessel.sog : null) });
   window.__search = search; window.__placeBoat = (p) => placeBoat(p); // debugging handles
   setupFleet(map, { weather, course: route, routing, dock, ui });

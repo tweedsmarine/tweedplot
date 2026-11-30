@@ -1847,6 +1847,7 @@ html[data-view="plan"] #side-wx-source { display: none; }
 .sp-search h4 { margin: 0; padding: calc(0.8 * var(--u)) calc(1.5 * var(--u)) 0; font-size: calc(2.5 * var(--u)); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--element-inactive-color); }
 .sp-search .sp-row .v { font-size: calc(2.6 * var(--u)); }
 .sr-summary { margin: 4px 0; }
+.sr-summary .sr-warn { color: var(--alert-alarm-color); font-weight: 600; }
 #sr-status b { white-space: nowrap; }
 /* editing (✎) */
 :is(#side, #work).editing .sp-sec { outline: 1px dashed color-mix(in srgb, var(--alert-caution-color) 35%, transparent); outline-offset: -2px; }

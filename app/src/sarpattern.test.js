@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { patternOutline, patternPoints, patternLegs, patternLength, groundPoints, datumAt, sweptNow, spacingNm, markerDrift, arrivalAtCsp, between, polar, offset, defaultRadius } from "./sarpattern.js";
+import { pathAlong, patternOutline, patternPoints, patternLegs, patternLength, groundPoints, datumAt, sweptNow, spacingNm, markerDrift, arrivalAtCsp, between, polar, offset, defaultRadius } from "./sarpattern.js";
 
 const near = (a, b, e = 1e-6, m = "") => assert.ok(Math.abs(a - b) <= e, `${m} ${a} ≠ ${b}`);
 const ang = (a, b, e = 0.01) => near(((a - b + 540) % 360) - 180, 0, e, `${a}° vs ${b}°`);
@@ -114,4 +114,16 @@ test("outlines: the area, the gear line, the track", () => {
   const g = patternOutline({ type: "GL", course: 90, length: 1 });
   near(g[0][0], -0.5); near(g[1][0], 0.5);
   assert.equal(patternOutline({ type: "SS" }), null);
+});
+
+test("a dense path along the legs for the chart check", () => {
+  const a = [173, -41];
+  const ground = [a, offset(a, [0, 0.1]), offset(a, [0.1, 0.1])].map(([lon, lat]) => ({ lon, lat }));
+  const { path, leg } = pathAlong(ground, 0, 25);
+  assert.equal(path.length, leg.length);
+  assert.equal(leg[0], 0);
+  assert.equal(leg.at(-1), 2);
+  near(path[1][2], 0, 0.5); // north on the first leg
+  near(path.at(-1)[2], 90, 0.5);
+  assert.ok(path.length >= 15 && path.length <= 17); // 185 m / 25 m each leg
 });

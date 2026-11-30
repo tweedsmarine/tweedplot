@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { PRIMARY } from "./role.js";
 import { ask } from "./ask.js";
 import { setDrift } from "./setdrift.js";
-import { patternOutline, patternPoints, patternLegs, patternLength, groundPoints, arrivalAtCsp, datumAt, offset, between, polar,
+import { patternOutline, patternPoints, pathAlong, patternLegs, patternLength, groundPoints, arrivalAtCsp, datumAt, offset, between, polar,
   spacingNm, markerDrift, defaultRadius, PATTERNS } from "./sarpattern.js";
 
 const KEY = "tweedplot.search";
@@ -45,7 +45,7 @@ const WHY = {
 const DEFAULTS = {
   type: "SS", datum: null, datumT: null, datumFrom: "", courseAuto: true, course: 0, turn: 1, radius: 0.5, secondPass: false,
   length: 2, width: 1, speed: 5, preset: "piw", poor: false, own: 0.2, swathM: 150, overlapPct: 20,
-  drift: "auto", set: 0, rate: 0, marker: null, markerDrift: null, liveDrift: null, swept: true,
+  anchor: "middle", drift: "auto", set: 0, rate: 0, marker: null, markerDrift: null, liveDrift: null, swept: true,
   run: null, // while searching: { name, pts (water), legs, ref history, startT, nav, track: [[lon, lat, t]] }
 };
 
@@ -60,7 +60,7 @@ function datumHist(hist, t) {
   return datumAt(r, t);
 }
 
-export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, getStw, weather }) {
+export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, getStw, getSafetyContour, weather }) {
   const $ = (id) => document.getElementById(id);
   const st = load();
   let mob = null;
@@ -83,9 +83,9 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
   map.addLayer({ id: "sr-trail", type: "line", source: "sr-trail", paint: { "line-color": "#d81b60", "line-width": 1.5, "line-dasharray": [1, 2] } });
   map.addLayer({ id: "sr-legs", type: "line", source: "sr-legs", paint: { "line-color": "#d81b60", "line-width": 1.6, "line-dasharray": [3, 2], "line-opacity": 0.9 } });
   map.addLayer({ id: "sr-pts", type: "circle", source: "sr-pts", filter: ["!=", ["get", "k"], "num"],
-    paint: { "circle-radius": ["match", ["get", "k"], "datum", 7, "csp", 5, 3], "circle-color": ["match", ["get", "k"], "datum", "#d81b60", "csp", "#ffffff", "#d81b60"],
-      "circle-stroke-color": "#d81b60", "circle-stroke-width": ["match", ["get", "k"], "datum", 2.5, 1.5],
-      "circle-opacity": ["match", ["get", "k"], "was", 0.4, 1], "circle-stroke-opacity": ["match", ["get", "k"], "was", 0.5, 1] } });
+    paint: { "circle-radius": ["match", ["get", "k"], "datum", 7, "csp", 5, "hit", 11, 3], "circle-color": ["match", ["get", "k"], "datum", "#d81b60", "csp", "#ffffff", "#d81b60"],
+      "circle-stroke-color": ["match", ["get", "k"], "hit", "#e00000", "#d81b60"], "circle-stroke-width": ["match", ["get", "k"], "datum", 2.5, "hit", 3, 1.5],
+      "circle-opacity": ["match", ["get", "k"], "was", 0.4, "hit", 0, 1], "circle-stroke-opacity": ["match", ["get", "k"], "was", 0.5, 1] } });
   // leg numbers give way to anything else; the datum's and CSP's names always show
   map.addLayer({ id: "sr-num", type: "symbol", source: "sr-pts", filter: ["==", ["get", "k"], "num"],
     layout: { "icon-image": ["concat", "srn:", ["get", "t"]], "icon-optional": true } });
@@ -132,15 +132,59 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
   const refNow = () => ({ pos: st.datum, t0: datumT(), drift: drift() });
 
   /** The planned pattern: { pts, legs, ground, startT, nm, hours } or null without a datum. */
+  /** PS, CS and the gear line can be laid from their start (the CSP) instead of their middle. */
+  const fromStart = (type = st.type) => st.anchor === "start" && ["PS", "CS", "GL"].includes(type);
+  /** The pattern's points in the water, moved so the position set is its middle or its start. */
+  function waterPoints(p = params()) {
+    const pts = patternPoints(p);
+    if (!fromStart(p.type)) return pts;
+    const [x0, y0] = pts[0];
+    return pts.map(([x, y]) => [x - x0, y - y0]);
+  }
+  /** The outline, moved with the points (waterPoints). */
+  function outlineOf(p) {
+    const o = patternOutline(p);
+    if (!o || !fromStart(p.type)) return o;
+    const [x0, y0] = patternPoints(p)[0];
+    return o.map(([x, y]) => [x - x0, y - y0]);
+  }
   function plan() {
     if (!st.datum) return null;
-    const pts = patternPoints(params());
+    const pts = waterPoints();
     const ref = refNow();
     const b = getBoat();
     const startT = b ? arrivalAtCsp(pts, ref, b, now(), Math.max(st.speed, 1)) : now();
     const ground = groundPoints(pts, ref, startT, st.speed);
     const nm = patternLength(pts);
     return { pts, legs: patternLegs(pts), ground, startT, nm, hours: nm / Math.max(st.speed, 0.5) };
+  }
+
+  // ---------- the pattern against the charts (land, water shallower than the safety contour, dangers) ----
+  let hazard = null; // { kind, leg, lon, lat }: the first thing in the pattern's way
+  let checkTimer = null, checkSeq = 0;
+  const checkSoon = () => { clearTimeout(checkTimer); checkTimer = setTimeout(checkPattern, 400); };
+  async function checkPattern() {
+    const P = st.run ? null : plan();
+    const seq = ++checkSeq;
+    if (!P) { if (hazard) { hazard = null; summary(); draw(); } return; }
+    const { path, leg } = pathAlong(P.ground, 0);
+    const r = await invoke("chart_look_ahead", { path, contour: Number(getSafetyContour?.()) || 0, areas: false }).catch(() => null);
+    if (seq !== checkSeq) return;
+    const h = r?.hazard;
+    let i = 0;
+    if (h) {
+      let best = Infinity;
+      path.forEach((p, j) => { const d = (p[0] - h.lon) ** 2 + (p[1] - h.lat) ** 2; if (d < best) { best = d; i = j; } });
+    }
+    hazard = h ? { kind: h.kind, leg: Math.max(1, leg[i]), lon: h.lon, lat: h.lat, atStart: h.dist_m < 60 } : null;
+    summary(); draw();
+  }
+  function hazardText(short = false) {
+    if (!hazard) return "";
+    const what = { land: "charted land", coastline: "land (coastline data, no chart here)", danger: "a charted danger",
+      shallow: `water shallower than the ${Number(getSafetyContour?.()) || 0} m safety contour` }[hazard.kind] ?? "a hazard";
+    if (short) return hazard.kind === "shallow" ? "Shallow" : hazard.kind === "danger" ? "Danger" : "Land";
+    return hazard.atStart ? `The start is on or next to ${what}` : `Leg ${hazard.leg} runs into ${what}`;
   }
 
   // ---------- drawing ----------------------------------------------------------------
@@ -158,12 +202,12 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
     const outline = [];
     if (hist && st.datum) {
       const here = datumHist(hist, t);
-      const name = { GL: "Gear line", TSR: "Track start", TSN: "Track start", PS: "Area centre", CS: "Area centre" }[st.type] ?? "Datum";
+      const name = fromStart() ? "Start" : { GL: "Gear line", TSR: "Track start", TSN: "Track start", PS: "Area centre", CS: "Area centre" }[st.type] ?? "Datum";
       f.push({ type: "Feature", properties: { k: "datum", t: name }, geometry: { type: "Point", coordinates: here } });
       // the area, the gear line or the track, where its water is: searching, now; planning, when
       // the search starts, and (faint) where the drift has taken it by the end, so the legs, moved
       // on further the later they come, are seen to follow the water
-      const o = patternOutline(st.run ? { ...params(), course: st.run.course } : params());
+      const o = outlineOf(st.run ? { ...params(), course: st.run.course } : params());
       const at = (tt, end = false) => ({ type: "Feature", properties: { gear: st.type === "GL", end },
         geometry: { type: "LineString", coordinates: o.map((v) => offset(datumHist(hist, tt), v)) } });
       if (o && P) {
@@ -178,7 +222,8 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
     }
     if (P) {
       legs.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: P.ground.map((g) => [g.lon, g.lat]) } });
-      if (!PATTERNS[st.type].datumStart) f.push({ type: "Feature", properties: { k: "csp", t: "CSP" }, geometry: { type: "Point", coordinates: [P.ground[0].lon, P.ground[0].lat] } });
+      if (hazard) f.push({ type: "Feature", properties: { k: "hit", t: hazardText(true) }, geometry: { type: "Point", coordinates: [hazard.lon, hazard.lat] } });
+      if (!PATTERNS[st.type].datumStart && !fromStart()) f.push({ type: "Feature", properties: { k: "csp", t: "CSP" }, geometry: { type: "Point", coordinates: [P.ground[0].lon, P.ground[0].lat] } });
       // leg numbers at the middle of each leg, while they are not too crowded
       P.ground.slice(1).forEach((g, i) => {
         const a = P.ground[i];
@@ -237,6 +282,7 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
   const chk = (id, key) => { const el = $(id); el.checked = !!st[key]; el.addEventListener("change", () => { st[key] = el.checked; changed(); }); };
   sel("sr-type", "type");
   sel("sr-turn", "turn", Number);
+  sel("sr-anchor", "anchor");
   sel("sr-preset", "preset");
   sel("sr-drift", "drift");
   chk("sr-course-auto", "courseAuto"); chk("sr-second", "secondPass"); chk("sr-poor", "poor"); chk("sr-swept", "swept");
@@ -335,7 +381,8 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
     $("sr-course-lbl").textContent = { SS: "First leg (°T)", VS: "First leg (°T)", PS: "Legs run (°T)", CS: "Creeps along (°T)", GL: "Line lies (°T)", TSR: "Track (°T)", TSN: "Track (°T)" }[type];
     $("sr-length-lbl").textContent = type === "GL" ? "Line length (NM)" : type.startsWith("TS") ? "Track length (NM)" : "Area length (NM)";
     $("sr-width-lbl").textContent = type === "GL" ? "Searched across the line (NM)" : "Area width (NM)";
-    $("sr-datum-lbl").textContent = type === "GL" ? "Middle of the line" : type.startsWith("TS") ? "Start of the track" : PATTERNS[type].datumStart ? "Datum" : "Middle of the area";
+    $("sr-datum-lbl").textContent = fromStart() ? "Start of the search (CSP)" : type === "GL" ? "Middle of the line" : type.startsWith("TS") ? "Start of the track" : PATTERNS[type].datumStart ? "Datum" : "Middle of the area";
+    $("sr-anchor-row").hidden = !["PS", "CS", "GL"].includes(type);
     for (const el of document.querySelectorAll("#drawer .sr-sight")) el.hidden = !["piw", "small", "large"].includes(st.preset);
     for (const el of document.querySelectorAll("#drawer .sr-own")) el.hidden = st.preset !== "own";
     for (const el of document.querySelectorAll("#drawer .sr-sonar")) el.hidden = st.preset !== "sonar";
@@ -379,7 +426,8 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
       const d = drift();
       const carried = d && d.kn > 0.02 ? d.kn * P.hours : 0;
       $("sr-summary").innerHTML = `<b>${PATTERNS[st.type].name}</b>: ${P.legs.length} legs, ${P.nm.toFixed(1)} NM, ${fmtDur(P.hours * 3600)} at ${st.speed} kn` +
-        (carried >= 0.05 ? `<br>Drifting ${String(Math.round(d.set) % 360).padStart(3, "0")}°T ${d.kn.toFixed(1)} kn: the water, and the pattern with it, moves ${carried.toFixed(1)} NM by the end (Drift card)` : "");
+        (carried >= 0.05 ? `<br>Drifting ${String(Math.round(d.set) % 360).padStart(3, "0")}°T ${d.kn.toFixed(1)} kn: the water, and the pattern with it, moves ${carried.toFixed(1)} NM by the end (Drift card)` : "") +
+        (hazard ? `<br><span class="sr-warn">⚠ ${hazardText()} (ringed in red). Move the position, turn the pattern or make it smaller.</span>` : "");
     } else if (!st.datum) $("sr-summary").textContent = "Set the datum: the boat, the chart, or the MOB.";
     else $("sr-summary").innerHTML = `<b>${st.run.name}</b>: ${PATTERNS[st.type].name}, ${st.run.pts.length - 1} legs`;
   }
@@ -391,6 +439,7 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
     draw();
     status();
     if (persist && !st.run) fitIfOut();
+    if (!st.run) checkSoon();
   }
   /** After a change: bring the pattern into view if part of it is off the chart. */
   function fitIfOut() {
@@ -503,7 +552,15 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
     window.dispatchEvent(new CustomEvent("racenav-search-status", { detail: rows }));
   }
 
-  $("sr-go").onclick = () => { if (running()) stop(); else if (!st.run) start(); };
+  $("sr-go").onclick = async () => {
+    if (running()) { stop(); return; }
+    if (st.run) return;
+    if (hazard) {
+      const v = await ask({ title: "Start the search anyway?", note: `${hazardText()}. The pattern's route would take the boat there.`, ok: "Start anyway" });
+      if (!v) return;
+    }
+    start();
+  };
   $("sr-resume").onclick = () => {
     const r = st.run;
     if (!r) return;

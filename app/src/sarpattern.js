@@ -218,3 +218,24 @@ export function markerDrift(a, b) {
 /** A default radius (NM) from the track spacing, at least ½ NM: three spacings for an expanding square (a
  *  person in the water: ½ NM, about 2 h at 5 kn), five for a sector (IAMSAR: usually 2 to 5 NM for a vessel). */
 export const defaultRadius = (s, type = "SS") => Math.min(type === "VS" ? 5 : 10, Math.max(0.5, Math.round((type === "VS" ? 5 : 3) * s * 10) / 10));
+
+/** The pattern over the ground as a dense path for the chart check (chart_look_ahead): points about
+ *  `stepM` apart along each leg, [lon, lat, heading °T, half-width m], and each point's leg (1 = the
+ *  first leg; 0 the CSP). At most `maxPts` points: a longer pattern is sampled more coarsely. */
+export function pathAlong(ground, halfM = 0, stepM = 25, maxPts = 4000) {
+  let total = 0;
+  for (let i = 1; i < ground.length; i++) total += polar(between([ground[i - 1].lon, ground[i - 1].lat], [ground[i].lon, ground[i].lat])).nm * 1852;
+  const step = Math.max(stepM, total / maxPts);
+  const path = [], leg = [];
+  for (let i = 1; i < ground.length; i++) {
+    const a = [ground[i - 1].lon, ground[i - 1].lat], b = [ground[i].lon, ground[i].lat];
+    const v = between(a, b);
+    const { brg, nm } = polar(v);
+    const n = Math.max(1, Math.ceil((nm * 1852) / step));
+    for (let k = i === 1 ? 0 : 1; k <= n; k++) {
+      path.push([...offset(a, [(v[0] * k) / n, (v[1] * k) / n]), brg, halfM]);
+      leg.push(k === 0 ? 0 : i);
+    }
+  }
+  return { path, leg };
+}
