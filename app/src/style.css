@@ -2623,9 +2623,14 @@ html.ob-shell #rail, html.ob-shell #palette-btn { display: none !important; }
 #ob-actions #mob-btn:hover { background: var(--normal-hover-background-color); }
 #ob-actions #mob-btn.on { background: var(--alert-alarm-color); border-color: var(--alert-alarm-color); color: var(--on-alarm-color); }
 #ob-actions #ob-dim { margin-right: 4px; }
-#ob-actions :is(#drop-btn, #anchor-btn) { background: var(--raised-enabled-background-color); border-color: var(--raised-enabled-border-color); color: var(--on-raised-active-color); }
-#ob-actions :is(#drop-btn, #anchor-btn):hover { background: var(--raised-hover-background-color); }
-#ob-actions #anchor-btn.on { background: var(--alert-warning-color); border-color: var(--alert-warning-color); color: var(--on-warning-color); }
+/* Event and the anchor: ordinary buttons, as MOB is (OpenBridge keeps "raised" for drawing attention,
+   which neither needs more than MOB). MOB stands apart by its place, the divider and its symbol. */
+#ob-actions :is(#drop-btn, #anchor-btn) { background: var(--normal-enabled-background-color); border-color: var(--normal-enabled-border-color); color: var(--on-normal-active-color); }
+#ob-actions :is(#drop-btn, #anchor-btn):hover { background: var(--normal-hover-background-color); }
+/* anchored (the watch on): the selected state, not an alert colour; the anchor alarm itself is in the alerts.
+   Pressed once to weigh: an outline while it waits for the second press, not flashing (flashing is for alarms) */
+#ob-actions #anchor-btn.on { background: var(--selected-enabled-background-color); border-color: var(--selected-enabled-border-color, var(--selected-enabled-background-color)); color: var(--on-selected-active-color); }
+#ob-actions #anchor-btn.armed { animation: none; outline: 3px solid var(--alert-caution-color); outline-offset: 1px; }
 #ob-actions #anchor-btn svg { width: 26px; height: 20px; }
 /* alerts in the top bar (obalerts.js): the message, the alert button, and the alert menu under it */
 html.ob-shell #alarm-banner { display: none !important; }
