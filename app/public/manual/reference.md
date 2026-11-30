@@ -1491,7 +1491,7 @@ Each station is drawn with the ECDIS weather station symbol (IMO SN.1/Circ.243):
 
 ## Weather routing
 
-A routing is the fastest way from the start through your marks, given a forecast, your boat's speeds and the chart. TweedPlot uses the isochrone method (explained in the Weather routing tutorial) and keeps off land, water shallower than your safety depth, charted dangers, marine farms and your barriers. Lakes (from the Topo50 lake layer) can be routed on, using their charted depths where they have them; rivers are kept as land, so no route goes up one.
+A routing is the fastest way from the start through your marks, given a forecast, your boat's speeds and the chart. TweedPlot uses the isochrone method (explained in the Weather routing tutorial) and keeps off land, water shallower than your safety depth, charted dangers, marine farms and your barriers. It goes by the charts first, as the look-ahead alarm does: wherever a chart covers the water, only the charts say where land and shallow water are (the largest-scale chart where several overlap); Topo50 and the world coastline are used only where no chart covers the place. Lakes (from the Topo50 lake layer) can be routed on, using their charted depths where they have them; rivers are kept as land, so no route goes up one.
 
 **Before you compute**
 

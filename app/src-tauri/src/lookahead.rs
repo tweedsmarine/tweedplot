@@ -15,7 +15,7 @@
 //! chart covers the place, and a hit on them is told apart ("coastline": land from the coastline
 //! data, not charted here).
 
-use routing::raster::{Raster, BLOCKED, FREE};
+use routing::raster::{Raster, BLOCKED, CHART_LAND, COAST_LAND, DANGER, SHALLOW};
 use serde::Serialize;
 
 /// The IMO areas with special conditions (MSC.232(82) appendix 5), as S-57 classes.
@@ -102,83 +102,6 @@ fn bbox(path: &[[f64; 4]]) -> [f64; 4] {
     [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad]
 }
 
-// The chart-first hazard map's cells (beside routing's UNKNOWN, FREE and BLOCKED)
-const SHALLOW: u8 = 10;
-const CHART_LAND: u8 = 11;
-const COAST_LAND: u8 = 12;
-const DANGER: u8 = 13;
-
-/// The hazards in `b`, charts first: each cell SHALLOW, CHART_LAND, COAST_LAND, DANGER, or
-/// FREE/UNKNOWN (water, or nothing known). See the module's note.
-fn hazard_map(store: &chart::ChartStore, b: [f64; 4], contour: f64, cell: f64) -> Raster {
-    const MAX: usize = 3_000_000;
-    let mut r = Raster::new(b, cell, MAX);
-    // where a chart covers the place: its coverage, its depth areas, its land
-    let mut charted = Raster::new(b, cell, MAX);
-    store.for_each_coverage(b, |_, rings| charted.fill(rings, BLOCKED));
-    // depth areas and the charts' own land, band by band from the smallest scale: a larger-scale
-    // chart's water or land replaces a smaller-scale one's where it has them
-    let mut by_band: std::collections::BTreeMap<u8, (Vec<(bool, Vec<chart::geom::Ring>)>, Vec<Vec<chart::geom::Ring>>)> = Default::default();
-    store.for_each_depth_area(b, |band, drval1, rings| {
-        by_band.entry(band).or_default().0.push((drval1.is_none_or(|d| d < contour), rings.to_vec()));
-    });
-    store.for_each_chart_land(b, |band, rings| by_band.entry(band).or_default().1.push(rings.to_vec()));
-    for (depths, lands) in by_band.values() {
-        for (shallow, rings) in depths {
-            r.fill(rings, if *shallow { SHALLOW } else { FREE });
-            charted.fill(rings, BLOCKED);
-        }
-        for rings in lands {
-            r.fill(rings, CHART_LAND);
-            charted.fill(rings, BLOCKED);
-        }
-        // edges last, so a spit or a shoal thinner than a cell isn't slipped through
-        for (shallow, rings) in depths {
-            if *shallow {
-                r.outline(rings, SHALLOW);
-            }
-        }
-        for rings in lands {
-            r.outline(rings, CHART_LAND);
-        }
-    }
-    // Topo50 and the world coastline only where no chart covers the place (lakes left as water)
-    let mut coast = Raster::new(b, cell, MAX);
-    store.for_each_land(b, |rings| {
-        // for_each_land also gives the ENC cells' land (band > 0): that is charted, done above
-        coast.fill(rings, BLOCKED);
-        coast.outline(rings, BLOCKED);
-    });
-    let c = coast.cell_size_m();
-    store.for_each_world_land(b, c, |rings| {
-        coast.fill(rings, BLOCKED);
-        coast.outline(rings, BLOCKED);
-    });
-    store.for_each_lake(b, false, |rings| coast.fill(rings, FREE));
-    merge_uncharted(&mut r, &charted, &coast);
-    // the charts' rocks, wrecks and obstructions with less water than the contour
-    store.for_each_danger(b, contour, true, false, |g| match g {
-        chart::geom::Geom::Points(pts) => pts.iter().for_each(|p| r.mark_point(p, DANGER)),
-        chart::geom::Geom::Polygons(polys) => {
-            for p in polys {
-                r.fill(p, DANGER);
-                r.outline(p, DANGER);
-            }
-        }
-        chart::geom::Geom::Lines(_) => {}
-    });
-    r
-}
-
-/// Land from the coastline data, only in cells no chart covers. The three rasters share a grid.
-fn merge_uncharted(r: &mut Raster, charted: &Raster, coast: &Raster) {
-    for i in 0..r.cells.len().min(charted.cells.len()).min(coast.cells.len()) {
-        if charted.cells[i] != BLOCKED && coast.cells[i] == BLOCKED {
-            r.cells[i] = COAST_LAND;
-        }
-    }
-}
-
 /// Check the zone (`path`: [lon, lat, heading °T, half-width m], from the boat outwards) against
 /// the charts for a boat needing `contour` metres (the safety contour).
 pub fn check(store: &chart::ChartStore, path: &[[f64; 4]], contour: f64, areas: bool) -> LookAhead {
@@ -193,11 +116,12 @@ pub fn check(store: &chart::ChartStore, path: &[[f64; 4]], contour: f64, areas: 
     let cell = (span / 600.0).clamp(10.0, 40.0);
     // start a little ahead: the boat may be lying just over the contour's edge (alongside, say)
     let skip = 20.0;
-    let map = hazard_map(store, b, contour, cell);
+    // charts first: see Raster::hazards
+    let map = Raster::hazards(store, b, contour, cell, 3_000_000, routing::raster::Avoid { dangers: true, farms: false });
     let mut kind = 0u8;
     if let Some((d, q)) = sweep(path, &dist, cell, skip, |q| {
         kind = map.at(q[1], q[0]);
-        kind >= SHALLOW
+        (SHALLOW..=DANGER).contains(&kind)
     }) {
         let kind = match kind {
             CHART_LAND => "land",
@@ -254,24 +178,6 @@ pub fn check(store: &chart::ChartStore, path: &[[f64; 4]], contour: f64, areas: 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn coastline_only_where_no_chart() {
-        let b = [174.0, -41.0, 174.01, -40.99];
-        let mut r = Raster::new(b, 100.0, 10_000);
-        let mut charted = Raster::new(b, 100.0, 10_000);
-        let mut coast = Raster::new(b, 100.0, 10_000);
-        let n = r.cells.len();
-        // the coastline data says land everywhere; a chart covers the first half and says water there
-        coast.cells.iter_mut().for_each(|c| *c = BLOCKED);
-        for i in 0..n / 2 {
-            charted.cells[i] = BLOCKED;
-            r.cells[i] = FREE;
-        }
-        merge_uncharted(&mut r, &charted, &coast);
-        assert!(r.cells[..n / 2].iter().all(|&c| c == FREE), "the chart's water stands");
-        assert!(r.cells[n / 2..].iter().all(|&c| c == COAST_LAND), "coastline land only off the charts");
-    }
 
     #[test]
     fn sweeps_nearest_first_and_across() {
