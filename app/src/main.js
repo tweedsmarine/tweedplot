@@ -85,6 +85,7 @@ import { setupPalette } from "./palette.js";
 import { setupOpenBridgeShell } from "./obshell.js";
 import { setupMapPalette } from "./mappalette.js";
 import { setupAlarms } from "./alarms.js";
+import { setupSearch, searchImage } from "./search.js";
 import { createPositionWatch } from "./position-watch.js";
 import { createDepthWatch, depthFresh } from "./depth-watch.js";
 import { setupMarine } from "./marine.js";
@@ -500,7 +501,7 @@ map.setMissingStyleImageResolver((id) => {
   if (m) { map.addImage(id, soundingIcon(parseFloat(m[2]), m[1] === "sh"), { pixelRatio: 2 }); return; }
   const cl = /^cl:(-?[0-9.]+)$/.exec(id);
   if (cl) { map.addImage(id, contourLabelIcon(parseFloat(cl[1])), { pixelRatio: 2 }); return; }
-  const img = barbImage(id) || markImage(id) || marinerImage(id) || labelImage(id) || featureImage(id) || tideImage(id) || poiImage(id) || symImage(id) || stationImage(id) || tidalImage(id);
+  const img = barbImage(id) || markImage(id) || marinerImage(id) || labelImage(id) || searchImage(id) || featureImage(id) || tideImage(id) || poiImage(id) || symImage(id) || stationImage(id) || tidalImage(id);
   if (img) map.addImage(id, img, { pixelRatio: 2 });
 });
 
@@ -511,6 +512,7 @@ let route = null; // the course being edited
 let routing = null;
 let aisApi = null; // AIS targets (ais.js), for the data panel's Targets section
 let library = null;
+let search = null; // search patterns (search.js)
 setupOpenBridgeShell();
 const ui = setupRail(map);
 const views = setupViews(map, { livePosition: () => live && positionWatch.age() != null && !positionWatch.lost(), onPlanningTimeout: (view) => toast(`${view === "env" ? "Environment" : "Planning"} inactive: returned to Navigation`, 8000) });
@@ -849,6 +851,9 @@ map.on("load", () => {
   routing = setupRouting(map, { weather, course: route, library, dock, ui, getBoat: () => lastBoat,
     getSafetyDepth: () => settings.safetyDepth, getAvoid: () => features.avoid(), getBoatSettings: boat.get });
   library.attach(route, routing);
+  search = setupSearch(map, { route, library, ui, toast, weather, getBoat: () => lastBoat,
+    getSog: () => (live && positionWatch.age() != null && !positionWatch.lost() && Number.isFinite(vessel.sog) ? vessel.sog : null) });
+  window.__search = search; window.__placeBoat = (p) => placeBoat(p); // debugging handles
   setupFleet(map, { weather, course: route, routing, dock, ui });
   setupGribDownload(map, { weather, course: route });
   gribTools = setupGribTools(map, { weather, dock });
@@ -1790,6 +1795,7 @@ ctx.addEventListener("click", (e) => {
   if (act === "start") route?.setStart(ctxAt, ctxMark);
   if (act === "mark") route?.addMark(ctxAt, ctxMark);
   if (act === "libmark") library?.newMarkAt(ctxAt);
+  if (act === "search-here") search?.here(ctxAt);
   if (act === "rec-toggle") pbathy?.record(!pbathy.recording());
   if (act === "anc-drop") anchor?.drop(ctxAt);
   if (act === "anc-again" && ctxAnchor) anchor?.again(ctxAnchor);

@@ -33,6 +33,7 @@ export const KEYS = [
   { group: "Drawers (the same key again closes it)", keys: "C", label: "Chart", pane: "chart" },
   { group: "Drawers (the same key again closes it)", keys: "I", label: "Instruments (the data panel, the Instruments view, history)", pane: "inst" },
   { group: "Drawers (the same key again closes it)", keys: "A", label: "Alarms", pane: "alarms" },
+  { group: "Drawers (the same key again closes it)", keys: "X", label: "Search patterns", pane: "search" },
   { group: "Drawers (the same key again closes it)", keys: "S", label: "Settings", pane: "settings" },
   { group: "Drawers (the same key again closes it)", keys: "Esc", label: "Close the drawer (or the menu, box or mode that is open)", own: true },
 

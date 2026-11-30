@@ -10,6 +10,7 @@ import "@oicl/openbridge-webcomponents/dist/components/navigation-menu/navigatio
 import "@oicl/openbridge-webcomponents/dist/components/navigation-item/navigation-item.js";
 import "@oicl/openbridge-webcomponents/dist/components/brilliance-menu/brilliance-menu.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-weather.js";
+import "@oicl/openbridge-webcomponents/dist/icons/icon-chart-search.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-navigation-route.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-monitoring-route.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-fleet-proposal.js";
@@ -54,6 +55,7 @@ const PANES = [
   ["chart", "Chart", "obi-chart-layers"],
   ["inst", "Data panel and instruments", "obi-dashboard"],
   ["alarms", "Alarms", "obi-alarm-general"],
+  ["search", "Search", "obi-chart-search"],
 ];
 // the views, at the top of the navigation menu: [view, label, icon]
 const VIEWS = [
@@ -75,7 +77,7 @@ const TOOL_ICONS = {
 // choosing items in a list (chart layers, sources, filters, names on targets)
 const TOGGLES = [
   // alarms
-  "ap-send", "al-shallow", "al-contour", "al-look-auto", "al-look-areas", "al-look-show", "al-air", "al-xte", "al-arrive", "al-poslost", "ais-cpa-on", "ais-ignore-moored", "ais-net-alarms", "mar-alarm", "env-use-past",
+  "ap-send", "sr-course-auto", "sr-second", "sr-poor", "sr-swept", "al-shallow", "al-contour", "al-look-auto", "al-look-areas", "al-look-show", "al-air", "al-xte", "al-arrive", "al-poslost", "ais-cpa-on", "ais-ignore-moored", "ais-net-alarms", "mar-alarm", "env-use-past",
   // weather, routes, routing
   "gf-auto", "stn-show", "rt-great-circle", "rt-current", "rt-hovertime", "set-avoid-dangers", "set-avoid-farms", "rt-barriers",
   // targets, library

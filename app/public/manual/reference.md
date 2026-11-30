@@ -345,6 +345,8 @@ TweedPlot marks the boat's position (or where it was put when planning) and rais
 
 ![A man overboard: the chart's edge in red, the MOB mark with its time, and the red Man overboard section in the data panel with the highway steering back (CTS 253°), the distance, TTG Opening while the boat still heads away, the time since the MOB and where it was; the alarm in the top bar, with ACK there and Clear MOB in the alert list](img/13-mob.jpg)
 
+If the person isn't in sight, **Search from MOB** at the foot of the section lays out an expanding square from the MOB position in the Search drawer, drifted on to now (see *Search patterns*); press **Start search** there to steer it. Getting back to the MOB position comes first: the button is there for when that hasn't found them.
+
 Bearing and range to the MOB are also readings you can add anywhere (the Man overboard group). The data panel is shown again if it was hidden, and the section goes when the MOB is cleared. Every window shows the same readings for as long as the MOB is set, and the MOB can be cleared in any window. The position is also saved as a library mark in the group "MOB". **Clear MOB** in the alerts, pressed twice, ends it.
 
 **Drop mark**
@@ -362,6 +364,55 @@ The anchor is a mark you drop, drag to where it really lies, and watch: the **an
 5. **Weigh anchor** (on the card, the right-click menu, Alarms › Anchor watch, or the anchor button, which turns red with ↑ and an anchor while anchored: press it twice, as it flashes, or **K** twice) ends the watch. The anchor stays: it's a mark of type *Anchor* in the **Anchorages** group of the Library, so over time the group becomes your own record of where you've anchored and how it held. Click one on the chart to open its card, and **Anchor here again** to watch it once more.
 
 Click the anchor any time to open its card. **Alarms › Anchor watch** sets the **Default swing radius** a new anchor starts with.
+
+## Search patterns
+
+{icon:search} **Search** (or **X**) lays out a search pattern, shows it on the chart and steers it as a route: for a person in the water, a boat or an object, or lost fishing gear. The patterns are the standard ones from the IAMSAR Manual (the International Aeronautical and Maritime Search and Rescue Manual, carried on ships as Volume III), with their usual letter codes. On a real search the rescue coordination centre (in New Zealand, RCCNZ) sets the pattern, the track spacing and where to start: put in what they give you.
+
+**Starting a pattern.** Three ways:
+
+- **Search from MOB**, in the data panel's Man overboard section: an expanding square from the MOB position, with the person-in-the-water spacing and the best drift available;
+- right-click the chart › **Search pattern here**: the datum where you clicked (for gear, the middle of where the line was);
+- the drawer itself: **Pattern**, then the datum from the **Boat**, **On the chart** (click the chart) or the **MOB**.
+
+The pattern shows at once, dashed and with its legs numbered, with a summary at the top: legs, distance and time at the search speed. **Start search** navigates it as a route (Route › Navigate shows it, the data panel shows the next turn, the cross-track error and the highway, and **Send to the autopilot** in the Route drawer steers it); **Stop search** ends it. Nothing about the pattern can be changed while it is searched (the drift and the shading can): stop, change it, and start again.
+
+**The patterns**
+
+| Pattern | When | How it runs |
+|---|---|---|
+| **Expanding square (SS)** | The position is known within close limits and the area is small: a person in the water, an object with little leeway. One boat. | From the datum, legs of one track spacing (S), S, 2S, 2S, 3S… each turning 90°, out to the **Radius**. The first leg runs the way the drift goes. |
+| **Sector (VS)** | The position is known accurately and the area is small. A dan buoy or smoke float at the datum helps. One boat. | Three triangles of side **Radius**, turning 120°: legs 3, 6 and 9 come back through the datum. **Second pass, turned 30°** covers the gaps between the first pass's legs. |
+| **Parallel sweep (PS)** | A large area, an uncertain position: even coverage. Good with more than one boat, each taking a strip. | Legs the **Area length**, S apart across the **Area width**, the first ½S inside the edge. The legs run the way the drift goes. |
+| **Creeping line (CS)** | As parallel sweep, but the object is more likely at one end. | Legs across the area, creeping along it (**Creeps along**) from the near end. |
+| **Trackline, return (TSR)** | Only the intended route is known (an overdue boat). Often the first search, as it is quick to start. | Down one side of the track, ½S off it, and back up the other. |
+| **Trackline, non-return (TSN)** | As TSR, once along the track. | Along the track. |
+| **Lost gear line** | A pot string, longline or net with a rough last known line: for a sonar search or for grappling. | Legs across the line (**Line lies**, **Line length**, **Searched across the line**), creeping along it from one end. |
+
+**First turn** sets which way the pattern turns (starboard is usual). For the patterns that start away from the datum, a white **CSP** (commence search point) marks the start, and the area, the track or the gear line is drawn as well.
+
+**Track spacing** is the distance between legs: how far either side of the boat the object would be seen (or the sonar sees). **Searching for** gives the usual figures for good conditions: a person in the water 0.1 NM, a small craft or object under 5 m 0.5 NM, a larger craft 1 NM. **Poor visibility or a rough sea** halves them. **Sonar swath**: the swath width the sonar covers (m) less the **Overlap** you want between legs. **My own spacing**: the figure you've been given. The expanding square's radius is set to three spacings and the sector's to five (at least ½ NM) when the spacing changes: change it to suit the time you have. The summary shows how long the pattern takes.
+
+**Drift**
+
+What is being searched for drifts with the water (and a person or boat with the wind too, as leeway), so a pattern fixed over the ground would leave it behind. TweedPlot lays the pattern out in the water and moves each waypoint on by the drift for the time the boat will reach it, so the route on the chart is the one to steer over the ground (it won't look square on the chart in a current: that's right). While searching the waypoints still to come are moved again every 15 seconds as the drift changes, and the datum is shown where it has drifted to, with a dotted line back to where it was at the **Datum time** (for a MOB, the time of the MOB).
+
+**Drift from**:
+
+- **Best available** (the default): a marker's drift if you have one, else the boat's live set and drift, else the forecast current at the datum, else none;
+- **The boat's set and drift (live)**: from COG and SOG against heading and speed through the water (the Set and Drift readings), so it needs a heading and a log. Under sail it includes the boat's own leeway;
+- **Forecast current at the datum**: a tidal stream diamond within 3 NM, else a loaded GRIB's current;
+- **A marker dropped at the datum**: press **Marker dropped** as a dan buoy, lifebuoy or smoke float goes in, and **At the marker now** when alongside it again a while later: the drift is worked out from where it went;
+- **Set it myself**: **Set** (the way it drifts, °T) and **Drift** (kn), current plus any leeway;
+- **None: fixed over the seabed**: for gear that has sunk, or searching the ground itself. Gear torn free of its anchors drifts like anything else: use a drift for it.
+
+**On the chart**
+
+**Shade the water searched** (on by default) shades half a track spacing each side of the boat's track since the search started, moved on with the drift: what has been swept, where that water is now. Gaps between legs show as unshaded water. **Clear the shading** starts it again; **Clear the pattern** takes the pattern off the chart (and stops the search). **Save as route** saves the pattern as it is over the ground now as a route in the Library (it doesn't move with the drift there), to export as GPX for another vessel.
+
+While searching, a **Search** section in the data panel shows the pattern, the leg, the time and distance to the next turn, the course and length of the leg after it, and the time searched. If TweedPlot closes during a search, or the route is stopped in the Route drawer, the drawer says the search is paused: **Carry on searching** navigates the rest of the pattern from the leg it had got to, moved on with the drift since; **End it** forgets it.
+
+TweedPlot is an aid: it does not replace the coordinator's instructions, a proper lookout, or the IAMSAR Manual.
 
 ## Alarms
 

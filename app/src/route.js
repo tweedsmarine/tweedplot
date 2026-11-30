@@ -82,6 +82,8 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
   // autopilot perhaps listening, picking up the old leg would be dangerous). The editor keeps the
   // route and the mark it had got to. (Another window opened while TweedPlot runs follows the main one.)
   let held = null; // what was navigated at the last close, until resumed (asked at start, main.js) or not
+  // a search pattern (search.js) offers its own carry on, with the pattern moved on with the drift since
+  if (PRIMARY && active?.tag) { active = null; try { localStorage.removeItem(ACTIVE_KEY); } catch { /* ignore */ } }
   if (PRIMARY && active) {
     held = active;
     if (active.linked) navIndex = active.nav ?? navIndex;
@@ -832,8 +834,44 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     boatAt(pos) {
       const next = active?.marks[active.nav];
       if (!next || active.nav >= active.marks.length - 1) return;
-      if (distNm(pos, [next.lon, next.lat]) <= Math.max(getArrivalNm(), 0.05)) setActiveIndex(active.nav + 1);
+      // a search pattern sets its own arrival circle, smaller than its track spacing
+      const r = active.arrivalNm > 0 ? active.arrivalNm : Math.max(getArrivalNm(), 0.05);
+      if (distNm(pos, [next.lon, next.lat]) <= r) setActiveIndex(active.nav + 1);
     },
+    /** Navigate a course made elsewhere (a search pattern), on its own: the editor keeps its route.
+     *  c = { tag, name, start, marks: [{ name, lon, lat }], nav, arrivalNm }. */
+    navigateExternal(c) {
+      active = { routeId: null, name: c.name, start: c.start ?? null, startRef: null, startRings: null,
+        marks: c.marks.map((m) => ({ id: null, name: m.name || "", lon: m.lon, lat: m.lat, rounding: "" })),
+        greatCircle: false, nav: Math.min(Math.max(0, c.nav ?? 0), c.marks.length - 1), linked: false, tag: c.tag, arrivalNm: c.arrivalNm ?? 0 };
+      stoppedHere = null;
+      persist(); drawMarks();
+      for (const f of listeners) f();
+      status(`Navigating ${active.name}: to mark ${active.nav + 1}.`);
+    },
+    /** Move the marks of the course navigated with `tag` (the drift moved them), keeping its place. */
+    updateExternal(tag, ms, start) {
+      if (active?.tag !== tag || ms.length !== active.marks.length) return false;
+      active.marks.forEach((m, i) => { m.lon = ms[i].lon; m.lat = ms[i].lat; });
+      if (start) active.start = start;
+      saveActive(); drawActive();
+      for (const f of listeners) f();
+      return true;
+    },
+    /** Stop navigating the course with `tag`, if it is the one navigated. */
+    stopExternal(tag) {
+      if (active?.tag !== tag) return;
+      active = null;
+      persist(); drawMarks();
+      for (const f of listeners) f();
+    },
+    /** The tag of the course navigated (navigateExternal), or null. */
+    navTag: () => active?.tag ?? null,
+    /** The navigated route's marks: [{ lon, lat }] or null. */
+    navMarks: () => active?.marks.map((m) => ({ lon: m.lon, lat: m.lat })) ?? null,
+    /** The navigated mark's index, of how many. */
+    navIndex: () => (active ? { index: active.nav, count: active.marks.length } : null),
+    setNavIndex: (i) => setActiveIndex(i),
   };
 
   function fit(pts) {

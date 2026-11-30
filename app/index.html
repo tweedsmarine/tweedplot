@@ -30,6 +30,7 @@
       <button data-pane="chart" title="Chart: layers (what's shown), safety, display, getting chart data"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span>Chart</span></button>
       <button data-pane="inst" title="Instruments: the data panel beside the chart, the Instruments view, monitor windows and history"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13l4-4"/><path d="M12 5v2M5 13h2M17 13h2"/></svg><span>Instr.</span></button>
       <button data-pane="alarms" title="Alarms: depth, clearance, navigation, anchor watch, AIS collision and distress, closed areas"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Alarms</span></button>
+      <button data-pane="search" title="Search: search patterns for a person, craft or lost fishing gear (expanding square, sector, parallel sweep, creeping line, trackline)"><svg viewBox="0 0 24 24"><path d="M12 12h2v-3h-5v6h8v-9h-11v12h14"/></svg><span>Search</span></button>
       <button id="manual-btn" class="rail-action" title="User manual (F1)"><svg viewBox="0 0 24 24"><path d="M4 5.5C6.5 4.5 9.5 4.5 12 6c2.5-1.5 5.5-1.5 8-.5v13c-2.5-1-5.5-1-8 .5-2.5-1.5-5.5-1.5-8-.5z"/><path d="M12 6v13.5"/></svg><span>Manual</span></button>
       <button id="settings-btn" class="rail-action" data-pane="settings" title="Settings: vessel and data setup" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M19.14 12.94a7.5 7.5 0 0 0 .06-.94c0-.32-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.3 7.3 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54a7.3 7.3 0 0 0-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.54 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.5 7.5 0 0 0-.06.94c0 .32.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.49.39 1.04.71 1.63.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54a7.3 7.3 0 0 0 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58z"/><circle cx="12" cy="12" r="3.25"/></svg><span>Settings</span></button>
     </nav>
@@ -837,7 +838,78 @@
         <div class="wx-row"><label class="grow" for="al-snd-alarm" title="The sound of red alarms (shallow water, collision risk, MOB…)">Alarm sound</label><select id="al-snd-alarm"></select><button id="al-snd-alarm-test" title="Play it">▶</button></div>
         <div class="wx-row"><label class="grow" for="al-snd-warn" title="The sound of amber warnings (approaching a mark, a closed area ahead, position lost…)">Warning sound</label><select id="al-snd-warn"></select><button id="al-snd-warn-test" title="Play it">▶</button></div>
         <div class="wx-row"><label class="grow" for="al-snd-anchor" title="The sound of the anchor alarm, different from the others so it's known at once in the night">Anchor alarm sound</label><select id="al-snd-anchor"></select><button id="al-snd-anchor-test" title="Play it">▶</button></div>
-        <div class="wx-note">Alarms (red) sound until silenced; warnings (amber) chime. Every alarm shows in the alerts at the bottom of the data panel (on the line under the chart when the panel is hidden) in every window, and can be silenced from any of them. Silencing stops the sound; the alarm then waits in the list below until its cause ends. A collision alarm sounds again if it gets worse (TCPA or CPA at half, then a quarter, of your limit). They work from live data (or a replay), not while planning.</div>
+        <div class="wx-note">Alarms (red) sound until silenced; warnings (amber) chime. Every alarm shows in the alerts in the top bar, in every window, and can be silenced from any of them. Silencing stops the sound; the alarm then waits in the list below until its cause ends. A collision alarm sounds again if it gets worse (TCPA or CPA at half, then a quarter, of your limit). They work from live data (or a replay), not while planning.</div>
+      </section>
+      <section class="pane" data-pane="search" data-title="Search">
+        <h3>Search</h3>
+        <div id="sr-summary" class="sr-summary"></div>
+        <div class="wx-row">
+          <button id="sr-go" class="grow" title="Navigate the pattern: its legs become the route navigated (the next mark, cross-track error, the highway, and the autopilot if Route › Send to the autopilot is on)">Start search</button>
+          <button id="sr-save" title="Save the pattern as it is now over the ground in the Library as a route, to export as GPX for another vessel">Save as route</button>
+        </div>
+        <div id="sr-held" class="wx-note warn" hidden><b>Search paused:</b> its legs are no longer navigated (stopped in Route, or TweedPlot was closed). <button type="button" id="sr-resume" class="inline-act" title="Navigate the rest of the pattern, moved on with the drift since">Carry on searching</button> or <button type="button" id="sr-end" class="inline-act">End it</button>.</div>
+        <div id="sr-status" class="wx-note"></div>
+        <h3>Pattern</h3>
+        <div class="wx-row">
+          <select id="sr-type" class="grow" aria-label="Pattern" title="The search pattern">
+            <option value="SS">Expanding square (SS)</option>
+            <option value="VS">Sector (VS)</option>
+            <option value="PS">Parallel sweep (PS)</option>
+            <option value="CS">Creeping line (CS)</option>
+            <option value="TSR">Trackline, return (TSR)</option>
+            <option value="TSN">Trackline, non-return (TSN)</option>
+            <option value="GL">Lost gear line (across the line)</option>
+          </select></div>
+        <div id="sr-why" class="wx-note"></div>
+        <div class="wx-row"><span class="grow"><span id="sr-datum-lbl">Datum</span>: <b id="sr-datum">not set</b></span></div>
+        <div class="wx-row">
+          <button id="sr-at-boat" title="The datum where the boat is now">Boat</button>
+          <button id="sr-at-chart" title="Click the chart to put the datum there (or right-click the chart › Search pattern here)">On the chart</button>
+          <button id="sr-at-mob" title="The man-overboard position, at the time of the MOB" hidden>MOB</button>
+        </div>
+        <div class="wx-row"><label class="grow" for="sr-datum-time" title="When the object was at the datum: the drift is reckoned from then. A MOB: the time of the MOB">Datum time</label><input id="sr-datum-time" type="datetime-local" /></div>
+        <div class="wx-row"><label class="grow" for="sr-course" id="sr-course-lbl">First leg (°T)</label><input id="sr-course" type="number" min="0" max="359" step="any" /></div>
+        <div class="wx-row checks"><label id="sr-course-auto-row" title="The first leg (expanding square, sector) or the legs (parallel sweep) run the way the drift goes, as IAMSAR advises. Off: the course you set"><input id="sr-course-auto" type="checkbox" /> Along the drift</label></div>
+        <div class="wx-row"><label class="grow" for="sr-turn">First turn</label><select id="sr-turn"><option value="1">To starboard</option><option value="-1">To port</option></select></div>
+        <div class="wx-row sr-p sr-ss sr-vs"><label class="grow" for="sr-radius" title="Expanding square: out to this far from the datum. Sector: each leg's length">Radius (NM)</label><input id="sr-radius" type="number" min="0.05" step="any" /></div>
+        <div class="wx-row checks sr-p sr-vs"><label title="A second sector turned 30°, covering the gaps between the first one's legs"><input id="sr-second" type="checkbox" /> Second pass, turned 30°</label></div>
+        <div class="wx-row sr-p sr-ps sr-cs sr-gl sr-tsr sr-tsn"><label class="grow" for="sr-length" id="sr-length-lbl">Length (NM)</label><input id="sr-length" type="number" min="0.05" step="any" /></div>
+        <div class="wx-row sr-p sr-ps sr-cs sr-gl"><label class="grow" for="sr-width" id="sr-width-lbl">Width (NM)</label><input id="sr-width" type="number" min="0.05" step="any" /></div>
+        <div class="wx-row"><label class="grow" for="sr-speed" title="Speed through the water while searching: it times the legs and the drift">Search speed (kn)</label><input id="sr-speed" type="number" min="0.5" max="40" step="any" /></div>
+        <h3>Track spacing</h3>
+        <div class="wx-row">
+          <select id="sr-preset" class="grow" aria-label="Searching for" title="What is being searched for: it sets the track spacing (the distance between legs)">
+            <option value="piw">Person in the water (0.1 NM)</option>
+            <option value="small">Small craft or object under 5 m (0.5 NM)</option>
+            <option value="large">Larger craft over 5 m (1 NM)</option>
+            <option value="sonar">Sonar swath</option>
+            <option value="own">My own spacing</option>
+          </select></div>
+        <div class="wx-row checks sr-sight"><label title="Halves the spacing: the object is seen over a shorter distance"><input id="sr-poor" type="checkbox" /> Poor visibility or a rough sea</label></div>
+        <div class="wx-row sr-own"><label class="grow" for="sr-own" title="The distance between legs, for example as given by the coordinator">Track spacing (NM)</label><input id="sr-own" type="number" min="0.005" step="any" /></div>
+        <div class="wx-row sr-sonar"><label class="grow" for="sr-swath" title="The width the sonar sees across the track, both sides together">Swath width (m)</label><input id="sr-swath" type="number" min="5" step="any" /></div>
+        <div class="wx-row sr-sonar"><label class="grow" for="sr-overlap" title="How much each leg overlaps the one before">Overlap (%)</label><input id="sr-overlap" type="number" min="0" max="90" step="any" /></div>
+        <div id="sr-spacing" class="wx-note"></div>
+        <h3>Drift</h3>
+        <div class="wx-row">
+          <select id="sr-drift" class="grow" aria-label="Drift from" title="Where the drift comes from">
+            <option value="auto">Best available</option>
+            <option value="live">The boat's set and drift (live)</option>
+            <option value="forecast">Forecast current at the datum</option>
+            <option value="marker">A marker dropped at the datum</option>
+            <option value="manual">Set it myself</option>
+            <option value="none">None: fixed over the seabed</option>
+          </select></div>
+        <div class="wx-row sr-man"><label class="grow" for="sr-set" title="The way the object drifts (°T): current, plus leeway for something the wind blows">Set (°T)</label><input id="sr-set" type="number" min="0" max="359" step="any" /></div>
+        <div class="wx-row sr-man"><label class="grow" for="sr-rate">Drift (kn)</label><input id="sr-rate" type="number" min="0" max="10" step="any" /></div>
+        <div class="wx-row sr-mk">
+          <button id="sr-mk-drop" class="grow" title="Press as the marker (a dan buoy, smoke float, lifebuoy) goes in at the datum: the boat's position and the time">Marker dropped</button>
+          <button id="sr-mk-found" class="grow" title="Press when alongside the marker again: the drift is worked out from where it went and how long it took">At the marker now</button>
+        </div>
+        <div id="sr-drift-note" class="wx-note"></div>
+        <h3>On the chart</h3>
+        <div class="wx-row checks"><label title="The water swept: half a track spacing each side of the boat's track since the search started, moved on with the drift. Gaps show where the legs didn't cover"><input id="sr-swept" type="checkbox" /> Shade the water searched</label></div>
+        <div class="wx-row"><button id="sr-swept-clear" title="Start the shading again">Clear the shading</button><button id="sr-clear" title="Take the pattern off the chart (stops the search if it is running)">Clear the pattern</button></div>
       </section>
     </aside>
 
@@ -921,6 +993,7 @@
       <div class="sp-ownstat" aria-label="Position quality and inputs"></div>
       <details class="sp-sky" hidden><summary>Satellites <span class="sky-sum"></span></summary><div class="sky-body"><obc-gnss-skyplot class="sky-plot"></obc-gnss-skyplot><div class="sky-snr" aria-label="Signal strength of each satellite"></div></div></details>
       <div class="sp-mob" hidden></div>
+      <div class="sp-search" hidden></div>
       <div class="sp-env-tabs" hidden role="group" aria-label="Environment workspace">
         <button type="button" data-env-tab="explore" aria-pressed="true">Explore</button>
         <button type="button" data-env-tab="data" aria-pressed="false">Get data</button>
@@ -1009,6 +1082,7 @@
       <button data-act="anc-weigh" hidden>Weigh anchor</button>
       <button data-act="goto">Go to here</button>
       <button data-act="goto-clear" hidden>Cancel go to</button>
+      <button data-act="search-here" title="Lay out a search pattern from here (Search drawer)">Search pattern here</button>
       <button data-act="rose-add">Magnetic variation diagram here</button>
       <button data-act="rose-del" hidden>Remove variation diagram</button>
       <button data-act="lay-toggle">Laylines</button>

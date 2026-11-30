@@ -545,7 +545,8 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
       mobEl.hidden = !on;
       // the time since and where it happened (for the log and the distress call), and the highway
       // steering back to it (course to steer, distance): the layout's own, opened, if it has one
-      mobEl.innerHTML = on ? `<h4>MAN OVERBOARD</h4>${ownHw ? "" : `<div class="sp-g" data-k="HIGHWAY" data-h="62"></div>`}<div class="sp-rows">${["MOBAGO", "MOBPOS"].map((k) => rowHtml(k)).join("")}</div>` : "";
+      mobEl.innerHTML = on ? `<h4>MAN OVERBOARD</h4>${ownHw ? "" : `<div class="sp-g" data-k="HIGHWAY" data-h="62"></div>`}<div class="sp-rows">${["MOBAGO", "MOBPOS"].map((k) => rowHtml(k)).join("")}</div>` +
+        `<div class="sp-mob-acts"><button type="button" data-act="mob-search" title="Not in sight: lay out an expanding square from the MOB position, drifted on to now (Search drawer). Start it from there">Search from MOB</button></div>` : "";
       if (ownHw || was !== on) build();
       geometry();
     }
@@ -604,6 +605,14 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     }
   });
   ownEl.addEventListener("click", (e) => { const row = e.target.closest(".sp-row"); if (row && ACTIONS[row.dataset.k]) ACTIONS[row.dataset.k].run(inst.ctx()); });
+  // a search pattern being navigated: where it has got to, under the MOB block (search.js)
+  const searchEl = side.querySelector(".sp-search");
+  window.addEventListener("racenav-search-status", (e) => {
+    const rows = e.detail;
+    searchEl.hidden = !rows;
+    searchEl.innerHTML = rows ? `<h4>Search</h4><div class="sp-rows">${rows.map(([l, v]) => `<div class="sp-row wide"><span class="l">${esc(l)}</span><span class="sd"></span><span class="v">${esc(v)}</span></div>`).join("")}</div>` : "";
+  });
+  mobEl.addEventListener("click", (e) => { if (e.target.closest('[data-act="mob-search"]')) { window.dispatchEvent(new Event("racenav-search-from-mob")); return; } });
   mobEl.addEventListener("click", (e) => { const row = e.target.closest(".sp-row"); if (row && ACTIONS[row.dataset.k]) ACTIONS[row.dataset.k].run(inst.ctx()); });
   body.addEventListener("change", (e) => {
     const t = e.target.closest("input.sp-title");

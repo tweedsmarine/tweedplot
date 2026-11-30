@@ -33,10 +33,12 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Contiguous zone | The belt from 12 to 24 NM off the baseline where a state can enforce customs, immigration and similar laws |
 | Course vector | The line ahead of a target or the boat showing where it will be after a set time at its present course and speed over the ground |
 | CPA, TCPA | Closest point of approach: how close another vessel will pass if neither alters; time to CPA: how long until then |
+| CSP | Commence search point: where a search pattern starts, when it doesn't start at the datum |
 | CSV | A text table with values separated by commas or semicolons (polar files) |
 | CTS | Course to steer: the heading that brings the boat back to, and along, the leg |
 | Damping | Averaging a reading over a few seconds to steady it |
-| Data panel | The column of readings beside the chart: status, own ship, the readings for the view, the cursor and the alerts |
+| Data panel | The column of readings beside the chart: status, own ship, the readings for the view and the cursor |
+| Datum (search) | The most probable position of what is being searched for, moved on for its drift since it was there |
 | Day shape | A black ball, cone, cylinder or diamond hoisted by day to show a vessel's status (at anchor, not under command, fishing...); TweedPlot shows the matching shape beside an AIS target |
 | Deep contour | With four depth shades, the depth beyond which water is drawn white: often about twice the draft |
 | Depth package | A file (.tpdepth) of LINZ survey depths prepared by Tweedsmarine for one region or the whole country |
@@ -141,6 +143,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Scope | The length of chain or rode let out when anchored |
 | Sea ice concentration | How much of the sea is covered by ice, in per cent (ice charts use tenths). From a satellite's microwave radiometer it is an average over a cell a few kilometres across: it does not show icebergs or growlers |
 | Sea surface height | The height of the sea surface above its long-term mean, with the tide left out; its slopes show eddies and currents |
+| Search pattern | A standard way of covering water to find something (IAMSAR): expanding square, sector, parallel sweep, creeping line, trackline |
 | Seat | One of the (up to three) computers on a vessel covered by its encrypted-chart licence |
 | Secondary port | A place whose tides are worked out from a standard port's by time and height differences |
 | Shallow contour | With four depth shades, the depth below which water is drawn darkest blue: usually the draft |
@@ -165,6 +168,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Top bar | The bar across the top of the window: ☰ (the drawers), the views, the clock, the alerts, MOB and Drop |
 | Topo50 | LINZ's 1:50,000 topographic map series, the source of the detailed coastline and the sheet layout of the high-resolution depths |
 | Tp | Peak wave period: the period of the most energetic waves |
+| Track spacing | In a search pattern, the distance between legs: how far either side the object would be seen, halved in poor conditions |
 | Transducer depth | How far below the waterline the depth sounder's transducer is; added to its reading to give the depth of water |
 | Trend line | The thin line under a reading in the data panel showing its last three hours |
 | Trip | A period at sea in the library; the marks and tracks made in that time belong to it |
