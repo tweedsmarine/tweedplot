@@ -45,7 +45,7 @@ const WHY = {
 const DEFAULTS = {
   type: "SS", datum: null, datumT: null, datumFrom: "", courseAuto: true, course: 0, turn: 1, radius: 0.5, secondPass: false,
   length: 2, width: 1, speed: 5, preset: "piw", poor: false, own: 0.2, swathM: 150, overlapPct: 20,
-  drift: "auto", set: 0, rate: 0, marker: null, markerDrift: null, swept: true,
+  drift: "auto", set: 0, rate: 0, marker: null, markerDrift: null, liveDrift: null, swept: true,
   run: null, // while searching: { name, pts (water), legs, ref history, startT, nav, track: [[lon, lat, t]] }
 };
 
@@ -60,7 +60,7 @@ function datumHist(hist, t) {
   return datumAt(r, t);
 }
 
-export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, weather }) {
+export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, getStw, weather }) {
   const $ = (id) => document.getElementById(id);
   const st = load();
   let mob = null;
@@ -78,7 +78,8 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, w
   map.addLayer({ id: "sr-swept", type: "raster", source: "sr-swept", layout: { visibility: "none" },
     paint: { "raster-opacity": 0.3, "raster-fade-duration": 0, "raster-resampling": "linear" } });
   map.addLayer({ id: "sr-outline", type: "line", source: "sr-outline",
-    paint: { "line-color": "#d81b60", "line-width": ["case", ["get", "gear"], 3, 1], "line-opacity": ["case", ["get", "gear"], 0.8, 0.45] } });
+    paint: { "line-color": "#d81b60", "line-width": ["case", ["get", "gear"], 3, 1],
+      "line-opacity": ["case", ["get", "end"], 0.2, ["get", "gear"], 0.8, 0.45] } });
   map.addLayer({ id: "sr-trail", type: "line", source: "sr-trail", paint: { "line-color": "#d81b60", "line-width": 1.5, "line-dasharray": [1, 2] } });
   map.addLayer({ id: "sr-legs", type: "line", source: "sr-legs", paint: { "line-color": "#d81b60", "line-width": 1.6, "line-dasharray": [3, 2], "line-opacity": 0.9 } });
   map.addLayer({ id: "sr-pts", type: "circle", source: "sr-pts", filter: ["!=", ["get", "k"], "num"],
@@ -95,7 +96,21 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, w
   const spacing = () => spacingNm(st);
   /** The drift in use: { set, kn, from } or null (none known: fixed over the ground). */
   let forecast = null; // { set, kn, from } from the GRIB current or a tidal stream at the datum, looked up now and then
-  const live = () => { const v = setDrift.value(Date.now()); return v && v.drift >= 0 ? { set: v.set, kn: v.drift, from: "the boat's live set and drift" } : null; };
+  // The boat's own set and drift (COG and SOG against heading and speed through the water) shows the
+  // water's movement only while the boat lies stopped, drifting with it: under way it is mostly the
+  // log's calibration error (and leeway under sail), along the heading. So it is taken only while the
+  // boat is stopped in the water (under 1 kn), and kept for when it goes on (up to 3 hours).
+  function sampleLive() {
+    const stw = getStw?.();
+    const v = setDrift.value(Date.now());
+    if (v && Number.isFinite(stw) && stw <= 1) {
+      const was = st.liveDrift;
+      st.liveDrift = { set: Math.round(v.set), kn: Math.round(v.drift * 100) / 100, t: now() };
+      if (!was || Math.abs(was.kn - st.liveDrift.kn) > 0.05 || Math.abs(((was.set - st.liveDrift.set + 540) % 360) - 180) > 3) changed();
+    }
+  }
+  const live = () => (st.liveDrift && now() - st.liveDrift.t < 3 * 3600
+    ? { set: st.liveDrift.set, kn: st.liveDrift.kn, from: `the boat's set and drift while lying stopped (${clock(st.liveDrift.t)})` } : null);
   function drift() {
     const marker = st.markerDrift ? { ...st.markerDrift, from: "the marker" } : null;
     switch (st.drift) {
@@ -145,9 +160,17 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, w
       const here = datumHist(hist, t);
       const name = { GL: "Gear line", TSR: "Track start", TSN: "Track start", PS: "Area centre", CS: "Area centre" }[st.type] ?? "Datum";
       f.push({ type: "Feature", properties: { k: "datum", t: name }, geometry: { type: "Point", coordinates: here } });
-      // the area, the gear line or the track, where its water is now
+      // the area, the gear line or the track, where its water is: searching, now; planning, when
+      // the search starts, and (faint) where the drift has taken it by the end, so the legs, moved
+      // on further the later they come, are seen to follow the water
       const o = patternOutline(st.run ? { ...params(), course: st.run.course } : params());
-      if (o) outline.push({ type: "Feature", properties: { gear: st.type === "GL" }, geometry: { type: "LineString", coordinates: o.map((v) => offset(here, v)) } });
+      const at = (tt, end = false) => ({ type: "Feature", properties: { gear: st.type === "GL", end },
+        geometry: { type: "LineString", coordinates: o.map((v) => offset(datumHist(hist, tt), v)) } });
+      if (o && P) {
+        outline.push(at(P.startT));
+        const tEnd = P.ground[P.ground.length - 1].t;
+        if (polar(between(datumHist(hist, P.startT), datumHist(hist, tEnd))).nm > 0.02) outline.push(at(tEnd, true));
+      } else if (o) outline.push(at(t));
       if (polar(between(st.datum, here)).nm > 0.005) {
         f.push({ type: "Feature", properties: { k: "was", t: `${st.datumFrom === "mob" ? "MOB" : "Datum"} ${clock(datumT())}` }, geometry: { type: "Point", coordinates: st.datum } });
         trail.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [st.datum, here] } });
@@ -326,7 +349,8 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, w
     $("sr-drift-note").textContent = st.drift === "none" ? "Fixed over the seabed: gear that has sunk, or a search of the ground itself."
       : d ? `Drifting ${String(Math.round(d.set) % 360).padStart(3, "0")}°T at ${d.kn.toFixed(1)} kn, from ${d.from}. The pattern moves with it.`
         : st.drift === "marker" ? (st.marker ? `Marker dropped at ${clock(st.marker.t)}: press At the marker now when alongside it again.` : "Drop a marker at the datum and press Marker dropped.")
-          : "No drift known yet: the pattern stays fixed over the ground until there is one.";
+          : st.drift === "live" ? "The boat's set and drift is taken only while the boat lies stopped in the water (under 1 kn through the water): under way it shows mostly the log's error. Stop for a minute or two to take it."
+            : "No drift known yet: the pattern stays fixed over the ground until there is one.";
     $("sr-datum").textContent = st.datum ? `${ddm(st.datum[1], "N", "S")} ${ddm(st.datum[0], "E", "W")}${st.datumFrom === "mob" ? " (MOB)" : ""}` : "not set";
     const dt = new Date(datumT() * 1000);
     $("sr-datum-time").value = st.datum ? new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
@@ -352,7 +376,10 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, w
     $("sr-save").disabled = !st.datum;
     $("sr-held").hidden = !(st.run && !on);
     if (P) {
-      $("sr-summary").innerHTML = `<b>${PATTERNS[st.type].name}</b>: ${P.legs.length} legs, ${P.nm.toFixed(1)} NM, ${fmtDur(P.hours * 3600)} at ${st.speed} kn`;
+      const d = drift();
+      const carried = d && d.kn > 0.02 ? d.kn * P.hours : 0;
+      $("sr-summary").innerHTML = `<b>${PATTERNS[st.type].name}</b>: ${P.legs.length} legs, ${P.nm.toFixed(1)} NM, ${fmtDur(P.hours * 3600)} at ${st.speed} kn` +
+        (carried >= 0.05 ? `<br>Drifting ${String(Math.round(d.set) % 360).padStart(3, "0")}°T ${d.kn.toFixed(1)} kn: the water, and the pattern with it, moves ${carried.toFixed(1)} NM by the end (Drift card)` : "");
     } else if (!st.datum) $("sr-summary").textContent = "Set the datum: the boat, the chart, or the MOB.";
     else $("sr-summary").innerHTML = `<b>${st.run.name}</b>: ${PATTERNS[st.type].name}, ${st.run.pts.length - 1} legs`;
   }
@@ -541,6 +568,7 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, w
     setInterval(tick, 15000);
     setInterval(record, 3000);
     setInterval(lookUpForecast, 10 * 60000);
+    setInterval(sampleLive, 5000);
   }
   setInterval(() => { if (st.run) status(); else if (st.datum && !picking) { summary(); draw(); } }, 5000);
   route.onChange(() => { summary(); status(); });

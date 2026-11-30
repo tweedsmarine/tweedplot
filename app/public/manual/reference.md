@@ -395,12 +395,12 @@ The pattern shows at once, dashed and with its legs numbered, with a summary at 
 
 **Drift**
 
-What is being searched for drifts with the water (and a person or boat with the wind too, as leeway), so a pattern fixed over the ground would leave it behind. TweedPlot lays the pattern out in the water and moves each waypoint on by the drift for the time the boat will reach it, so the route on the chart is the one to steer over the ground (it won't look square on the chart in a current: that's right). While searching the waypoints still to come are moved again every 15 seconds as the drift changes, and the datum is shown where it has drifted to, with a dotted line back to where it was at the **Datum time** (for a MOB, the time of the MOB).
+What is being searched for drifts with the water (and a person or boat with the wind too, as leeway), so a pattern fixed over the ground would leave it behind. TweedPlot lays the pattern out in the water and moves each waypoint on by the drift for the time the boat will reach it, so the route on the chart is the one to steer over the ground (it won't look square on the chart in a current: that's right). While planning, the area (or gear line, or track) is drawn where its water will be when the search starts, and faintly where the drift will have taken it by the end, and the summary says how far that is. While searching the waypoints still to come are moved again every 15 seconds as the drift changes, and the datum is shown where it has drifted to, with a dotted line back to where it was at the **Datum time** (for a MOB, the time of the MOB).
 
 **Drift from**:
 
-- **Best available** (the default): a marker's drift if you have one, else the boat's live set and drift, else the forecast current at the datum, else none;
-- **The boat's set and drift (live)**: from COG and SOG against heading and speed through the water (the Set and Drift readings), so it needs a heading and a log. Under sail it includes the boat's own leeway;
+- **Best available** (the default): a marker's drift if you have one, else the boat's set and drift taken while lying stopped, else the forecast current at the datum, else none;
+- **The boat's set and drift (live)**: from COG and SOG against heading and speed through the water, so it needs a heading and a log. It is only taken while the boat lies stopped in the water (under 1 kn through the water), drifting as the object does: under way it shows mostly the log's calibration error along the heading (and leeway under sail), which would push the pattern off. Stop for a minute or two to take it; it is kept for three hours;
 - **Forecast current at the datum**: a tidal stream diamond within 3 NM, else a loaded GRIB's current;
 - **A marker dropped at the datum**: press **Marker dropped** as a dan buoy, lifebuoy or smoke float goes in, and **At the marker now** when alongside it again a while later: the drift is worked out from where it went;
 - **Set it myself**: **Set** (the way it drifts, °T) and **Drift** (kn), current plus any leeway;
