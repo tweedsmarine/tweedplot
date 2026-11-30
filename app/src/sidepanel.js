@@ -116,6 +116,13 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
       store(KEY, data);
     }
     data.layouts[k] = clean(data.layouts[k], ITEMS);
+    // Planning and Environment with the panel on the left: its weather controls are always there
+    // (an earlier edit of the data panel could remove them, and the left panel was left empty)
+    if (workView()) {
+      const L = data.layouts[k];
+      const missing = preset(view(), useNow()).filter((s) => Object.hasOwn(WEATHER_SECTIONS, s.kind) && !L.some((x) => x.kind === s.kind));
+      if (missing.length) { L.push(...missing.map((s) => makeWeatherSection(s.kind))); store(KEY, data); }
+    }
     return data.layouts[k];
   }
   const save = () => store(KEY, data);
@@ -301,12 +308,12 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     pinnedPoint.innerHTML = "";
     body.innerHTML = "";
     const environment = view() === "env";
-    // Planning and Environment: the controls in the panel on the left (but in the data panel while
-    // its layout is being edited, where the weather sections can be moved and removed)
-    const toWork = workOn() && !editing;
+    // Planning and Environment: the controls in the panel on the left, and they stay there while the
+    // data panel's layout is edited (editing the data panel edits only the data panel)
+    const toWork = workOn();
     // that panel put away: its controls are put away with it (the plan back in the Route drawer), not
     // added to the data panel
-    const parked = workView() && workHidden[view()] && !editing;
+    const parked = workView() && workHidden[view()];
     if (toWork) workTop.append(envTabs, pinnedTime, pinnedPoint);
     else envHome.after(envTabs, pinnedTime, pinnedPoint);
     if (toWork) workSecs.after(envData);
@@ -339,9 +346,9 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
       sec.dataset.i = i;
       if (Object.hasOwn(WEATHER_SECTIONS, s.kind)) {
         if (parked) return;
-        if (editing) sec.innerHTML = `<h4><span class="sp-title">${esc(WEATHER_SECTIONS[s.kind])}</span><span class="sp-tools"><button data-act="up" title="Move up">▲</button><button data-act="down" title="Move down">▼</button><button data-act="del" title="Remove this section">✕</button></span></h4>`;
+        if (editing && !workView()) sec.innerHTML = `<h4><span class="sp-title">${esc(WEATHER_SECTIONS[s.kind])}</span><span class="sp-tools"><button data-act="up" title="Move up">▲</button><button data-act="down" title="Move down">▼</button><button data-act="del" title="Remove this section">✕</button></span></h4>`;
         sec.append(weatherElements[s.kind]);
-        if (s.kind === "weatherTime" && (view() === "plan" || root.classList.contains("weather-focus") || toWork) && !editing) pinnedTime.append(sec);
+        if (s.kind === "weatherTime" && (toWork || ((view() === "plan" || root.classList.contains("weather-focus")) && !editing))) pinnedTime.append(sec);
         else secHome(s).append(sec);
         return;
       }
@@ -687,7 +694,8 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
   function addSection(rect) {
     const graphics = GRAPHICS;
     const current = layout();
-    const weatherChoices = Object.entries(WEATHER_SECTIONS).filter(([kind]) => !current.some((s) => s.kind === kind)).map(([kind, label]) => `<button data-kind="${kind}">${label}</button>`).join("");
+    // (with the panel on the left, the weather controls are that panel's, not the data panel's to add)
+    const weatherChoices = workView() ? "" : Object.entries(WEATHER_SECTIONS).filter(([kind]) => !current.some((s) => s.kind === kind)).map(([kind, label]) => `<button data-kind="${kind}">${label}</button>`).join("");
     let html = `<div class="grp">Add a section</div><button data-kind="readings">Readings</button><button data-kind="marks">Marks ahead (route)</button><button data-kind="targets">AIS targets (closest by CPA)</button>${weatherChoices}<div class="grp">Graphics</div><div class="items">`;
     for (const [k, n] of graphics) if (ITEMS[k]) html += `<button data-g="${k}">${n}</button>`;
     html += `</div><div class="grp">History plot</div><div class="items">`;
