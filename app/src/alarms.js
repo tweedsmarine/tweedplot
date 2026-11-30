@@ -12,6 +12,7 @@ import { distNm, bearing } from "./instruments.js";
 import { ddm } from "./navmath.js";
 import { checkShallowWater } from "./depth-watch.js";
 import { lookAheadDefaults, lookAheadPath, lookAheadRing, positionErrorM } from "./lookahead.js";
+import { mobChartImage, MOB_SVG } from "./mobsymbol.js";
 
 const KEY = "racenav.alarms";
 const DEFAULTS = {
@@ -289,12 +290,14 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
   map.addSource("alarm-geo", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addLayer({ id: "alarm-mob-line", type: "line", source: "alarm-geo", filter: ["==", ["get", "k"], "mobline"],
     paint: { "line-color": "#d00000", "line-width": 2, "line-dasharray": [2, 1.5] } });
-  map.addLayer({ id: "alarm-mob", type: "circle", source: "alarm-geo", filter: ["==", ["get", "k"], "mob"],
-    paint: { "circle-radius": 9, "circle-color": "#ffcc00", "circle-stroke-color": "#d00000", "circle-stroke-width": 4 } });
+  // the MOB position: the person-in-the-water symbol, as on the MOB button (mobsymbol.js)
+  if (!map.hasImage("mob-sym")) map.addImage("mob-sym", mobChartImage(30), { pixelRatio: 2 });
+  map.addLayer({ id: "alarm-mob", type: "symbol", source: "alarm-geo", filter: ["==", ["get", "k"], "mob"],
+    layout: { "icon-image": "mob-sym", "icon-allow-overlap": true, "icon-ignore-placement": true } });
   // the MOB's name (as its library mark is named): kept on top of the other labels, so a track time
   // or a mark name gives way to it, and it stands in for the library mark's own label at the spot
   map.addLayer({ id: "alarm-mob-lbl", type: "symbol", source: "alarm-geo", filter: ["==", ["get", "k"], "mob"],
-    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 10],
+    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 16],
               "icon-allow-overlap": true, "icon-ignore-placement": false } });
   let mobLabelOnTop = false;
   const mobName = (m) => `MOB ${new Date(m.t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
@@ -404,6 +407,8 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
       toast(`Could not save or remove the MOB mark: ${error}`, 6000);
     }
   }
+  const mobSlot = $("mob-btn").querySelector(".mob-ic-slot");
+  if (mobSlot) mobSlot.innerHTML = MOB_SVG;
   $("mob-btn").onclick = () => (PRIMARY ? pressMob() : command("mob"));
 
   // Drop mark: a time-stamped mark at the boat's position, from any window. Unlike MOB it

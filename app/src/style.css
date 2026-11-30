@@ -3126,6 +3126,8 @@ html.work-on body { --side-lx: var(--work-w, 250px); }
 details.dcard.pinned > summary { cursor: default; }
 details.dcard.pinned > summary::before, html.ob-shell details.dcard.pinned > summary::after, details.dcard.pinned > summary::-webkit-details-marker { content: none; display: none; }
 
-/* the MOB button's symbol: the IMO event mark (SN.1/Circ.243: a square with a diagonal, "MOB" beside it) */
-#mob-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
-#mob-btn .mob-ic { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; }
+/* MOB: a person in the water (mobsymbol.js); Drop: the IMO event mark (SN.1/Circ.243: a square with a diagonal) */
+:is(#mob-btn, #drop-btn) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+#mob-btn .mob-ic-slot { display: contents; }
+#mob-btn .mob-ic { width: 1.45em; height: 1.45em; flex: none; }
+#drop-btn .evt-ic { width: 1.05em; height: 1.05em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; }
