@@ -3125,3 +3125,7 @@ html.work-on body { --side-lx: var(--work-w, 250px); }
 /* a card that is always open (Search drawer's top card): no fold arrow, its heading not a button */
 details.dcard.pinned > summary { cursor: default; }
 details.dcard.pinned > summary::before, html.ob-shell details.dcard.pinned > summary::after, details.dcard.pinned > summary::-webkit-details-marker { content: none; display: none; }
+
+/* the MOB button's symbol: the IMO event mark (SN.1/Circ.243: a square with a diagonal, "MOB" beside it) */
+#mob-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+#mob-btn .mob-ic { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; }

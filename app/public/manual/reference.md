@@ -335,7 +335,7 @@ TweedPlot keeps a record of the boat's readings for nowcasting: watching the bar
 
 **Man overboard**
 
-Press **MOB** (or **Ctrl+M**) the moment someone goes over. It works with one press and no confirmation: a mistaken press costs little, a delayed one may not. The button is an ordinary one until then, and turns red while the MOB is in force: on a bridge display red is kept for alarms (IMO MSC.191(79), IEC 62288), so a button that is always red would read as an alarm that never ends. Clearing a MOB asks twice: **Clear MOB** turns into **Sure?** for four seconds, and a second press clears it.
+Press **MOB** (the button with the IMO event-mark symbol, a square with a diagonal; or **Ctrl+M**) the moment someone goes over. It works with one press and no confirmation: a mistaken press costs little, a delayed one may not. The button is an ordinary one until then, and turns red while the MOB is in force: on a bridge display red is kept for alarms (IMO MSC.191(79), IEC 62288), so a button that is always red would read as an alarm that never ends. Clearing a MOB asks twice: **Clear MOB** turns into **Sure?** for four seconds, and a second press clears it.
 
 TweedPlot marks the boat's position (or where it was put when planning) and raises an alarm that shows the time since, and the bearing and distance back to the position, updated every second, with a line from the boat to it on the chart. A red **Man overboard** section comes up in the data panel, under the own-ship readings:
 
