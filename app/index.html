@@ -792,7 +792,7 @@
         <div class="wx-note">The Instruments view is one screen of single readings. Drag a tile to move it (under another tile it lines up with that tile's column), drag its corner to size it, click it to change the reading.</div>
         <div class="wx-row"><select id="mon-new-view" title="What the new window shows"></select><button id="mon-new" title="Open another window for another screen (drag it there, then Full screen). Open as many as you like.">New monitor window</button></div>
         <ul id="mon-list" class="list"></ul>
-        <div class="wx-note">A monitor window is another copy of TweedPlot for another screen. It can show any view, and keeps its own colours (day, dusk or night), view and position, so each screen can suit where it is. Alarms show in every window and can be silenced in any; MOB, Drop and the anchor watch work from any window. Monitor windows reopen where you left them when TweedPlot starts.</div>
+        <div class="wx-note">A monitor window is another copy of TweedPlot for another screen. It can show any view, and keeps its own colours (day, dusk or night), view and position, so each screen can suit where it is. Alarms show in every window and can be silenced in any; MOB, Event and the anchor watch work from any window. Monitor windows reopen where you left them when TweedPlot starts.</div>
         <h3>History</h3>
         <div class="wx-row"><label class="grow" title="How long the history of each reading is kept (wind, pressure, temperatures, speeds, depth)">Keep history for</label><select id="hist-keep"></select><button id="hist-clear" title="Forget the history recorded so far">Clear</button></div>
         <div id="hist-info" class="wx-note"></div>
@@ -925,7 +925,7 @@
     </div>
     <button id="anchor-btn" aria-label="Drop anchor" title="Drop anchor at the bow and watch it (then drag the anchor to where it lies)">
       <svg viewBox="0 0 34 24"><path class="arr-dn" d="M5 4v15M1.5 15.5 5 19l3.5-3.5"/><path class="arr-up" d="M5 20V5M1.5 8.5 5 5l3.5 3.5"/><circle cx="22" cy="5" r="2"/><path d="M22 7v13M18 10h8M15 14a7 7 0 0 0 14 0"/></svg></button>
-    <button id="drop-btn" title="Drop a mark at the boat's position now, stamped with the time (no alarm): an event mark"><svg class="evt-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17"/><path d="M3.5 20.5L20.5 3.5"/></svg><span>Drop</span></button>
+    <button id="drop-btn" title="Event mark: a mark at the boat's position now, stamped with the time (no alarm). E"><svg class="evt-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17"/><path d="M3.5 20.5L20.5 3.5"/></svg><span>Event</span></button>
     <div id="inst-views" role="group" aria-label="Go to another view">
       <button type="button" data-view-select="nav" title="Navigation view (F2)">Navigation</button>
       <button type="button" data-view-select="plan" title="Planning view (F3)">Planning</button>
@@ -974,7 +974,7 @@
     <aside id="side" aria-label="Data panel" hidden>
       <div class="sp-grip" title="Drag for a narrow, normal or wide panel"></div>
       <header class="sp-head"><span class="sp-status"></span><button class="sp-edit" title="Edit the panel: add, move and remove readings">✎</button><button class="sp-hide" title="Hide the panel to a line under the chart (O)">⟩</button></header>
-      <!-- MOB, Drop and the anchor at the top in every view with the panel (sidepanel.js moves them here) -->
+      <!-- MOB, Event and the anchor at the top in every view with the panel (sidepanel.js moves them here) -->
       <div class="sp-actions"></div>
       <!-- the views as icons, and the chart detail on the same row -->
       <div class="sp-viewbar">
@@ -1206,7 +1206,7 @@
         <div class="wx-row"><label class="grow" for="set-use" title="What the boat is mostly for: Fishing shows the shoot and haul buttons and own soundings in the toolbar">Use</label>
               <select id="set-use"><option value="" disabled hidden>Choose…</option><option value="cruise">Cruising</option><option value="fish">Fishing</option><option value="race">Racing</option></select></div>
             <div class="wx-row"><label class="grow" title="The Record soundings button shows in the toolbar in Fishing; tick to show it whatever the use"><input id="set-rec-all" type="checkbox" /> Record soundings button in every use</label></div>
-            <div class="wx-row"><label class="grow" title="A button beside MOB and Drop that drops anchor, and weighs it when anchored. Without it: right-click the chart, the K key, or Alarms › Anchor watch"><input id="set-anchor-btn" type="checkbox" /> Anchor button beside MOB and Drop</label></div>
+            <div class="wx-row"><label class="grow" title="A button beside MOB and Event that drops anchor, and weighs it when anchored. Without it: right-click the chart, the K key, or Alarms › Anchor watch"><input id="set-anchor-btn" type="checkbox" /> Anchor button beside MOB and Event</label></div>
             <div class="wx-row"><span class="grow">Start-up questions</span><button id="set-welcome" type="button">Show the welcome screen</button></div>
             <h3>Number-key marks</h3>
             <p class="settings-note">Keys 1 to 0 each drop a mark at the boat in one press, with the symbol, colour and name set here (the time is added to the name). They work in every use, in the Library group "Number-key marks". A key set to none does nothing.</p>

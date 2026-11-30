@@ -1,4 +1,4 @@
-// The OpenBridge frame round the chart: a top bar across the window (menu, view name, MOB, Drop and
+// The OpenBridge frame round the chart: a top bar across the window (menu, view name, MOB, Event and
 // the anchor, clock, colours), the navigation menu that opens the drawers, and the brilliance menu
 // (palette and brightness). OpenBridge web components (@oicl/openbridge-webcomponents, AGPL-3.0;
 // see THIRD-PARTY-NOTICES.md). The drawers themselves are the same as before: the menu opens them
@@ -119,7 +119,7 @@ export function setupOpenBridgeShell() {
     `<div id="ob-disp" role="group" aria-label="Chart detail"></div></div>` +
     `<div slot="alerts" id="ob-actions"></div><obc-clock slot="clock" show-date></obc-clock>`;
   setupOpenBridgeAlerts(bar.querySelector("#ob-actions"));
-  // the day/night palette beside the alerts, then Drop and the anchor, then MOB on its own beside the
+  // the day/night palette beside the alerts, then Event and the anchor, then MOB on its own beside the
   // clock (sidepanel.js puts those three in that order): not the top bar's own dimming button, which
   // sits after everything in the alerts area
   bar.showDimmingButton = false;
@@ -130,7 +130,7 @@ export function setupOpenBridgeShell() {
   dim.innerHTML = "<obi-palette-day-night-iec></obi-palette-day-night-iec>";
   bar.querySelector("#ob-actions").append(dim);
   bar.querySelector("#ob-disp").append(...document.querySelectorAll("#side .sp-disp, #side .sp-std"));
-  bar.tall = true; // the taller bar: room for MOB, Drop and the anchor at a safe size
+  bar.tall = true; // the taller bar: room for MOB, Event and the anchor at a safe size
   document.body.prepend(bar);
   const clock = bar.querySelector("obc-clock");
   const tick = () => { clock.date = new Date().toISOString(); };

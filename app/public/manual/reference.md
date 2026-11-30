@@ -24,7 +24,7 @@ This manual is for anyone who plans a passage and then makes it: racing and crui
 
 - **Bold** is a label you can see on the screen: a button, a tick box, a card.
 - **Chart › Layers › Own ship** is a path: open the Chart drawer, then the Layers card, then find the Own ship group.
-- *Top bar*: the bar across the top of the window, with ☰, the views, the alerts, MOB and Drop. *Drawer*: the panel that opens at the left of the chart when you choose one from ☰. *Card*: a titled part of a drawer that opens and closes.
+- *Top bar*: the bar across the top of the window, with ☰, the views, the alerts, Event and MOB. *Drawer*: the panel that opens at the left of the chart when you choose one from ☰. *Card*: a titled part of a drawer that opens and closes.
 - *Toolbar*: the strip of buttons down the chart's left edge.
 - *Data panel*: the column of readings beside the chart.
 - *Dock*: the wide panel under the chart for tables and graphs.
@@ -106,7 +106,7 @@ Nothing covers the chart. The top bar, the open drawer, the toolbar, the data pa
 
 | Where | What | How to use it |
 | --- | --- | --- |
-| Across the top | **The top bar**: the menu, the views, the chart detail, the alerts, MOB, Drop and the anchor, the colours and the clock | See *The top bar* below. It is the same in every view |
+| Across the top | **The top bar**: the menu, the views, the chart detail, the alerts, the colours, Event and the anchor, MOB and the clock | See *The top bar* below. It is the same in every view |
 | Left, when open | **The drawer** that is open | Open one from the ☰ menu (the menu itself has no key). Most drawers can also be opened straight away with a letter key, given beside each in *The drawers* below; Targets and fleets has none. The chart narrows while it is open. **?** in its title bar opens the manual at its section; **✕** or **Esc** closes it. One drawer is open at a time |
 | Chart's left edge | **The toolbar**: a strip of buttons, outside the chart | See *The toolbar* below. Hover a button for what it does and its key |
 | Middle | **The chart** | Drag to pan, scroll to zoom. Click a light, buoy, target or area for its details. With a details box open, a click on the open chart (water, an area, a line) only closes it; a click on a light, buoy, target, mark or station closes it and opens that one's. Right-click for the chart menu |
@@ -127,7 +127,7 @@ From left to right:
 | {icon:view-nav} {icon:view-plan} {icon:view-env} {icon:view-inst} | **The views** | Navigation, Planning, Environment and Instruments. The one in use is underlined; hover for its name. Also **F2**, **F3**, **F6**, **F4** |
 | | **Chart detail** | **Base**, **Standard** or **All** for this view (see *Chart display*). **Std** appears beside it when the view isn't on Standard: one press puts it back |
 | | **The alerts** | The most important alert not yet acknowledged, as a message, and the alert button: the number in force and the highest level (alarm, warning, caution), flashing while any is unacknowledged. Click it for the list of active alerts, each with **Acknowledge**, and a way to the alarm settings. See *Alarms* |
-| | **MOB**, **Drop** and the anchor | In the top bar in every view. **MOB** marks the man overboard position at once; **Drop** puts a mark at the boat; the anchor button (if turned on in Settings › Display) drops anchor at the bow, pressed twice when anchored weighs it. See *MOB, Drop and anchoring* |
+| | **MOB**, **Event** and the anchor | In the top bar in every view. **MOB** marks the man overboard position at once; **Event** puts an event mark at the boat; the anchor button (if turned on in Settings › Display) drops anchor at the bow, pressed twice when anchored weighs it. See *MOB, Drop and anchoring* |
 | | **Colours** (the sun) | The colour schemes for the light (bright, day, dusk, night) and the brightness. Also **N**, which steps through them, and Settings › Display › Colours |
 | | **The clock** | UTC. Local time is in the data panel |
 
@@ -203,7 +203,7 @@ Choose a view in the top bar, from ☰, with its key, or with the toolbar's View
 **Monitor windows.** **Data panel and instruments › New monitor window** opens another full TweedPlot window for another screen, showing any view you choose. Open as many as you like: the Navigation view on two bridge displays, the Instruments view at the helm, Planning at the chart table. Drag each window to its screen and press **Full screen** (F11).
 
 - Each window has its own view, colours (day, dusk, night), size and position. Monitor windows reopen where you left them when TweedPlot starts.
-- Live data, alarms, marks, routes and the library are shared. Any window can acknowledge an alarm, press **MOB** or **Drop**, set or clear the anchor watch, and pan and zoom its own chart. A mark or route saved in one window appears in every other within a moment, and the route being edited in the Route drawer is shown and followed in every window. Keep the route editing to one window at a time, normally the Planning window.
+- Live data, alarms, marks, routes and the library are shared. Any window can acknowledge an alarm, press **MOB** or **Event**, set or clear the anchor watch, and pan and zoom its own chart. A mark or route saved in one window appears in every other within a moment, and the route being edited in the Route drawer is shown and followed in every window. Keep the route editing to one window at a time, normally the Planning window.
 - Closing a monitor window closes only that window. Closing the main window closes the whole program.
 - Each window can be closed, minimised, maximised and restored with the normal window buttons.
 - The main window does the work that must happen once, whatever the number of windows: it checks the alarms, plays their sound, and keeps the MOB and the anchor watch. Keep it open.
@@ -255,7 +255,7 @@ From top to bottom:
 
 **Narrow screens.** On a screen under 1000 pixels wide (a tablet, or a small window) a panel beside the chart would leave too little chart, so the line under the chart stays and **O** (or **⟨ Panel**) slides the panel over the chart's edge; ⟩ or O puts it away again. That is the only time the panel covers the chart.
 
-**Hide it** with **O**, the panel button in the toolbar or **⟩**. Hidden, the panel leaves one line under the chart: HDG, COG, SOG, depth, position and time, and **⟨ Panel** to bring it back (MOB and Drop stay in the top bar). When the readings are wider than the room (a narrow window, or the wide Environment panel) their type shrinks a little, to 60 %, so the position and time are not cut off; below that the line scrolls sideways. Each window remembers for each view whether its panel is shown. A new MOB brings the panel back. In a view without a chart (Instruments, Live data) there is no data panel; the top bar, with MOB, Drop and the alerts, is still there.
+**Hide it** with **O**, the panel button in the toolbar or **⟩**. Hidden, the panel leaves one line under the chart: HDG, COG, SOG, depth, position and time, and **⟨ Panel** to bring it back (MOB and Event stay in the top bar). When the readings are wider than the room (a narrow window, or the wide Environment panel) their type shrinks a little, to 60 %, so the position and time are not cut off; below that the line scrolls sideways. Each window remembers for each view whether its panel is shown. A new MOB brings the panel back. In a view without a chart (Instruments, Live data) there is no data panel; the top bar, with MOB, Drop and the alerts, is still there.
 
 **Edit it** with **✎** (or **Data panel and instruments › Edit the data panel**; **Reset this layout** beside it goes back to the starting layout). Each section gets ▲ ▼ to move it, **1 col / 2 col** for one or two columns, **∿** for trend lines, **＋ −** for a graphic's height (or how many marks or targets a list shows), ✕ to remove it, and a box for its name. Click a reading to change it, move it or remove it; **+ Add a reading** adds one at the end; its **Graphics** at the bottom (wind dial, compass, rudder angle, highway, sounder history) go in as a section of their own just below. At the bottom, **+ Add a section** adds a section of readings, the marks ahead, the AIS targets, a graphic (the same ones) or a history plot. **Reset** goes back to the starting layout for this view and Use. **Done** finishes. Your changes are kept for that view and Use, and are shared by every window.
 
@@ -329,9 +329,9 @@ TweedPlot keeps a record of the boat's readings for nowcasting: watching the bar
 - **Pressure** shows its change over the last three hours, in hPa and in the shipping forecast's words: steady (less than 0.1 hPa), rising or falling slowly (0.1 to 1.5), rising or falling (1.6 to 3.5), quickly (3.6 to 6) and very rapidly (more than 6). It turns amber when falling quickly or faster. **Pressure 3 h** in the Weather group is the same change as a single reading (amber falling quickly, red very rapidly). It needs three hours of record. As a rule of thumb, a fall of 3 hPa or more in three hours means a front or low close by and wind to come.
 - Pressure, air temperature, humidity and water temperature are also single readings in the Weather group.
 
-## MOB, Drop and anchoring
+## MOB, Event and anchoring
 
-**Drop**, the optional **anchor** button and **MOB** are in the top bar, in every view (the Instruments and Live data views too), whether the data panel is shown or hidden: after the alerts and the day/night palette, **Drop** and the anchor, then **MOB** on its own, set apart, beside the clock, so it is always in the same place at the edge of the screen and isn't pressed for the alert button beside it. They are in every window, and work the same from any of them.
+**Event**, the optional **anchor** button and **MOB** are in the top bar, in every view (the Instruments and Live data views too), whether the data panel is shown or hidden: after the alerts and the day/night palette, **Event** and the anchor, then **MOB** on its own, set apart, beside the clock, so it is always in the same place at the edge of the screen and isn't pressed for the alert button beside it. They are in every window, and work the same from any of them.
 
 **Man overboard**
 
@@ -349,15 +349,15 @@ If the person isn't in sight, **Search from MOB** at the foot of the section lay
 
 Bearing and range to the MOB are also readings you can add anywhere (the Man overboard group). The data panel is shown again if it was hidden, and the section goes when the MOB is cleared. Every window shows the same readings for as long as the MOB is set, and the MOB can be cleared in any window. The position is also saved as a library mark in the group "MOB". **Clear MOB** in the alerts, pressed twice, ends it.
 
-**Drop mark**
+**Event mark**
 
-The **Drop** button (or **E**), with the IMO event-mark symbol (a square with a diagonal: an ECDIS's *event mark*), marks the boat's position now and stamps it with the time, as a library mark named "Drop hh:mm:ss" in the group "Drops". Use it for a fish, a pot, a floating object or a depth change. Unlike MOB it raises no alarm and changes no view or reading. The mark shows in the Library at once, in every window.
+The **Event** button (or **E**), with the IMO event-mark symbol (a square with a diagonal), marks the boat's position now and stamps it with the time, as an ECDIS's event mark: a library mark named "Event hh:mm:ss" in the group "Event marks" (marks made before it was renamed from Drop stay in "Drops"; the fishing log's own entries, Library › Log, are something else). Use it for a fish, a pot, a floating object or a depth change. Unlike MOB it raises no alarm and changes no view or reading. The mark shows in the Library at once, in every window.
 
 **Anchoring and the anchor alarm**
 
 The anchor is a mark you drop, drag to where it really lies, and watch: the **anchor alarm** (anchor watch, drag alarm) sounds if the bow goes outside its swing circle.
 
-1. **Drop it.** Press the **anchor button** (beside **Drop**: ↓ and an anchor; it's optional, turn it on in Settings › Display › **Anchor button beside MOB and Drop**), or **K**, or right-click the chart and choose **Drop anchor here**. From the button it goes at the bow: the GPS position moved forward along the heading by the antenna's distance from the bow, and across by its offset from the centreline (Settings › Vessel; the antenna of the receiver in use). From the menu it goes where you clicked. The anchor symbol (orange) and its swing circle (dashed) appear, and a dotted line joins the anchor to the bow.
+1. **Drop it.** Press the **anchor button** (beside **Event**: ↓ and an anchor; it's optional, turn it on in Settings › Display › **Anchor button beside MOB and Event**), or **K**, or right-click the chart and choose **Drop anchor here**. From the button it goes at the bow: the GPS position moved forward along the heading by the antenna's distance from the bow, and across by its offset from the centreline (Settings › Vessel; the antenna of the receiver in use). From the menu it goes where you clicked. The anchor symbol (orange) and its swing circle (dashed) appear, and a dotted line joins the anchor to the bow.
 2. **Put it where it lies.** You can rarely press the button at the moment the anchor goes down. During the pull test, drag the anchor on the chart: the readout says how far it is from the bow and on what bearing ("34 m at 012°T from the bow"). Or type it on the anchor's card: **30 m at 012°T from the bow** (**Dead ahead** fills in the heading), then **Move the anchor there**.
 3. **Set the swing circle.** On the card, type the **Radius**, or the **Scope** (chain or rode out) and press **Radius = scope**: the bow can't swing further from the anchor than the rode is long. The circle is round the anchor, and the anchor alarm measures from the **bow**, as the anchor was placed: the GPS position moved forward along the heading by the antenna's distance from the bow (Settings › Vessel › Position and GPS antenna; with that unset, or no heading, it measures from the GPS antenna). The anchor alarm sounds when the bow goes outside the circle, with its own sound (Alarms › Sound › **Anchor alarm sound**). It is a watchdog alarm: acknowledged, it sounds again after the watchdog time while the bow is still outside. Typed or spun numbers on the card take effect when you stop changing them.
 4. **Note the anchorage.** The card also keeps the **Name**, the **Bottom** (sand, mud, clay, shingle, weed, shell, rock, coral), the **Holding** (1 poor to 5 excellent) and **Notes**, with the depth and time it was dropped.
@@ -1607,7 +1607,7 @@ Laylines and the tacking cone are not drawn in the Fishing use. Everything else 
 
 **Data panel side** puts the data panel to the right of the chart (to begin with) or the left.
 
-**Anchor button beside MOB and Drop** (off to begin with) adds the anchor button to the data panel. Without it, drop and weigh anchor from the right-click menu, **K** or Alarms › Anchor watch.
+**Anchor button beside MOB and Event** (off to begin with) adds the anchor button to the data panel. Without it, drop and weigh anchor from the right-click menu, **K** or Alarms › Anchor watch.
 
 **Welcome screen.** The first time TweedPlot starts it asks what the boat is mostly for and sets the Use from the answer; **Not now** leaves the Use unset. **Show the welcome screen** opens it again.
 
@@ -1677,7 +1677,7 @@ Single keys (letters, Space, the brackets) work whenever you aren't typing in a 
 | The routing hugs a point | A mark without its own radius uses the arrival radius: give offshore waypoints a radius of a mile or more |
 | ECMWF download slow or huge | ECMWF publishes whole-globe fields: choose fewer fields, a shorter forecast or a longer time step. 0.1° is much larger per field than 0.25°; requested global fields are cached (up to 5 GiB) and reused for later area requests |
 | Saildocs reply too big | Coarser grid, fewer fields, shorter forecast, smaller area |
-| MOB, Drop or the readings have gone | The data panel is hidden: they are on the line under the chart. **O**, or **⟨ Panel**, brings the panel back |
+| MOB, Event or the readings have gone | The data panel is hidden: they are on the line under the chart. **O**, or **⟨ Panel**, brings the panel back |
 | A toolbar button described here isn't there | Shoot, Haul and Own soundings show in the Fishing use only: Settings › Display › Use |
 | Laylines don't show | They aren't drawn in the Fishing use, or without a wind (live, or a loaded GRIB), or without a next mark or Go to |
 | The data panel or time controls have gone | Open the data panel with **O** or **⟨ Panel**, then open its **Forecast time** section |

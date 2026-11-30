@@ -57,6 +57,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Ensemble | Many runs of one model from slightly different starts; their spread shows the forecast's uncertainty |
 | ETA, TTG | Estimated time of arrival; time to go |
 | ETOPO | NOAA's world relief model, used for depth shading away from New Zealand |
+| Event mark | A mark at the boat's position, stamped with the time, from the **Event** button (or **E**): an ECDIS's event mark (IMO SN.1/Circ.243: a square with a diagonal). Saved in the Library group "Event marks". Not the fishing log's events |
 | Exchange set | The folder (ENC_ROOT and its catalogue) in which ENC cells and their updates are delivered |
 | Failover | Changing automatically to another source of data when the one in use goes quiet |
 | Fetch | The distance of open water the wind blows over, which limits wave growth |
@@ -165,7 +166,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Territorial sea | The sea within 12 NM of the baseline, part of the country |
 | TimeZero | A commercial chart plotter program; TweedPlot imports its marks, routes, tracks and personal bathymetry |
 | Toolbar | The strip of buttons down the chart's left edge |
-| Top bar | The bar across the top of the window: ☰ (the drawers), the views, the clock, the alerts, MOB and Drop |
+| Top bar | The bar across the top of the window: ☰ (the drawers), the views, the clock, the alerts, Event and MOB |
 | Topo50 | LINZ's 1:50,000 topographic map series, the source of the detailed coastline and the sheet layout of the high-resolution depths |
 | Tp | Peak wave period: the period of the most energetic waves |
 | Track spacing | In a search pattern, the distance between legs: how far either side the object would be seen, halved in poor conditions |

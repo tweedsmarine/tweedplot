@@ -4,7 +4,7 @@
 // always in the same place).
 //
 //  - a status line: view, live/paused/replay, orientation, motion, display scale;
-//  - MOB, Drop and Anchor;
+//  - MOB, Event and Anchor;
 //  - the own-ship block (always there): HDG, COG, SOG, STW, depth, position, local and UTC time;
 //  - a MOB section while a MOB is set;
 //  - sections that change with the view (Navigation, Planning) and the Use (Cruising, Fishing,
@@ -224,7 +224,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
   side.querySelector(".sp-hide").onclick = toggle;
   strip.querySelector(".ss-show").onclick = toggle;
 
-  // MOB, Drop and Anchor go where the panel is: in it, on its line under the chart, or back over
+  // MOB, Event and Anchor go where the panel is: in it, on its line under the chart, or back over
   // the screen in the views without a chart. (The alerts are only in the top bar: obalerts.js.)
   const chrome = ["mob-btn", "drop-btn", "anchor-btn"].map($).filter(Boolean);
   const cursorEl = $("cursor");
@@ -236,7 +236,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     // with the OpenBridge frame: always in the top bar
     const ob = document.getElementById("ob-actions");
     const where = ob ?? (on ? actions : line ? strip.querySelector(".ss-actions") : home);
-    // in the top bar: Drop, the anchor, then MOB apart from them, beside the clock
+    // in the top bar: Event, the anchor, then MOB apart from them, beside the clock
     for (const b of ob ? [...chrome.slice(1), chrome[0]] : chrome) put(b, where);
     // the cursor's position, depth and bearing and range from the boat: off the chart too
     put(cursorEl, on ? cursorSlot : line ? strip.querySelector(".ss-cursor") : home);

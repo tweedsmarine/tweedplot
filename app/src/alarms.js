@@ -411,18 +411,19 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
   if (mobSlot) mobSlot.innerHTML = MOB_SVG;
   $("mob-btn").onclick = () => (PRIMARY ? pressMob() : command("mob"));
 
-  // Drop mark: a time-stamped mark at the boat's position, from any window. Unlike MOB it
-  // raises no alarm and changes nothing on screen.
+  // Event mark (an ECDIS's event mark): a time-stamped mark at the boat's position, from any
+  // window. Unlike MOB it raises no alarm and changes nothing on screen. In the group "Event marks"
+  // (not "Events": those are the fishing log's, Library › Log); older ones stay in "Drops".
   $("drop-btn").onclick = async () => {
     const p = getBoat().pos ?? [map.getCenter().lng, map.getCenter().lat];
     const when = new Date();
     try {
-      await invoke("mark_save", { mark: { name: `Drop ${when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`,
-        lat: p[1], lon: p[0], kind: "waypoint", group: "Drops", notes: `Mark dropped ${when.toISOString()}` } });
-      toast("Mark dropped", 2500);
+      await invoke("mark_save", { mark: { name: `Event ${when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`,
+        lat: p[1], lon: p[0], kind: "waypoint", group: "Event marks", notes: `Event mark ${when.toISOString()}` } });
+      toast("Event mark saved", 2500);
       onMobMarkDeleted(); // refreshes the library and the marks on the chart
     } catch (error) {
-      toast(`Could not drop the mark: ${error}`, 6000);
+      toast(`Could not save the event mark: ${error}`, 6000);
     }
   };
   if (mob) { $("mob-btn").classList.add("on"); }
@@ -584,7 +585,7 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
     $("al-volume").value = Math.round(s.volume * 100);
     $("anc-radius").value = s.anchorM;
     $("anc-drop").textContent = s.anchor ? "Weigh anchor" : "Drop anchor";
-    if (!s.anchor) $("anc-state").textContent = "Off. Drop anchor (here, the anchor button beside MOB and Drop, or right-click the chart), then drag the anchor to where it lies and set its swing radius on its card.";
+    if (!s.anchor) $("anc-state").textContent = "Off. Drop anchor (here, the anchor button beside MOB and Event, or right-click the chart), then drag the anchor to where it lies and set its swing radius on its card.";
     $("anchor-btn")?.classList.toggle("on", !!s.anchor);
     window.dispatchEvent(new Event("racenav-anchor-watch"));
     const air = getAirDraft();

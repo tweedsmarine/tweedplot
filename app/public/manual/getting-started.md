@@ -14,7 +14,7 @@ The chart has the middle of the screen. Nothing is drawn over it: everything els
 - **The views**: {icon:view-nav} Navigation, {icon:view-plan} Planning, {icon:view-env} Environment and {icon:view-inst} Instruments. Hover one for its name; the one in use is underlined.
 - **Chart detail**: **Base**, **Standard** or **All**, as on an ECDIS. **Std** appears beside it when you are not on Standard, and puts it back in one press.
 - **The alerts**: the alert button in the top bar, with the number of alarms and warnings in force. Click it for the list, where **ACK** stops the sound.
-- **MOB** and **Drop** (a mark at the boat), and the anchor button if you turn it on (Settings › Display). They are in the top bar in every view.
+- **MOB** and **Event** (an event mark at the boat), and the anchor button if you turn it on (Settings › Display). They are in the top bar in every view.
 - **The colours**: the sun button opens day, dusk and night colours, and the brightness.
 - **The clock**: the time in UTC. Local time is in the data panel.
 
@@ -123,7 +123,7 @@ Your own depth soundings build up into a seabed, as on Olex or TimeZero.
 | T | Target list |
 | N | Colours: day, dusk, night |
 | U | North up |
-| E | Drop a mark at the boat |
+| E | Event mark at the boat |
 | D | Record soundings on or off |
 | K | Drop anchor (twice when anchored: weigh it) |
 | Ctrl+M | Man overboard |

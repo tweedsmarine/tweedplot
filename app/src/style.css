@@ -2775,6 +2775,10 @@ html.ob-shell .ask h3, html.ob-shell .float-win :is(h3, h4) { text-transform: no
    top bar's height doesn't push them down (the page under the top bar starts 44 px down) */
 html.ob-shell :is(.ctx, .isel-list, .hist-float, .float-win) { position: fixed; }
 html.ob-shell .ctx button { min-height: 32px; }
+/* the "how to reach the mark" choices: a column for the tick, so it never sits on the text */
+html.ob-shell .ctx button.rnd-item { padding-left: 36px; }
+html.ob-shell .ctx button.rnd-item.on::before { left: 14px; top: 50%; transform: translateY(-50%); }
+html.ob-shell .ctx button.rnd-item.on { font-weight: 600; }
 /* a check box or toggle and its words: the words wrap beside it */
 html.ob-shell label.ob-check { display: inline-flex; align-items: center; gap: 0; }
 html.ob-shell .wx-row > label.ob-check.grow { display: flex; }

@@ -19,7 +19,7 @@ const hhmm = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit",
 const icon = (a, slot) =>
   `<obc-alert-icon slot="${slot}" alerttype="${TYPE[a.level] ?? "warning"}" ${a.acked ? "acknowledged" : ""} active></obc-alert-icon>`;
 
-/** `slot`: the top bar's alerts area, where the message and the button go (before MOB, Drop and the anchor). */
+/** `slot`: the top bar's alerts area, where the message and the button go (before Event, the anchor and MOB). */
 export function setupOpenBridgeAlerts(slot) {
   const msg = document.createElement("obc-topbar-message-item");
   msg.id = "ob-alert-msg";

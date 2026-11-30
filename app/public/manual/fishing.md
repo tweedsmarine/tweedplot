@@ -124,7 +124,7 @@ Fresher water is lighter and floats on saltier. Its edge is a **salinity front**
 
 - Compare the satellite temperature (MUR) with the boat's water temperature. The difference, usually a degree or less, is your *calibration* for the day; it lets you read the rest of the chart in the boat's own numbers.
 - Work the edge: run along the break, not across it, and cross it to find the best side.
-- Press **Drop** to put a mark at the boat's position, stamped with the time, when something works. At the end of the season your marks are your own fishing atlas.
+- Press **Event** to put a mark at the boat's position, stamped with the time, when something works. At the end of the season your marks are your own fishing atlas.
 
 **Afterwards**
 
