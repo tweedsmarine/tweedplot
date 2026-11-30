@@ -11,6 +11,7 @@ import { CHANNELS as HIST, sample as histSample, renderHistoryTile, openHistoryC
 import { depthFresh, depthHistoryV } from "./depth-watch.js";
 import { setDrift } from "./setdrift.js";
 import "@oicl/openbridge-webcomponents/dist/navigation-instruments/rudder/rudder.js";
+import { rudderScale, rudderZone } from "./rudderscale.js";
 
 const KEY = "racenav.instruments";
 const STALE_S = 10;
@@ -194,7 +195,10 @@ ITEMS.WDIAL = { label: "Wind", unit: "", group: "Graphic", live: true, graphic: 
 ITEMS.COMPASS = { label: "Compass", unit: "", group: "Graphic", live: true, graphic: true,
   get: (c) => (c.v.heading == null && c.v.cog == null ? null : { hdg: c.v.heading, cog: c.v.cog, btw: c.wp?.btw }), fmt: compassRose };
 // the rudder angle (RSA, Signal K steering.rudderAngle) on OpenBridge's rudder instrument:
-// + = to starboard, ±45° full scale (most rudders stop at 35°), with the angle in figures under it
+// + = to starboard, its ends at the boat's hard stops (±45° until they are set), with the angle in figures under it
+// the boat's rudder stops and the autopilot's soft limits (Settings › Vessel › Rudder): the instrument's ends and arcs
+let rudderLimits = {};
+window.addEventListener("racenav-vessel-profile", (e) => { rudderLimits = e.detail?.rudder ?? {}; });
 ITEMS.RUDDER = { label: "Rudder angle", unit: "°", group: "Graphic", live: true, graphic: true,
   get: (c) => c.v.rudder ?? null,
   render(host, a) {
@@ -202,16 +206,21 @@ ITEMS.RUDDER = { label: "Rudder angle", unit: "°", group: "Graphic", live: true
     if (!el) {
       host.innerHTML = `<div class="rud-wrap"><div class="rud-arc"><obc-rudder variant="bar"></obc-rudder></div><div class="rud-num"></div></div>`;
       el = host.querySelector("obc-rudder");
-      el.maxAngle = 45;
       el.showLabels = true;
     }
+    // the ends at the larger hard stop, caution from each soft limit to its stop (rudderscale.js)
+    const sc = rudderScale(rudderLimits);
+    const scKey = JSON.stringify(sc);
+    if (el._scKey !== scKey) { el._scKey = scKey; el.maxAngle = sc.max; el.advices = sc.advices; el._fitKey = ""; }
     if (a == null) { el.state = "off"; host.querySelector(".rud-num").textContent = "—"; }
     else {
       el.state = "active";
       if (el.angle !== a) el.angle = a;
-      const t = Math.abs(a) < 0.5 ? "0°" : `${Math.abs(a).toFixed(0)}° ${a < 0 ? "port" : "stbd"}`;
+      const zone = rudderZone(a, rudderLimits);
+      const t = (Math.abs(a) < 0.5 ? "0°" : `${Math.abs(a).toFixed(0)}° ${a < 0 ? "port" : "stbd"}`) +
+        (zone === "stop" ? " · hard over" : zone === "soft" ? " · past the autopilot limit" : "");
       const n = host.querySelector(".rud-num");
-      if (n.textContent !== t) n.textContent = t;
+      if (n.textContent !== t) { n.textContent = t; n.classList.toggle("caution", !!zone); }
     }
     const box = el.parentElement;
     const key = `${box.clientWidth}x${box.clientHeight}`;

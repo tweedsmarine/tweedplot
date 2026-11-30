@@ -3140,3 +3140,6 @@ details.dcard.pinned > summary::before, html.ob-shell details.dcard.pinned > sum
 #mob-btn .mob-ic-slot { display: contents; }
 #mob-btn .mob-ic { width: 1.45em; height: 1.45em; flex: none; }
 #drop-btn .evt-ic { width: 1.05em; height: 1.05em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; }
+
+/* the rudder past the autopilot's soft limit, or hard over (rudderscale.js) */
+.rud-num.caution { background: var(--alert-caution-color); color: var(--on-caution-active-color, #000); border-radius: 4px; padding: 0 6px; }

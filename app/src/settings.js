@@ -5,6 +5,7 @@ const EMPTY_PROFILE = {
   name: "", imo: "", callSign: "", mmsi: "", draftM: null, lengthM: null,
   breadthM: null, airDraftM: null, referenceLat: null, referenceLon: null,
   gpsAntennaFromBowM: null, gpsAntennaFromCenterlineM: null, transducerDepthM: null,
+  rudderStopPortDeg: null, rudderStopStbdDeg: null, rudderSoftPortDeg: null, rudderSoftStbdDeg: null,
 };
 
 const INPUTS = Object.keys(EMPTY_PROFILE);
@@ -42,6 +43,8 @@ function applyToBoat(profile) {
     gpsFromBow: profile.gpsAntennaFromBowM ?? 0,
     gpsFromCentre: profile.gpsAntennaFromCenterlineM ?? 0,
     gpsAntennas: profile.gpsAntennas || [],
+    rudder: { stopPort: profile.rudderStopPortDeg ?? null, stopStbd: profile.rudderStopStbdDeg ?? null,
+      softPort: profile.rudderSoftPortDeg ?? null, softStbd: profile.rudderSoftStbdDeg ?? null },
   } }));
 }
 
@@ -218,7 +221,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       changedField = null;
       const label = f?.closest("label")?.firstChild?.textContent?.trim();
       const val = f?.value?.trim();
-      const unit = ["draftM", "lengthM", "breadthM", "airDraftM", "transducerDepthM"].includes(f?.name) ? " m" : "";
+      const unit = ["draftM", "lengthM", "breadthM", "airDraftM", "transducerDepthM"].includes(f?.name) ? " m" : /^rudder/.test(f?.name ?? "") ? "°" : "";
       showStatus(label ? `${label} ${val ? `${val}${unit}` : "cleared"}: saved.` : "Vessel details saved.", "good");
     } catch (error) {
       showStatus(`Could not save vessel details: ${error}`, "bad");

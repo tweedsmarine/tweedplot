@@ -1160,6 +1160,14 @@
               <label>Air draft<input name="airDraftM" type="number" min="0" max="300" step="any" /></label>
               <label title="How far below the waterline the sounder's transducer is. Added to the depth below the transducer for own soundings, so they are depths below the surface">Transducer depth<input name="transducerDepthM" type="number" min="0" max="50" step="any" placeholder="for own soundings" /></label>
             </div>
+            <h3>Rudder <small>degrees from amidships</small></h3>
+            <p class="settings-note">The rudder's hard stops, each side (often about 35°, not always the same both sides), set the ends of the rudder instrument. The autopilot's soft limits (often about 5° inside the stops) are read from the autopilot's own settings: between a soft limit and its stop the instrument shows a caution arc.</p>
+            <div class="settings-grid">
+              <label title="How far the rudder can go to port before it hits its stop">Hard stop, port<input name="rudderStopPortDeg" type="number" min="1" max="90" step="any" placeholder="e.g. 35" /></label>
+              <label title="How far the rudder can go to starboard before it hits its stop">Hard stop, starboard<input name="rudderStopStbdDeg" type="number" min="1" max="90" step="any" placeholder="e.g. 35" /></label>
+              <label title="The autopilot's rudder limit to port, from its settings">Autopilot soft limit, port<input name="rudderSoftPortDeg" type="number" min="1" max="90" step="any" placeholder="e.g. 30" /></label>
+              <label title="The autopilot's rudder limit to starboard, from its settings">Autopilot soft limit, starboard<input name="rudderSoftStbdDeg" type="number" min="1" max="90" step="any" placeholder="e.g. 30" /></label>
+            </div>
             <h3>Position and GPS antenna</h3>
             <p class="settings-note">Optional default chart location when the app starts without a GPS fix. A live GPS fix takes precedence, and setting this will not move the chart after you have chosen a location.</p>
             <div class="settings-grid">

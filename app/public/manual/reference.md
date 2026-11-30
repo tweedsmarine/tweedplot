@@ -279,7 +279,7 @@ In Planning and Environment the controls you work with go in a second panel on t
 
 **The Instruments view**
 
-The Instruments view is one screen of tiles, each a single reading, on a grid of 12 columns by 8 rows. It uses the same readings as the data panel (including the graphic Wind, Compass, Rudder angle, Highway, Sounder history and the history plots).
+The Instruments view is one screen of tiles, each a single reading, on a grid of 12 columns by 8 rows. It uses the same readings as the data panel (including the graphic Wind, Compass, Rudder angle, Highway, Sounder history and the history plots). The **Rudder angle** graphic is OpenBridge's: a bar from amidships to the rudder angle, in a grey track spanning the rudder's travel, with the scale outside it. Set the rudder's hard stops and the autopilot's soft limits in Settings › Vessel › Rudder.
 
 - **Move**: drag a tile. A tile dropped under another locks to that tile's column; it does not shuffle to the left. Tiles snap to the grid and cannot overlap or leave the screen.
 - **Resize**: drag the handle in a tile's bottom right corner. Text and dials scale to fill the tile.
@@ -1586,6 +1586,7 @@ The data panel shows the cursor's position, the depth there, and the bearing and
 | --- | --- | --- |
 | **Vessel identity** | Vessel name, IMO number, call sign, **MMSI** | The MMSI keeps your own boat from showing as an AIS target |
 | **Vessel dimensions** | **Draft**, **Length overall**, **Breadth**, **Air draft**, **Transducer depth** (metres) | The boat drawn to scale, the fishing rules for vessels over 46 m, the air draft alarm; the transducer depth is added to the sounder's depth for own soundings |
+| **Rudder** | **Hard stop**, port and starboard, and the **Autopilot soft limit** each side (degrees from amidships) | The rudder angle instrument: its ends are the larger hard stop (±45° until set); tick marks show each side's stop and soft limit; past a soft limit the angle under it is marked *past the autopilot limit*, and at a stop *hard over*. Read the soft limits from the autopilot's own settings (TweedPlot doesn't receive them) |
 | **Position and GPS antenna** | Reference latitude and longitude; GPS antenna aft of the bow and off the centre line; one row per receiver when there are several | Where the chart opens without a GPS fix; placing the boat's outline round the antenna; the bow for the anchor |
 | **Performance (polar)** | **Polar**, **View and edit…**, **Import polar…**, **Open folder**, **Polar efficiency**, **Tack costs**, **Gybe costs** | Weather routing and the target speeds (see Polars, under Your boat). Weather routing shows the boat it routes, with a **change** link here |
 | **Laylines** | **Show laylines**, **Show tacking cone**, the tacking and gybing angles without a polar, the cone's half-angle | Laylines and the tacking cone (also switched in Chart › Layers › My things and the right-click menu; not drawn in the Fishing use) |

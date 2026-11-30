@@ -36,6 +36,13 @@ pub struct VesselProfile {
     /// Depth of the sounder's transducer below the waterline (m): added to the depth below the
     /// transducer for own soundings.
     pub transducer_depth_m: Option<f64>,
+    /// The rudder's hard stops, degrees each side of amidships (often 35°, not always the same
+    /// both sides), and the autopilot's soft limits inside them (often about 5° less), as read
+    /// from the autopilot's settings: they set the rudder instrument's ends and its caution arcs.
+    pub rudder_stop_port_deg: Option<f64>,
+    pub rudder_stop_stbd_deg: Option<f64>,
+    pub rudder_soft_port_deg: Option<f64>,
+    pub rudder_soft_stbd_deg: Option<f64>,
     /// Where each receiver's antenna is, when there is more than one: an NMEA input, or one of
     /// the receivers told apart on an input (marine_nmea::fixstreams). The two fields above are
     /// the default, for any receiver not listed.
@@ -121,6 +128,23 @@ fn validate(s: &Settings) -> Result<(), String> {
     ] {
         if value.is_some_and(|n| !n.is_finite() || n < 0.0 || n > max) {
             return Err(format!("{label} must be between 0 and {max} metres."));
+        }
+    }
+    for (label, value) in [
+        ("Rudder hard stop to port", v.rudder_stop_port_deg),
+        ("Rudder hard stop to starboard", v.rudder_stop_stbd_deg),
+        ("Autopilot soft limit to port", v.rudder_soft_port_deg),
+        ("Autopilot soft limit to starboard", v.rudder_soft_stbd_deg),
+    ] {
+        if value.is_some_and(|n| !n.is_finite() || !(1.0..=90.0).contains(&n)) {
+            return Err(format!("{label} must be between 1° and 90°."));
+        }
+    }
+    for (side, soft, stop) in [("port", v.rudder_soft_port_deg, v.rudder_stop_port_deg), ("starboard", v.rudder_soft_stbd_deg, v.rudder_stop_stbd_deg)] {
+        if let (Some(soft), Some(stop)) = (soft, stop) {
+            if soft > stop {
+                return Err(format!("The autopilot soft limit to {side} ({soft}°) must be inside the hard stop ({stop}°)."));
+            }
         }
     }
     if v.gps_antenna_from_centerline_m.is_some_and(|n| !n.is_finite() || !(-500.0..=500.0).contains(&n)) {
