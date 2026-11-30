@@ -6,6 +6,8 @@
 
 import "@oicl/openbridge-webcomponents/dist/components/top-bar/top-bar.js";
 import "@oicl/openbridge-webcomponents/dist/components/clock/clock.js";
+import "@oicl/openbridge-webcomponents/dist/components/icon-button/icon-button.js";
+import "@oicl/openbridge-webcomponents/dist/icons/icon-palette-day-night-iec.js";
 import "@oicl/openbridge-webcomponents/dist/components/navigation-menu/navigation-menu.js";
 import "@oicl/openbridge-webcomponents/dist/components/navigation-item/navigation-item.js";
 import "@oicl/openbridge-webcomponents/dist/components/brilliance-menu/brilliance-menu.js";
@@ -117,6 +119,16 @@ export function setupOpenBridgeShell() {
     `<div id="ob-disp" role="group" aria-label="Chart detail"></div></div>` +
     `<div slot="alerts" id="ob-actions"></div><obc-clock slot="clock" show-date></obc-clock>`;
   setupOpenBridgeAlerts(bar.querySelector("#ob-actions"));
+  // the day/night palette beside the alerts, then Drop and the anchor, then MOB on its own beside the
+  // clock (sidepanel.js puts those three in that order): not the top bar's own dimming button, which
+  // sits after everything in the alerts area
+  bar.showDimmingButton = false;
+  const dim = document.createElement("obc-icon-button");
+  dim.id = "ob-dim";
+  dim.variant = "flat";
+  dim.title = "Palette and brightness: day, dusk, night";
+  dim.innerHTML = "<obi-palette-day-night-iec></obi-palette-day-night-iec>";
+  bar.querySelector("#ob-actions").append(dim);
   bar.querySelector("#ob-disp").append(...document.querySelectorAll("#side .sp-disp, #side .sp-std"));
   bar.tall = true; // the taller bar: room for MOB, Drop and the anchor at a safe size
   document.body.prepend(bar);
@@ -212,10 +224,12 @@ export function setupOpenBridgeShell() {
     bm.hidden = !open;
     bm.open = open;
     bar.dimmingButtonActivated = open;
+    dim.activated = open;
     if (open) syncBrilliance();
     if (open && paletteApi && !listening) { listening = true; paletteApi.onChange(syncBrilliance); }
   }
   bar.addEventListener("dimming-button-clicked", () => setBm(bm.hidden));
+  dim.addEventListener("click", () => setBm(bm.hidden));
   bm.addEventListener("close", () => setBm(false));
   bm.addEventListener("palette-changed", (e) => paletteApi?.set(FROM_OBC[e.detail.value] ?? "day"));
   bm.addEventListener("brightness-changed", (e) => paletteApi?.setDim(e.detail.value));

@@ -841,7 +841,7 @@
         <div class="wx-note">Alarms (red) sound until silenced; warnings (amber) chime. Every alarm shows in the alerts in the top bar, in every window, and can be silenced from any of them. Silencing stops the sound; the alarm then waits in the list below until its cause ends. A collision alarm sounds again if it gets worse (TCPA or CPA at half, then a quarter, of your limit). They work from live data (or a replay), not while planning.</div>
       </section>
       <section class="pane" data-pane="search" data-title="Search">
-        <h3>Search</h3>
+        <h3 class="pinned">Search</h3>
         <div id="sr-summary" class="sr-summary"></div>
         <div class="wx-row">
           <button id="sr-go" class="grow" title="Navigate the pattern: its legs become the route navigated (the next mark, cross-track error, the highway, and the autopilot if Route › Send to the autopilot is on)">Start search</button>
@@ -849,6 +849,8 @@
         </div>
         <div id="sr-held" class="wx-note warn" hidden><b>Search paused:</b> its legs are no longer navigated (stopped in Route, or TweedPlot was closed). <button type="button" id="sr-resume" class="inline-act" title="Navigate the rest of the pattern, moved on with the drift since">Carry on searching</button> or <button type="button" id="sr-end" class="inline-act">End it</button>.</div>
         <div id="sr-status" class="wx-note"></div>
+        <div class="wx-row checks"><label title="The water swept: half a track spacing each side of the boat's track since the search started, moved on with the drift. Gaps show where the legs didn't cover"><input id="sr-swept" type="checkbox" /> Shade the water searched</label></div>
+        <div class="wx-row"><button id="sr-swept-clear" title="Start the shading again">Clear the shading</button><button id="sr-clear" title="Take the pattern off the chart (stops the search if it is running)">Clear the pattern</button></div>
         <h3>Pattern</h3>
         <div class="wx-row">
           <select id="sr-type" class="grow" aria-label="Pattern" title="The search pattern">
@@ -909,9 +911,6 @@
           <button id="sr-mk-found" class="grow" title="Press when alongside the marker again: the drift is worked out from where it went and how long it took">At the marker now</button>
         </div>
         <div id="sr-drift-note" class="wx-note"></div>
-        <h3>On the chart</h3>
-        <div class="wx-row checks"><label title="The water swept: half a track spacing each side of the boat's track since the search started, moved on with the drift. Gaps show where the legs didn't cover"><input id="sr-swept" type="checkbox" /> Shade the water searched</label></div>
-        <div class="wx-row"><button id="sr-swept-clear" title="Start the shading again">Clear the shading</button><button id="sr-clear" title="Take the pattern off the chart (stops the search if it is running)">Clear the pattern</button></div>
       </section>
     </aside>
 

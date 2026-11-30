@@ -156,6 +156,11 @@ export function createInfoBox(map, kind, { title = "", width = 340, height = 320
   return api;
 }
 
+/** Whether any info box is open. */
+export const anyBoxOpen = () => boxes.size > 0;
+/** Close every open info box (a click on the chart's open water: pickgate.js). */
+export function closeAllBoxes() { for (const b of [...boxes]) b.close(); }
+
 // Esc closes the box opened last
 window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !boxes.size || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? "")) return;

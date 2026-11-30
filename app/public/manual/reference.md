@@ -109,7 +109,7 @@ Nothing covers the chart. The top bar, the open drawer, the toolbar, the data pa
 | Across the top | **The top bar**: the menu, the views, the chart detail, the alerts, MOB, Drop and the anchor, the colours and the clock | See *The top bar* below. It is the same in every view |
 | Left, when open | **The drawer** that is open | Open one from the ☰ menu (the menu itself has no key). Most drawers can also be opened straight away with a letter key, given beside each in *The drawers* below; Targets and fleets has none. The chart narrows while it is open. **?** in its title bar opens the manual at its section; **✕** or **Esc** closes it. One drawer is open at a time |
 | Chart's left edge | **The toolbar**: a strip of buttons, outside the chart | See *The toolbar* below. Hover a button for what it does and its key |
-| Middle | **The chart** | Drag to pan, scroll to zoom. Click a light, buoy, target or area for its details. Right-click for the chart menu |
+| Middle | **The chart** | Drag to pan, scroll to zoom. Click a light, buoy, target or area for its details. With a details box open, a click on the open chart (water, an area, a line) only closes it; a click on a light, buoy, target, mark or station closes it and opens that one's. Right-click for the chart menu |
 | On the chart, left | The scale bar and north arrow | See *Scale bar, north arrow and overscale* under Charts |
 | Beside the chart, on the right | **The data panel**: status, own ship, readings for the view and the cursor readout | **O** hides it to one line under the chart; **✎** changes what it shows. It can go on the left: Settings › Display › **Data panel side** |
 | Under the chart | **The dock**: Compare routings, Gates, Fleet, Meteogram, Verify, Weather on route and the ocean views | Opens from buttons in the drawers or Weather on route in Planning; drag its top edge to resize; **✕** closes it |
@@ -331,11 +331,11 @@ TweedPlot keeps a record of the boat's readings for nowcasting: watching the bar
 
 ## MOB, Drop and anchoring
 
-**MOB**, **Drop** and the optional **anchor** button are together in the top bar, in every view (the Instruments and Live data views too), whether the data panel is shown or hidden. They are in every window, and work the same from any of them.
+**Drop**, the optional **anchor** button and **MOB** are in the top bar, in every view (the Instruments and Live data views too), whether the data panel is shown or hidden: after the alerts and the day/night palette, **Drop** and the anchor, then **MOB** on its own, set apart, beside the clock, so it is always in the same place at the edge of the screen and isn't pressed for the alert button beside it. They are in every window, and work the same from any of them.
 
 **Man overboard**
 
-Press the red **MOB** button (or **Ctrl+M**) the moment someone goes over. It works with one press and no confirmation: a mistaken press costs little, a delayed one may not. Clearing a MOB asks twice: **Clear MOB** turns into **Sure?** for four seconds, and a second press clears it.
+Press **MOB** (or **Ctrl+M**) the moment someone goes over. It works with one press and no confirmation: a mistaken press costs little, a delayed one may not. The button is an ordinary one until then, and turns red while the MOB is in force: on a bridge display red is kept for alarms (IMO MSC.191(79), IEC 62288), so a button that is always red would read as an alarm that never ends. Clearing a MOB asks twice: **Clear MOB** turns into **Sure?** for four seconds, and a second press clears it.
 
 TweedPlot marks the boat's position (or where it was put when planning) and raises an alarm that shows the time since, and the bearing and distance back to the position, updated every second, with a line from the boat to it on the chart. A red **Man overboard** section comes up in the data panel, under the own-ship readings:
 
@@ -408,7 +408,7 @@ What is being searched for drifts with the water (and a person or boat with the 
 - **Set it myself**: **Set** (the way it drifts, °T) and **Drift** (kn), current plus any leeway;
 - **None: fixed over the seabed**: for gear that has sunk, or searching the ground itself. Gear torn free of its anchors drifts like anything else: use a drift for it.
 
-**On the chart**
+**The top card** (always open, above the others): the summary, **Start search** / **Stop search**, **Save as route**, **Shade the water searched**, **Clear the shading** and **Clear the pattern**.
 
 **Shade the water searched** (on by default) shades half a track spacing each side of the boat's track since the search started, moved on with the drift: what has been swept, where that water is now. Gaps between legs show as unshaded water. **Clear the shading** starts it again; **Clear the pattern** takes the pattern off the chart (and stops the search, asking first). Right-click the pattern itself (a leg, the datum, the area, the drift line) for the same: **Clear search pattern**, **Stop search** while it runs, and **Show in the Search drawer**. **Save as route** saves the pattern as it is over the ground now as a route in the Library (it doesn't move with the drift there), to export as GPX for another vessel.
 

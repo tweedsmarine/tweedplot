@@ -86,6 +86,7 @@ import { setupOpenBridgeShell } from "./obshell.js";
 import { setupMapPalette } from "./mappalette.js";
 import { setupAlarms } from "./alarms.js";
 import { setupSearch, searchImage } from "./search.js";
+import { setupPickGate } from "./pickgate.js";
 import { createPositionWatch } from "./position-watch.js";
 import { createDepthWatch, depthFresh } from "./depth-watch.js";
 import { setupMarine } from "./marine.js";
@@ -448,6 +449,7 @@ function useInitialPosition([lon, lat]) {
   map.jumpTo(startupCamera);
 }
 window.__map = map; // handy for debugging in devtools
+setupPickGate(map); // a click on the chart with an info box open closes it, not picks again
 // Setting a layout property restyles the whole chart on the next frame, even when the value is the
 // one it already has. Many modules set visibility on every redraw (AIS every 2 s for 13 layers, say):
 // a plain value the layer already has is left alone.

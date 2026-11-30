@@ -234,8 +234,10 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     // at the top of the panel in every view that has it (Planning and Environment too); on the line under
     // the chart when the panel is hidden; back over the screen in the views without a chart
     // with the OpenBridge frame: always in the top bar
-    const where = document.getElementById("ob-actions") ?? (on ? actions : line ? strip.querySelector(".ss-actions") : home);
-    for (const b of chrome) put(b, where);
+    const ob = document.getElementById("ob-actions");
+    const where = ob ?? (on ? actions : line ? strip.querySelector(".ss-actions") : home);
+    // in the top bar: Drop, the anchor, then MOB apart from them, beside the clock
+    for (const b of ob ? [...chrome.slice(1), chrome[0]] : chrome) put(b, where);
     // the cursor's position, depth and bearing and range from the boat: off the chart too
     put(cursorEl, on ? cursorSlot : line ? strip.querySelector(".ss-cursor") : home);
   }

@@ -32,6 +32,8 @@ function wrap(container) {
     if (el.tagName === "H3") {
       card = document.createElement("details");
       card.className = "dcard";
+      // a heading marked "pinned": its card is always open, above the others (they still open one at a time)
+      if (el.classList.contains("pinned")) card.classList.add("pinned");
       if (el.id) card.id = el.id;
       const sum = document.createElement("summary");
       const title = document.createElement("span");
@@ -43,7 +45,7 @@ function wrap(container) {
       const btns = [...title.querySelectorAll(".h3-btn")];
       sum.append(title, note, ...btns);
       // a button in a heading (e.g. "Target list") works without opening or closing the card
-      sum.addEventListener("click", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+      sum.addEventListener("click", (e) => { if (e.target.closest("button") || card.classList.contains("pinned")) e.preventDefault(); });
       card.append(sum);
       card.dataset.title = (title.firstChild?.textContent ?? title.textContent).replace(/\s+/g, " ").trim();
       el.replaceWith(card);
@@ -65,12 +67,16 @@ export function setupCards() {
     for (const c of containers) {
       if ([...c.children].filter((k) => k.tagName === "H3").length < 2) continue;
       const cards = wrap(c);
-      cards[0].open = true;
+      const pinned = cards.filter((k) => k.classList.contains("pinned"));
+      for (const k of pinned) k.open = true;
+      if (!pinned.length) cards[0].open = true;
       groups.push({ pane, cards });
       c.addEventListener("toggle", (e) => {
         const t = e.target;
-        if (!t.classList?.contains("dcard") || !t.open) return;
-        for (const o of cards) if (o !== t) o.open = false;
+        if (!t.classList?.contains("dcard")) return;
+        if (t.classList.contains("pinned")) { if (!t.open) t.open = true; return; }
+        if (!t.open) return;
+        for (const o of cards) if (o !== t && !o.classList.contains("pinned")) o.open = false;
       }, true);
     }
   }
