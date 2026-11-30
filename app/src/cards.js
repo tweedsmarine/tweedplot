@@ -48,6 +48,9 @@ function wrap(container) {
       card.dataset.title = (title.firstChild?.textContent ?? title.textContent).replace(/\s+/g, " ").trim();
       el.replaceWith(card);
       cards.push(card);
+    } else if (el.classList.contains("card-foot")) {
+      // a line for the whole form (a save status, say): it stays below the cards, never folded away in one
+      card = null;
     } else if (card) {
       card.append(el);
     }

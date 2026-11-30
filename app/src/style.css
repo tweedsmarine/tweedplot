@@ -435,6 +435,9 @@ table.cmp td.best { font-weight: 700; color: var(--good); }
 .settings-grid input { width: auto; text-align: left; min-height: 28px; }
 .settings-note { margin: -2px 0 8px; color: var(--quiet); }
 .settings-actions { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+/* the Vessel tab's save line stays in view at the foot of the panel, however far down the field is */
+#vessel-settings .settings-actions { position: sticky; bottom: 0; z-index: 2; margin-top: 12px; padding: 6px 0; background: var(--container-background-color); border-top: 1px solid var(--border-divider-color, transparent); min-height: 1.6em; }
+#vessel-settings .settings-actions:has(span:empty) { display: none; }
 .settings-actions span { flex: 1; color: var(--quiet); }
 .settings-actions span.good { color: var(--good); }
 .settings-actions span.bad { color: var(--bad); }

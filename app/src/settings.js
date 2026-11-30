@@ -182,7 +182,9 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
 
   // Saved as each field is changed, as every other setting in TweedPlot is: with only the button at
   // the foot of the Vessel tab, a value typed and left (the tab closed, the app shut) was never saved.
-  form.addEventListener("change", () => form.requestSubmit());
+  // the field just changed, named in the status line once it is saved ("Transducer depth 0.8 m saved.")
+  let changedField = null;
+  form.addEventListener("change", (e) => { changedField = e.target; form.requestSubmit(); });
   // an edit since the last save: the old "saved" no longer says anything about the form
   form.addEventListener("input", () => { if (status.classList.contains("good")) showStatus(""); });
   // a value the form can't take (out of range) stops the save: say so in the status line too, not
@@ -212,7 +214,12 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       saved = next;
       applyToBoat(profile);
       applyReferencePosition(profile);
-      showStatus("Vessel details saved.", "good");
+      const f = changedField;
+      changedField = null;
+      const label = f?.closest("label")?.firstChild?.textContent?.trim();
+      const val = f?.value?.trim();
+      const unit = ["draftM", "lengthM", "breadthM", "airDraftM", "transducerDepthM"].includes(f?.name) ? " m" : "";
+      showStatus(label ? `${label} ${val ? `${val}${unit}` : "cleared"}: saved.` : "Vessel details saved.", "good");
     } catch (error) {
       showStatus(`Could not save vessel details: ${error}`, "bad");
     }
