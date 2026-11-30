@@ -96,7 +96,7 @@ Your own depth soundings build up into a seabed, as on Olex or TimeZero.
 ## AIS and alarms
 
 - ☰ › {icon:fleet} **Targets and fleets › AIS**: AIS from your receiver arrives through Signal K or NMEA; **online AIS** (aisstream.io or Open Waters, both free) fills in the ships round you. **T**, or **Targets** on the toolbar, opens the target list.
-- ☰ › {icon:alarms} **Alarms**: shallow water, the safety contour ahead, off track, arrival at the next mark, air draft, AIS collision risk, closed fishing areas. An alarm shows in the top bar and sounds until you acknowledge it (**ACK** in the alert list). One that has been acknowledged stays listed while its cause lasts.
+- ☰ › {icon:alarms} **Alarms**: shallow water, the look-ahead zone (safety contour, land and dangers ahead), off track, arrival at the next mark, air draft, AIS collision risk, closed fishing areas. An alarm shows in the top bar and sounds until you acknowledge it (**ACK** in the alert list). One that has been acknowledged stays listed while its cause lasts.
 - **MOB** in the top bar marks the position at once, and the data panel steers you back to it.
 
 ## Anchoring

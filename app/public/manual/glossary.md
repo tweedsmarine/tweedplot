@@ -95,6 +95,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Light sector | The arc over which a light shows one colour, or is hidden |
 | LINZ | Land Information New Zealand, the national hydrographic authority and source of the open chart data |
 | Live NMEA data | The monitor under Settings › Diagnostics that shows raw NMEA 0183 sentences as they arrive; it can also be opened in a separate window from Settings › Connections |
+| Look-ahead zone | The water the boat will cover in the next few minutes on its predicted track, checked against the chart for the safety contour, land, dangers and charted areas; an ECDIS calls it the safety frame or anti-grounding cone |
 | Lost target | An AIS target not heard for a while, shown crossed through at its last known position |
 | Magnetic variation (VAR) | The angle between true and magnetic north, east positive; from the World Magnetic Model or the chart's charted value |
 | Mātaitai | A customary fishing reserve set up for tangata whenua, closed to commercial fishing |

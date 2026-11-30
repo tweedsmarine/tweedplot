@@ -1737,6 +1737,24 @@ impl ChartStore {
     }
 }
 
+impl ChartStore {
+    /// Charted areas of the S-57 classes `codes` in `bbox` (restricted and caution areas, traffic
+    /// separation zones…): `f(code, class name, name, geometry)`, polygons only.
+    pub fn for_each_area(&self, bbox: [f64; 4], codes: &[&str], mut f: impl FnMut(&str, &str, Option<&str>, &Geom)) {
+        for t in self.tables.iter().filter(|t| t.kind == Kind::Feature) {
+            let Some(class) = t.class else { continue };
+            if !codes.contains(&class.code) {
+                continue;
+            }
+            self.query_text(t, bbox, TILE_COLS, |row| {
+                if matches!(row.geom, Geom::Polygons(_)) {
+                    f(class.code, class.name, Attrs(&row.vals).get("objnam"), &row.geom);
+                }
+            });
+        }
+    }
+}
+
 /// Whether a rock, wreck or obstruction is a danger to a boat needing `safety_depth`.
 pub fn is_danger(code: &str, a: &Attrs, safety_depth: f64) -> bool {
     if matches!(a.first("watlev"), Some(1 | 2 | 4 | 5 | 7)) {

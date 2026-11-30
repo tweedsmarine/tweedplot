@@ -1,5 +1,5 @@
 // Alarms: a banner at the top of the chart with a sound until acknowledged.
-// Built in: shallow water, the safety contour ahead, air draft under charted bridges
+// Built in: shallow water, the look-ahead zone (safety contour, land and dangers ahead), air draft under charted bridges
 // and overhead cables, off track (cross-track error), approaching the next mark,
 // position lost, anchor watch, and the own man-overboard (MOB) button. All are set
 // in the Alarms drawer, which also lists the active ones (one place for every alert,
@@ -11,6 +11,7 @@ import { PRIMARY } from "./role.js";
 import { distNm, bearing } from "./instruments.js";
 import { ddm } from "./navmath.js";
 import { checkShallowWater } from "./depth-watch.js";
+import { lookAheadDefaults, lookAheadPath, lookAheadRing, positionErrorM } from "./lookahead.js";
 
 const KEY = "racenav.alarms";
 const DEFAULTS = {
@@ -18,7 +19,10 @@ const DEFAULTS = {
   anchorM: 50, anchor: null, // the watched anchor: {lon, lat, id (its library mark), radius (m), name}; anchorM is the default radius
   air: true, airMargin: 2,
   posLost: true,
+  // the look-ahead zone (was the safety contour ahead line): on/off, then its shape and size, the
+  // size from the boat's length (Settings › Vessel) unless set by hand; areas ahead; drawn on the chart
   contour: true, contourMin: 6,
+  look: { shape: "cone", auto: true, minutes: 4, minDistM: 100, halfWidthM: 20, halfAngleDeg: 10, areas: true, show: true },
   xte: false, xteNm: 0.25,
   arrive: true, arriveMin: 2,
   watchdogMin: 5,
@@ -76,9 +80,18 @@ function makeSound(getVolume) {
 }
 
 export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth, getSafetyContour = () => 0, getAirDraft, getNav = () => null, onMobMarkDeleted = () => {}, toast = () => {},
-  soundReady = () => true }) {
+  soundReady = () => true, getVessel = () => ({}) }) {
   let s = { ...DEFAULTS };
-  try { Object.assign(s, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { /* storage unavailable */ }
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { /* storage unavailable */ }
+  Object.assign(s, stored);
+  // the look-ahead zone's settings, filled in; a time chosen for the old safety contour ahead line
+  // (other than its 6 min) carries over as a size set by hand
+  s.look = { ...DEFAULTS.look, ...(stored.look && typeof stored.look === "object" ? stored.look : {}) };
+  if (!stored.look && stored.contourMin && stored.contourMin !== 6) {
+    const vsl = getVessel();
+    Object.assign(s.look, lookAheadDefaults(Number(vsl.length) || 0, Number(vsl.beam) || 0), { auto: false, minutes: stored.contourMin });
+  }
   let mob = null;
   try { mob = JSON.parse(localStorage.getItem(KEY + ".mob") || "null"); } catch { /* ignore */ }
   // The primary window does the alarm work and keeps the MOB and anchor; the other windows
@@ -412,7 +425,81 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
 
   // ---------- checks ----------------------------------------------------------------
   let lastAirCheck = 0;
-  let lastContourCheck = 0;
+  // ---------- the look-ahead zone (lookahead.js, lookahead.rs) ----------
+  // drawn on the chart under the own ship: the zone, and the first hazard in it
+  const LOOK_SRC = "look-zone";
+  map.addSource(LOOK_SRC, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  const lookBefore = map.getLayer("boat-hull") ? "boat-hull" : map.getLayer("boat") ? "boat" : undefined;
+  map.addLayer({ id: "look-fill", type: "fill", source: LOOK_SRC, filter: ["==", ["geometry-type"], "Polygon"],
+    paint: { "fill-color": ["get", "c"], "fill-opacity": ["case", ["get", "hit"], 0.16, 0.06] } }, lookBefore);
+  map.addLayer({ id: "look-line", type: "line", source: LOOK_SRC, filter: ["==", ["geometry-type"], "Polygon"],
+    paint: { "line-color": ["get", "c"], "line-width": ["case", ["get", "hit"], 2, 1.2], "line-dasharray": [4, 3] } }, lookBefore);
+  map.addLayer({ id: "look-hit", type: "circle", source: LOOK_SRC, filter: ["==", ["geometry-type"], "Point"],
+    paint: { "circle-radius": 7, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": ["get", "c"], "circle-stroke-width": 2.5 } }, lookBefore);
+  const cssVar = (n, f) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || f;
+  let lookResult = null, lookAt = 0, lookBusy = false, lookShown = false;
+  /** The zone's size now: from the boat's length, or as set. */
+  function lookSize() {
+    if (!s.look.auto) return s.look;
+    const vsl = getVessel();
+    return { ...s.look, ...lookAheadDefaults(Number(vsl.length) || 0, Number(vsl.beam) || 0) };
+  }
+  const fmtDist = (m) => (m < 1852 ? `${Math.round(m)} m` : `${(m / 1852).toFixed(1)} NM`);
+  const fmtMins = (mins) => (mins < 1 ? "under a minute" : `${Math.round(mins)} min`);
+  function lookAhead(b, v) {
+    const contour = getSafetyContour() || getSafetyDepth();
+    const on = s.contour && contour > 0 && b.live && b.pos && (v.sog ?? 0) > 0.5 && v.cog != null;
+    if (!on) {
+      for (const id of ["contour", "lookfarm", "lookarea"]) clear(id);
+      lookResult = null;
+      if (lookShown) { map.getSource(LOOK_SRC)?.setData({ type: "FeatureCollection", features: [] }); lookShown = false; }
+      return;
+    }
+    const z = lookSize();
+    const path = lookAheadPath({ pos: b.pos, cog: v.cog, sogKn: v.sog, rot: v.rot ?? 0, shape: s.look.shape,
+      minutes: z.minutes, minDistM: z.minDistM, halfWidthM: z.halfWidthM, halfAngleDeg: z.halfAngleDeg, posErrM: positionErrorM(v) });
+    const speedMpm = (v.sog * 1852) / 60;
+    // the check, every 3 s (one at a time)
+    if (!lookBusy && Date.now() - lookAt > 3000) {
+      lookBusy = true;
+      lookAt = Date.now();
+      invoke("chart_look_ahead", { path, contour, areas: !!s.look.areas }).then((r) => {
+        lookResult = r;
+        const h = r?.hazard;
+        if (h) {
+          const mins = h.dist_m / speedMpm;
+          const what = h.kind === "land" ? "LAND AHEAD" : h.kind === "danger" ? "DANGER AHEAD" : "SAFETY CONTOUR AHEAD";
+          const why = h.kind === "land" ? "Land" : h.kind === "danger" ? `A charted rock, wreck or obstruction with less water than the ${contour} m safety contour` : `Water shallower than the ${contour} m safety contour`;
+          raise("contour", { level: "alarm", stage: stageBelow(mins, z.minutes), text: `${what}: ${fmtDist(h.dist_m)} (${fmtMins(mins)})`,
+            detail: `${why} in the look-ahead zone on your predicted track (charted depths)` });
+        } else clear("contour");
+        if (r?.farm) {
+          const mins = r.farm.dist_m / speedMpm;
+          raise("lookfarm", { level: "warn", text: `MARINE FARM AHEAD: ${fmtDist(r.farm.dist_m)} (${fmtMins(mins)})`, detail: "A charted marine farm in the look-ahead zone" });
+        } else clear("lookfarm");
+        if (r?.area) {
+          const mins = r.area.dist_m / speedMpm;
+          raise("lookarea", { level: "caution", text: `${(r.area.class || "Charted area").toUpperCase()} AHEAD: ${fmtDist(r.area.dist_m)} (${fmtMins(mins)})`,
+            detail: `${r.area.name ? `${r.area.name}: ` : ""}the look-ahead zone enters it. Check its conditions on the chart (click it)` });
+        } else clear("lookarea");
+      }).catch(() => {}).finally(() => { lookBusy = false; });
+    }
+    // drawn every second with the boat; coloured by the worst thing in it
+    if (s.look.show) {
+      const r = lookResult;
+      const level = r?.hazard ? "alarm" : r?.farm ? "warn" : r?.area ? "caution" : null;
+      const c = level === "alarm" ? cssVar("--alert-alarm-color", "#e00012") : level === "warn" ? cssVar("--alert-warning-color", "#ff8c00")
+        : level === "caution" ? cssVar("--alert-caution-color", "#ffd000") : cssVar("--instrument-enhanced-secondary-color", cssVar("--element-active-color", "#2a6fdb"));
+      const feats = [{ type: "Feature", properties: { c, hit: !!level }, geometry: { type: "Polygon", coordinates: [lookAheadRing(path)] } }];
+      const first = r?.hazard ?? r?.farm ?? r?.area;
+      if (first) feats.push({ type: "Feature", properties: { c }, geometry: { type: "Point", coordinates: [first.lon, first.lat] } });
+      map.getSource(LOOK_SRC)?.setData({ type: "FeatureCollection", features: feats });
+      lookShown = true;
+    } else if (lookShown) {
+      map.getSource(LOOK_SRC)?.setData({ type: "FeatureCollection", features: [] });
+      lookShown = false;
+    }
+  }
   let arrivedKey = null; // the mark the approach warning was given for
   function check() {
     const b = getBoat();
@@ -452,21 +539,8 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
       }).catch(() => {});
     }
     if (!(s.air && air > 0 && b.live)) clear("air");
-    // the safety contour ahead: shallower water (or land) on the course over ground, every 10 s
-    const contour = getSafetyContour() || getSafetyDepth();
-    if (s.contour && contour > 0 && b.live && b.pos && (v.sog ?? 0) > 0.5 && v.cog != null) {
-      if (Date.now() - lastContourCheck > 10000) {
-        lastContourCheck = Date.now();
-        const distM = Math.max(200, (v.sog * 1852 * s.contourMin) / 60);
-        invoke("chart_shallow_ahead", { lat: b.pos[1], lon: b.pos[0], cog: v.cog, distM, depth: contour }).then((m) => {
-          if (m != null) {
-            const mins = v.sog > 0 ? (m / 1852 / v.sog) * 60 : 0;
-            raise("contour", { level: "alarm", stage: stageBelow(mins, s.contourMin), text: `SAFETY CONTOUR AHEAD: ${m < 1852 ? Math.round(m) + " m" : (m / 1852).toFixed(1) + " NM"} (${mins < 1 ? "under a minute" : Math.round(mins) + " min"})`,
-              detail: `Water shallower than the ${contour} m safety contour, or land, on your course over ground (charted depths; not the high-resolution depths)` });
-          } else clear("contour");
-        }).catch(() => {});
-      }
-    } else clear("contour");
+    // the look-ahead zone: the predicted track's water checked against the charts every 3 s
+    lookAhead(b, v);
     // off track and approaching the next mark (Route › Navigate)
     const n = b.live ? getNav() : null;
     if (s.xte && n?.wp?.xte != null && n.nav.from && Math.abs(n.wp.xte) > s.xteNm) {
@@ -494,7 +568,7 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
     $("al-air-margin").value = s.airMargin;
     $("al-poslost").checked = s.posLost;
     $("al-contour").checked = s.contour;
-    $("al-contour-min").value = String(s.contourMin);
+    syncLookUi();
     $("al-xte").checked = s.xte;
     $("al-xte-nm").value = s.xteNm;
     $("al-arrive").checked = s.arrive;
@@ -514,8 +588,37 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
   $("al-air").onchange = (e) => { s.air = e.target.checked; save(); };
   $("al-air-margin").onchange = (e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v) && v >= 0) s.airMargin = v; save(); };
   $("al-poslost").onchange = (e) => { s.posLost = e.target.checked; save(); };
-  $("al-contour").onchange = (e) => { s.contour = e.target.checked; lastContourCheck = 0; save(); };
-  $("al-contour-min").onchange = (e) => { s.contourMin = +e.target.value || 6; lastContourCheck = 0; save(); };
+  $("al-contour").onchange = (e) => { s.contour = e.target.checked; lookAt = 0; save(); };
+  // the look-ahead zone's shape and size
+  function syncLookUi() {
+    if (!$("al-look-shape")) return;
+    const z = lookSize(), vsl = getVessel();
+    $("al-look-shape").value = s.look.shape;
+    $("al-look-auto").checked = !!s.look.auto;
+    $("al-look-areas").checked = !!s.look.areas;
+    $("al-look-show").checked = !!s.look.show;
+    for (const [id, key] of [["al-look-min", "minutes"], ["al-look-dist", "minDistM"], ["al-look-width", "halfWidthM"], ["al-look-angle", "halfAngleDeg"]]) {
+      $(id).value = z[key];
+      $(id).disabled = !!s.look.auto;
+    }
+    $("al-look-angle").closest(".wx-row").hidden = s.look.shape !== "cone";
+    $("al-look-note").textContent = `${s.look.auto ? `From the boat (length ${Number(vsl.length) > 0 ? `${vsl.length} m` : "not set: a 12 m boat assumed, Settings › Vessel"}): ` : ""}`
+      + `${z.minutes} min ahead at the speed over ground, at least ${z.minDistM} m; ${z.halfWidthM} m each side at the boat${s.look.shape === "cone" ? `, widening ${z.halfAngleDeg}° each side` : ""}, plus the position's uncertainty. Curved by the rate of turn.`;
+  }
+  if ($("al-look-shape")) {
+    $("al-look-shape").onchange = (e) => { s.look.shape = e.target.value; lookAt = 0; save(); syncLookUi(); };
+    $("al-look-auto").onchange = (e) => {
+      // set by hand: start from the boat's own values
+      if (!e.target.checked) Object.assign(s.look, lookSize());
+      s.look.auto = e.target.checked; lookAt = 0; save(); syncLookUi();
+    };
+    $("al-look-areas").onchange = (e) => { s.look.areas = e.target.checked; lookAt = 0; save(); };
+    $("al-look-show").onchange = (e) => { s.look.show = e.target.checked; save(); };
+    for (const [id, key, lo, hi] of [["al-look-min", "minutes", 1, 30], ["al-look-dist", "minDistM", 50, 5000], ["al-look-width", "halfWidthM", 5, 2000], ["al-look-angle", "halfAngleDeg", 0, 45]]) {
+      $(id).onchange = (e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) s.look[key] = Math.min(hi, Math.max(lo, v)); lookAt = 0; save(); syncLookUi(); };
+    }
+    window.addEventListener("racenav-boat", syncLookUi);
+  }
   $("al-xte").onchange = (e) => { s.xte = e.target.checked; save(); };
   $("al-xte-nm").onchange = (e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v) && v > 0) s.xteNm = v; save(); syncUi(); };
   $("al-watchdog").onchange = (e) => { const v = Math.round(parseFloat(e.target.value)); if (Number.isFinite(v)) s.watchdogMin = Math.min(20, Math.max(1, v)); save(); syncUi(); };

@@ -755,6 +755,7 @@ map.on("load", () => {
     getSafetyDepth: () => settings.safetyDepth,
     getSafetyContour: () => settings.safetyContour,
     getAirDraft: () => Number(boat.get().airDraft) || 0,
+    getVessel: () => boat.get(),
     getNav: () => {
       const nav = activeNav();
       if (!nav || !lastBoat) return null;

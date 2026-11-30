@@ -14,6 +14,7 @@ mod grib_cmd;
 mod imagery_cmd;
 mod library_cmd;
 mod live;
+mod lookahead;
 mod nmea;
 mod pbathy;
 mod plugin;
@@ -1885,35 +1886,13 @@ fn chart_clearances_now(lat: f64, lon: f64, radius_m: f64) -> Vec<chart::Clearan
     charts().map(|s| s.clearances([lon, lat], radius_m.min(20_000.0))).unwrap_or_default()
 }
 
-/// How far ahead (metres) along `cog` (°T), within `dist_m`, the water first gets
-/// shallower than `depth` m, or the land starts, from the chart's depth areas (the
-/// routing's raster, 20 m cells). None: clear. For the safety contour alarm.
+/// The look-ahead zone checked against the charts (lookahead.rs): `path` is the zone's centre
+/// line from the boat outwards, [lon, lat, heading °T, half-width m] (lookahead.js); `contour`
+/// the safety contour, m; `areas`: the IMO areas too.
 #[tauri::command]
-async fn chart_shallow_ahead(lat: f64, lon: f64, cog: f64, dist_m: f64, depth: f64) -> Option<f64> {
-    let store = charts()?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let dist = dist_m.clamp(50.0, 20_000.0);
-        let k = lat.to_radians().cos().max(0.01);
-        let (s, c) = cog.to_radians().sin_cos();
-        let at = |m: f64| [lon + m * s / (111_320.0 * k), lat + m * c / 111_320.0];
-        let end = at(dist);
-        let pad = 300.0 / 111_320.0;
-        let bbox = [lon.min(end[0]) - pad / k, lat.min(end[1]) - pad, lon.max(end[0]) + pad / k, lat.max(end[1]) + pad];
-        let r = routing::Raster::from_chart(&store, bbox, depth, 20.0, 2_000_000);
-        // start a little ahead: the boat may already be over the contour's edge
-        let mut m = 40.0;
-        while m <= dist {
-            let p = at(m);
-            if r.blocked(p[1], p[0]) {
-                return Some(m);
-            }
-            m += 10.0;
-        }
-        None
-    })
-    .await
-    .ok()
-    .flatten()
+async fn chart_look_ahead(path: Vec<[f64; 4]>, contour: f64, areas: bool) -> lookahead::LookAhead {
+    let Some(store) = charts() else { return lookahead::LookAhead::default() };
+    tauri::async_runtime::spawn_blocking(move || lookahead::check(&store, &path, contour, areas)).await.unwrap_or_default()
 }
 
 /// Summary of the chart folder.
@@ -2198,7 +2177,7 @@ pub fn run() {
             s52_symbols,
             s52_styles,
             chart_clearances,
-            chart_shallow_ahead,
+            chart_look_ahead,
             monitor_open,
             monitor_list,
             monitor_focus,

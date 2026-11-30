@@ -1504,7 +1504,7 @@ fn open_gpkg_scan(path: &Path) -> Result<Option<(Connection, Vec<TableInfo>)>, C
 }
 
 /// A point inside a polygon (exterior ring then holes): even-odd over all its rings.
-pub(crate) fn point_in_polygon(rings: &[geom::Ring], x: f64, y: f64) -> bool {
+pub fn point_in_polygon(rings: &[geom::Ring], x: f64, y: f64) -> bool {
     let mut c = false;
     for r in rings {
         let n = r.len();
