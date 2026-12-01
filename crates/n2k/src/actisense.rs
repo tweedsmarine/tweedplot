@@ -3,8 +3,8 @@
 //! The NGT-1 speaks Actisense's BST framing at 115200 baud: DLE STX, a command byte, a length,
 //! the data (any DLE doubled), a checksum making the bytes sum to 0, DLE ETX. Command 0x93 is an
 //! NMEA 2000 message received (fast packets already put together by the NGT-1): priority, PGN
-//! (3 bytes LE), destination, source, the NGT-1's time (4 bytes LE, ms), length, data. 0xA0 is
-//! the NGT-1's own replies.
+//! (3 bytes LE), destination, source, the NGT-1's time (4 bytes LE, ms), length, data. 0x94 is
+//! one to send onto the bus. 0xA0/0xA1 are the NGT-1's own replies and commands.
 
 pub const DLE: u8 = 0x10;
 pub const STX: u8 = 0x02;
@@ -12,6 +12,7 @@ pub const ETX: u8 = 0x03;
 pub const N2K_MSG_RECEIVED: u8 = 0x93;
 pub const NGT_MSG_RECEIVED: u8 = 0xA0;
 pub const NGT_MSG_SEND: u8 = 0xA1;
+pub const N2K_MSG_SEND: u8 = 0x94;
 
 /// One BST message: its command and data, and whether its checksum was right.
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +99,21 @@ pub fn frame(cmd: u8, data: &[u8]) -> Vec<u8> {
 /// "Receive all": the NGT-1 passes every PGN on the bus, not only its default list.
 pub fn rx_all_command() -> Vec<u8> {
     frame(NGT_MSG_SEND, &[0x11, 0x02, 0x00])
+}
+
+/// An NMEA 2000 message for the NGT-1 to put on the bus (from the NGT-1's own address):
+/// priority, PGN (3 bytes LE), destination (255 everyone), length, data.
+pub fn send_command(prio: u8, pgn: u32, dst: u8, data: &[u8]) -> Vec<u8> {
+    let p = pgn.to_le_bytes();
+    let mut body = vec![prio, p[0], p[1], p[2], dst, data.len().min(223) as u8];
+    body.extend_from_slice(&data[..data.len().min(223)]);
+    frame(N2K_MSG_SEND, &body)
+}
+
+/// An ISO request (59904) for a PGN, to one device or to everyone (255): how a device is asked
+/// for its address claim (60928) or product information (126996).
+pub fn iso_request(pgn: u32, dst: u8) -> Vec<u8> {
+    send_command(6, 59_904, dst, &pgn.to_le_bytes()[..3])
 }
 
 /// An NMEA 2000 message from a 0x93 BST message.
@@ -238,6 +254,15 @@ mod tests {
         let mut out = Vec::new();
         Framer::default().feed(&bytes, &mut out);
         assert!(!out[0].ok);
+    }
+
+    #[test]
+    fn an_iso_request_for_product_information() {
+        let bytes = iso_request(126_996, 36);
+        // DLE STX, send, length 9, prio 6, PGN 59904 (00 EA 00), to 36, 3 bytes: 126996 (14 F0 01)
+        assert_eq!(&bytes[..13], &[DLE, STX, N2K_MSG_SEND, 9, 6, 0x00, 0xEA, 0x00, 36, 3, 0x14, 0xF0, 0x01]);
+        assert_eq!(bytes.iter().skip(2).take(bytes.len() - 4).fold(0u8, |a, b| a.wrapping_add(*b)), 0);
+        assert_eq!(&bytes[bytes.len() - 2..], &[DLE, ETX]);
     }
 
     #[test]

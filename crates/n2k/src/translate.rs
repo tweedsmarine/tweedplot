@@ -174,6 +174,9 @@ pub struct Translator {
     wind_true_north_at: Option<f64>,
     /// The variation used last, and from where.
     pub variation_from: Option<VariationFrom>,
+    /// When the whole bus was asked to identify itself, and each device asked since (times, last).
+    asked_all: Option<f64>,
+    asked: BTreeMap<u8, (u8, f64)>,
     /// Messages turned into something / left as they were (unknown or proprietary PGNs).
     pub translated: u64,
     pub skipped: u64,
@@ -334,6 +337,30 @@ impl Translator {
             lines.push(format!("Variation from WMM2025, not the device's {model} figure ({:.1}°{})", v.abs(), if *v < 0.0 { "W" } else { "E" }));
         }
         lines
+    }
+
+    /// The ISO requests to send now (PGN, destination): at the start, everyone's address claim and
+    /// product information; after that, product information from any device heard in the last
+    /// STALE seconds that still hasn't named itself, a minute apart and three times at most (some
+    /// devices never answer). Call every few seconds.
+    pub fn requests(&mut self, mono: f64) -> Vec<(u32, u8)> {
+        if self.asked_all.is_none() {
+            self.asked_all = Some(mono);
+            return vec![(60_928, 255), (126_996, 255)];
+        }
+        if self.asked_all.is_some_and(|t| mono - t < 10.0) {
+            // give everyone time to answer the first
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for d in self.devices.values().filter(|d| d.model.is_none() && mono - d.last < STALE) {
+            let (times, at) = self.asked.get(&d.src).copied().unwrap_or((0, f64::NEG_INFINITY));
+            if times < 3 && mono - at >= 60.0 && out.len() < 4 {
+                self.asked.insert(d.src, (times + 1, mono));
+                out.push((126_996, d.src));
+            }
+        }
+        out
     }
 
     /// Use this device for this kind of data? The one in use keeps it until it is quiet for STALE.
@@ -1007,6 +1034,35 @@ mod tests {
         t.push(&msg(127258, 36, vec![0xc6, 0xf0, 0x34, 0x35, 0xdc, 0x0e, 0xff, 0xff]), 1_796_092_000.0, 0.2);
         let s = sentences(&t.push(&msg(127250, 36, vec![0xd3, 0x35, 0x31, 0, 0, 0xdc, 0x0e, 0xfd]), 1_796_092_000.0, 0.3));
         assert!(s[0].contains(",21.8,E*"), "{s:?}");
+    }
+
+    #[test]
+    fn asks_who_is_there() {
+        let mut t = Translator::new();
+        assert_eq!(t.requests(0.0), vec![(60_928, 255), (126_996, 255)]);
+        let heading = |src| msg(127250, src, vec![0, 0x35, 0x31, 0, 0, 0, 0, 0xfd]);
+        t.push(&heading(36), 0.0, 1.0);
+        // not before the first has had time
+        assert!(t.requests(2.0).is_empty());
+        t.push(&heading(36), 0.0, 11.0);
+        assert_eq!(t.requests(11.0), vec![(126_996, 36)]);
+        t.push(&heading(36), 0.0, 30.0);
+        assert!(t.requests(30.0).is_empty());
+        // named: no more asking
+        let mut info = vec![0x34, 0x08, 0x11, 0x00];
+        info.extend_from_slice(b"PB200 WeatherStation");
+        info.resize(134, 0xff);
+        t.push(&msg(126996, 36, info), 0.0, 75.0);
+        assert_eq!(t.devices().next().unwrap().model.as_deref(), Some("PB200 WeatherStation"));
+        assert!(t.requests(75.0).is_empty());
+        // three times at most for one that never answers
+        let mut asked = 0;
+        for k in 0..10 {
+            let at = 100.0 + f64::from(k) * 61.0;
+            t.push(&heading(40), 0.0, at);
+            asked += t.requests(at).len();
+        }
+        assert_eq!(asked, 3);
     }
 
     #[test]

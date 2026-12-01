@@ -28,8 +28,9 @@ pub enum SourceTransport {
         send_to: Option<String>,
     },
     /// NMEA 2000 through an Actisense NGT-1 on a USB serial port (115200 baud, its own BST
-    /// framing), translated into NMEA 0183 sentences (crate n2k). Read-only: the only thing sent
-    /// is the command that makes the NGT-1 pass every PGN; nothing goes onto the bus.
+    /// framing), translated into NMEA 0183 sentences (crate n2k). Sent: the command that makes
+    /// the NGT-1 pass every PGN, and onto the bus only ISO requests asking devices to identify
+    /// themselves (address claim, product information).
     Ngt1 {
         port: String,
     },
@@ -1388,9 +1389,11 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker_cancelled = cancelled.clone();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        // bytes for the NGT-1 (ISO requests), written between reads
+        let (to_ngt, for_port) = std::sync::mpsc::channel::<Vec<u8>>();
         let worker_port = port_name.clone();
         let worker = tokio::task::spawn_blocking(move || {
-            let mut port = match serialport::new(&worker_port, BAUD).timeout(Duration::from_millis(250)).open() {
+            let mut port = match serialport::new(&worker_port, BAUD).timeout(Duration::from_millis(100)).open() {
                 Ok(port) => port,
                 Err(error) => {
                     let _ = tx
@@ -1406,6 +1409,12 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
             let _ = tx.send(SerialMessage::Opened);
             let mut buf = [0u8; 4096];
             while !worker_cancelled.load(Ordering::Relaxed) {
+                while let Ok(bytes) = for_port.try_recv() {
+                    if let Err(error) = port.write_all(&bytes) {
+                        let _ = tx.send(SerialMessage::Failed(format!("Write failed on {worker_port}: {error}")));
+                        return;
+                    }
+                }
                 match port.read(&mut buf) {
                     Ok(0) => {}
                     Ok(n) => {
@@ -1428,6 +1437,13 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
         let started = Instant::now();
         let mut summary_at = Instant::now();
         let mut messages = Vec::new();
+        // ISO requests the translator wants sent (who is on the bus): when the port opens, then
+        // on each status tick
+        let ask = |translator: &mut n2k::Translator| {
+            for (pgn, dst) in translator.requests(started.elapsed().as_secs_f64()) {
+                let _ = to_ngt.send(n2k::iso_request(pgn, dst));
+            }
+        };
         loop {
             tokio::select! {
                 changed = stop.changed() => {
@@ -1437,7 +1453,10 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                     }
                 }
                 message = rx.recv() => match message {
-                    Some(SerialMessage::Opened) => update_status(app, &source.id, generation, Some("connected"), Some(format!("Connected to {port_name} (NMEA 2000); waiting for data from the bus")), false, None),
+                    Some(SerialMessage::Opened) => {
+                        update_status(app, &source.id, generation, Some("connected"), Some(format!("Connected to {port_name} (NMEA 2000); waiting for data from the bus")), false, None);
+                        ask(&mut translator);
+                    }
                     Some(SerialMessage::Data(bytes)) => {
                         messages.clear();
                         bst.feed(&bytes, &mut messages);
@@ -1465,6 +1484,7 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                         }
                         if summary_at.elapsed() >= Duration::from_secs(2) {
                             summary_at = Instant::now();
+                            ask(&mut translator);
                             n2k_devices_status(app, &source.id, generation, translator.summary());
                         }
                     }
