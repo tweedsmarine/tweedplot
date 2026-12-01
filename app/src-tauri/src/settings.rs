@@ -174,7 +174,7 @@ fn validate(s: &Settings) -> Result<(), String> {
         .iter()
         .filter(|source| source.enabled)
         .filter_map(|source| match &source.transport {
-            crate::nmea::SourceTransport::Serial { port, .. } => Some(port.to_ascii_lowercase()),
+            crate::nmea::SourceTransport::Serial { port, .. } | crate::nmea::SourceTransport::Ngt1 { port } => Some(port.to_ascii_lowercase()),
             _ => None,
         })
         .collect();
@@ -210,6 +210,11 @@ fn validate(s: &Settings) -> Result<(), String> {
                 }
                 if !matches!(*baud_rate, 4800 | 9600 | 19200 | 38400 | 57600 | 115200 | 230400) {
                     return Err(format!("Source '{}' has an unsupported baud rate.", source.name));
+                }
+            }
+            crate::nmea::SourceTransport::Ngt1 { port } => {
+                if port.trim().is_empty() || port.chars().count() > 128 {
+                    return Err(format!("Source '{}' needs the NGT-1's serial port.", source.name));
                 }
             }
             crate::nmea::SourceTransport::Tcp { address } => {
@@ -318,6 +323,11 @@ mod tests {
             gps_stream: None,
         });
         assert!(validate(&settings).is_err());
+        // an NGT-1 on a port a serial input already has
+        settings.nmea_sources[1].transport = crate::nmea::SourceTransport::Ngt1 { port: "com4".into() };
+        assert!(validate(&settings).is_err());
+        settings.nmea_sources[1].transport = crate::nmea::SourceTransport::Ngt1 { port: "COM7".into() };
+        assert!(validate(&settings).is_ok());
         settings.nmea_sources.pop();
         settings.nmea_sources[0].transport = crate::nmea::SourceTransport::Serial { port: "COM4".into(), baud_rate: 1234 };
         assert!(validate(&settings).is_err());

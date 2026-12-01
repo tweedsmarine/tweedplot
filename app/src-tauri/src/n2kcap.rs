@@ -1,5 +1,5 @@
-//! NMEA 2000 capture from an Actisense NGT-1 (USB serial), to build direct NMEA 2000 support
-//! from real data. Read-only: the only thing sent to the NGT-1 is, if asked, the command that
+//! NMEA 2000 capture from an Actisense NGT-1 (USB serial): everything on the bus, to look at
+//! later or send to support (the live input is `nmea::run_ngt1`; the framing is crate n2k's). Read-only: the only thing sent to the NGT-1 is, if asked, the command that
 //! makes it pass every PGN on the bus ("receive all", as canboat's actisense-serial does).
 //!
 //! The NGT-1 speaks Actisense's BST framing at 115200 baud: DLE STX, a command byte, a length,
@@ -20,189 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub const DLE: u8 = 0x10;
-pub const STX: u8 = 0x02;
-pub const ETX: u8 = 0x03;
-pub const N2K_MSG_RECEIVED: u8 = 0x93;
-pub const NGT_MSG_RECEIVED: u8 = 0xA0;
-pub const NGT_MSG_SEND: u8 = 0xA1;
-
-/// One BST message: its command and data, and whether its checksum was right.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Bst {
-    pub cmd: u8,
-    pub data: Vec<u8>,
-    pub ok: bool,
-}
-
-/// Splits the NGT-1's byte stream into BST messages (feed it bytes as they come).
-#[derive(Default)]
-pub struct Framer {
-    inside: bool,
-    escaped: bool,
-    buf: Vec<u8>,
-}
-
-impl Framer {
-    pub fn feed(&mut self, bytes: &[u8], out: &mut Vec<Bst>) {
-        for &b in bytes {
-            if self.escaped {
-                self.escaped = false;
-                match b {
-                    STX => {
-                        self.inside = true;
-                        self.buf.clear();
-                    }
-                    ETX if self.inside => {
-                        self.inside = false;
-                        if let Some(m) = Self::message(&self.buf) {
-                            out.push(m);
-                        }
-                        self.buf.clear();
-                    }
-                    DLE if self.inside => self.buf.push(DLE),
-                    _ => {
-                        // a stray DLE pair: drop what was being gathered
-                        self.inside = false;
-                        self.buf.clear();
-                    }
-                }
-            } else if b == DLE {
-                self.escaped = true;
-            } else if self.inside {
-                self.buf.push(b);
-                if self.buf.len() > 600 {
-                    self.inside = false;
-                    self.buf.clear();
-                }
-            }
-        }
-    }
-
-    /// cmd, len, data[len], checksum: the bytes sum to 0 (mod 256) when it is right.
-    fn message(b: &[u8]) -> Option<Bst> {
-        if b.len() < 3 {
-            return None;
-        }
-        let cmd = b[0];
-        let len = b[1] as usize;
-        let data = b.get(2..2 + len)?.to_vec();
-        let sum = b.iter().take(2 + len + 1).fold(0u8, |s, &x| s.wrapping_add(x));
-        Some(Bst { cmd, data, ok: b.len() == len + 3 && sum == 0 })
-    }
-}
-
-/// A BST message for the NGT-1: DLE STX, command, length, data, checksum, DLE ETX (DLEs doubled).
-pub fn frame(cmd: u8, data: &[u8]) -> Vec<u8> {
-    let mut body = vec![cmd, data.len() as u8];
-    body.extend_from_slice(data);
-    let sum = body.iter().fold(0u8, |s, &x| s.wrapping_add(x));
-    body.push(0u8.wrapping_sub(sum));
-    let mut out = vec![DLE, STX];
-    for b in body {
-        if b == DLE {
-            out.push(DLE);
-        }
-        out.push(b);
-    }
-    out.extend_from_slice(&[DLE, ETX]);
-    out
-}
-
-/// "Receive all": the NGT-1 passes every PGN on the bus, not only its default list.
-pub fn rx_all_command() -> Vec<u8> {
-    frame(NGT_MSG_SEND, &[0x11, 0x02, 0x00])
-}
-
-/// An NMEA 2000 message from a 0x93 BST message.
-#[derive(Debug, Clone, PartialEq)]
-pub struct N2k {
-    pub prio: u8,
-    pub pgn: u32,
-    pub dst: u8,
-    pub src: u8,
-    pub ngt_ms: u32,
-    pub data: Vec<u8>,
-}
-
-pub fn n2k_of(m: &Bst) -> Option<N2k> {
-    let d = &m.data;
-    if m.cmd != N2K_MSG_RECEIVED || d.len() < 11 {
-        return None;
-    }
-    let len = d[10] as usize;
-    Some(N2k {
-        prio: d[0],
-        pgn: u32::from(d[1]) | u32::from(d[2]) << 8 | u32::from(d[3]) << 16,
-        dst: d[4],
-        src: d[5],
-        ngt_ms: u32::from_le_bytes([d[6], d[7], d[8], d[9]]),
-        data: d.get(11..11 + len)?.to_vec(),
-    })
-}
-
-/// The line canboat's analyzer reads: time,prio,pgn,src,dst,len,hex,…
-pub fn plain_line(time: &str, m: &N2k) -> String {
-    let mut s = format!("{time},{},{},{},{},{}", m.prio, m.pgn, m.src, m.dst, m.data.len());
-    for b in &m.data {
-        s.push_str(&format!(",{b:02x}"));
-    }
-    s
-}
-
-/// Names for the PGNs most likely on a boat's bus (for the live list only).
-pub fn pgn_name(pgn: u32) -> &'static str {
-    match pgn {
-        59392 => "ISO acknowledgement",
-        59904 => "ISO request",
-        60928 => "ISO address claim",
-        126208 => "Group function",
-        126464 => "PGN list",
-        126992 => "System time",
-        126993 => "Heartbeat",
-        126996 => "Product information",
-        126998 => "Configuration information",
-        127237 => "Heading/track control (autopilot)",
-        127245 => "Rudder",
-        127250 => "Vessel heading",
-        127251 => "Rate of turn",
-        127257 => "Attitude",
-        127258 => "Magnetic variation",
-        127488 => "Engine, rapid",
-        127489 => "Engine, dynamic",
-        127493 => "Transmission",
-        127505 => "Fluid level",
-        127508 => "Battery status",
-        128259 => "Speed through water",
-        128267 => "Water depth",
-        128275 => "Distance log",
-        129025 => "Position, rapid",
-        129026 => "COG & SOG, rapid",
-        129029 => "GNSS position",
-        129033 => "Time & date",
-        129038 => "AIS class A position",
-        129039 => "AIS class B position",
-        129040 => "AIS class B extended",
-        129041 => "AIS aid to navigation",
-        129283 => "Cross track error",
-        129284 => "Navigation data",
-        129285 => "Route/waypoint",
-        129539 => "GNSS DOPs",
-        129540 => "GNSS satellites in view",
-        129794 => "AIS class A static",
-        129809 => "AIS class B static A",
-        129810 => "AIS class B static B",
-        130306 => "Wind",
-        130310 => "Environment (outside)",
-        130311 => "Environment",
-        130312 => "Temperature",
-        130313 => "Humidity",
-        130314 => "Pressure",
-        130316 => "Temperature, extended",
-        130577 => "Direction data",
-        _ => "",
-    }
-}
+use n2k::actisense::{n2k_of, pgn_name, plain_line, rx_all_command, Framer, NGT_MSG_RECEIVED};
 
 #[derive(Default, Clone, serde::Serialize)]
 pub struct PgnStat {
@@ -253,7 +71,7 @@ pub fn n2k_capture_start(app: tauri::AppHandle, port: String, baud: Option<u32>,
     let mut serial = serialport::new(&port, baud)
         .timeout(Duration::from_millis(250))
         .open()
-        .map_err(|e| format!("Could not open {port}: {e}. Is it set up as an NMEA 0183 input too? Turn that off for the capture."))?;
+        .map_err(|e| format!("Could not open {port}: {e}. Is it in use by an NMEA input? Turn that off for the capture."))?;
     let dir = capture_dir(&app);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stem = format!("n2k-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
@@ -376,6 +194,7 @@ pub fn n2k_capture_status(app: tauri::AppHandle) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use n2k::actisense::{frame, N2k, DLE, ETX, N2K_MSG_RECEIVED, STX};
 
     #[test]
     fn frames_round_trip_with_escaped_dle() {

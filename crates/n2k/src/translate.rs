@@ -1,0 +1,1049 @@
+//! NMEA 2000 messages into the NMEA 0183 sentences the rest of TweedPlot already understands
+//! (and AIS straight into target updates), so the multiplexer, source choice, GPS streams, sky
+//! view, NMEA monitor, voyage recording and replay take NMEA 2000 data with no changes.
+//!
+//! What it deals with beyond a plain translation, all seen on a real bus (an Airmar PB200):
+//! - **One device per kind of data.** A bus can have several GPS, compasses or wind sensors; the
+//!   first heard is used until it is quiet for [`STALE`] seconds, then the next one heard takes over.
+//! - **The GPS week rollover.** Older receivers send dates 1024 weeks (19.6 years) back (the PB200
+//!   sends April 2007 in December 2026). A date more than a year before the computer's clock is
+//!   moved on in 1024-week steps.
+//! - **One steady clock for every position sentence.** Position comes at 10 Hz (129025) without a
+//!   time, the full fix at 1 Hz (129029) with one: every position sentence is stamped from the last
+//!   GNSS time moved on by the time since, never going backwards (a fix stream drops a fix whose
+//!   time goes back).
+//! - **Magnetic variation from an out-of-date model.** A device that says its variation comes from
+//!   WMM2000–2015 (the PB200: WMM2005, 1.3° out at Nelson in 2026) is replaced by WMM2025 at the
+//!   boat; a manual figure or WMM2020 and later is kept.
+//! - **One HDOP.** With GNSS DOPs (129539) on the bus, the HDOP in the GNSS position (129029) is
+//!   left out, so two figures (from receivers that work them out differently) can't take turns.
+//! - **Rate of turn averaged** over [`ROT_WINDOW`] seconds: sensors send it at 10 Hz in coarse
+//!   steps (the PB200: 5.8°/min).
+//! - **"Not available"** (all ones) in any field leaves that field empty.
+
+use crate::actisense::N2k;
+use crate::wmm;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+/// A device that has gone quiet this long (seconds) gives up its kind of data to another.
+pub const STALE: f64 = 5.0;
+/// Rate of turn is the mean over this many seconds.
+pub const ROT_WINDOW: f64 = 3.0;
+/// 1024 weeks, in days: the GPS week rollover.
+const ROLLOVER_DAYS: i64 = 7168;
+const MS_TO_KN: f64 = 1.943_844_5;
+const KELVIN: f64 = 273.15;
+
+/// What one NMEA 2000 message becomes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Out {
+    /// A complete NMEA 0183 sentence, `$…*hh` (no line end).
+    Sentence(String),
+    /// An AIS target update.
+    Ais(ais::Update),
+}
+
+/// The kinds of data a device is chosen for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Gnss,
+    Heading,
+    RateOfTurn,
+    Attitude,
+    Wind,
+    Depth,
+    SpeedThroughWater,
+    Log,
+    WaterTemperature,
+    Air,
+    Rudder,
+    Engine,
+    Battery,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Gnss => "GNSS",
+            Kind::Heading => "heading",
+            Kind::RateOfTurn => "rate of turn",
+            Kind::Attitude => "heel and pitch",
+            Kind::Wind => "wind",
+            Kind::Depth => "depth",
+            Kind::SpeedThroughWater => "speed through water",
+            Kind::Log => "log",
+            Kind::WaterTemperature => "water temperature",
+            Kind::Air => "air temperature and pressure",
+            Kind::Rudder => "rudder",
+            Kind::Engine => "engine",
+            Kind::Battery => "battery",
+        }
+    }
+}
+
+/// A device on the bus, as it names itself.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Device {
+    pub src: u8,
+    /// Manufacturer code (from the address claim) and its name when known.
+    pub manufacturer: Option<u16>,
+    /// The model, from product information (126996), e.g. "PB200 WeatherStation".
+    pub model: Option<String>,
+    pub serial: Option<String>,
+    pub software: Option<String>,
+    /// The PGNs heard from it.
+    pub pgns: BTreeSet<u32>,
+    /// When it was last heard (the caller's steady clock, seconds).
+    pub last: f64,
+    /// Its own magnetic variation (degrees east) and where it says that comes from (127258's
+    /// source: 0 manual, 4 WMM2000 … 8 WMM2020).
+    pub variation: Option<f64>,
+    pub variation_source: Option<u8>,
+}
+
+impl Device {
+    /// "PB200 WeatherStation (Airmar, address 36)".
+    /// or "Airmar device (address 36)" before it has sent its product information, or "Address 36".
+    pub fn label(&self) -> String {
+        let maker = self.manufacturer.and_then(manufacturer_name);
+        match (&self.model, maker) {
+            (Some(model), Some(m)) => format!("{model} ({m}, address {})", self.src),
+            (Some(model), None) => format!("{model} (address {})", self.src),
+            (None, Some(m)) => format!("{m} device (address {})", self.src),
+            (None, None) => format!("Address {}", self.src),
+        }
+    }
+}
+
+/// Names for the manufacturers most likely on a boat's bus.
+pub fn manufacturer_name(code: u16) -> Option<&'static str> {
+    Some(match code {
+        135 => "Airmar",
+        137 => "Maretron",
+        140 => "Lowrance",
+        147 => "Garmin",
+        229 => "Garmin",
+        273 => "Actisense",
+        275 => "Navico",
+        355 => "Mastervolt",
+        358 => "Victron",
+        381 => "B&G",
+        504 => "Vesper",
+        1850 => "Teleflex",
+        1851 => "Raymarine",
+        1853 => "Johnson Outdoors",
+        1854 => "Northstar",
+        1855 => "Furuno",
+        1857 => "Simrad",
+        1863 => "Navionics",
+        _ => return None,
+    })
+}
+
+/// Where the variation in the sentences comes from, for the input's status line.
+#[derive(Debug, Clone, PartialEq)]
+pub enum VariationFrom {
+    /// The device's own figure (manual or a current model).
+    Device { src: u8 },
+    /// WMM2025 at the boat, in place of a device's out-of-date model (its figure, its model year).
+    Wmm { replaced: Option<(f64, &'static str)> },
+}
+
+/// Turns NMEA 2000 messages into NMEA 0183 sentences and AIS updates. Keep one per NGT-1.
+#[derive(Debug, Default)]
+pub struct Translator {
+    devices: BTreeMap<u8, Device>,
+    chosen: BTreeMap<Kind, (u8, f64)>,
+    /// The last GNSS time (seconds since 1970) and when it came (steady clock).
+    base: Option<(f64, f64)>,
+    /// The last time put on a position sentence.
+    last_stamp: f64,
+    /// A date has been moved on by the 1024-week rollover.
+    pub rollover_corrected: bool,
+    /// The last fix method (129029: 0 none, 1 GNSS, 2 DGNSS …) and when.
+    method: Option<(u8, f64)>,
+    /// When 129029 and 129539 were last heard.
+    gnss_at: Option<f64>,
+    dops_at: Option<f64>,
+    pos: Option<(f64, f64)>,
+    cog_sog: Option<(Option<f64>, Option<f64>, f64)>,
+    /// Satellites in use (status 2 or 5 in 129540), by talker.
+    used: BTreeMap<&'static str, Vec<u16>>,
+    rot: VecDeque<(f64, f64)>,
+    /// When ground-referenced true wind (130306 reference 0) was last heard.
+    wind_true_north_at: Option<f64>,
+    /// The variation used last, and from where.
+    pub variation_from: Option<VariationFrom>,
+    /// Messages turned into something / left as they were (unknown or proprietary PGNs).
+    pub translated: u64,
+    pub skipped: u64,
+}
+
+/// A field reader: each getter gives None for "not available" (all ones, and the codes just
+/// below it that mean "error" and "reserved") or when the message is too short.
+struct R<'a>(&'a [u8]);
+
+impl R<'_> {
+    fn u8(&self, o: usize) -> Option<u8> {
+        self.0.get(o).copied().filter(|v| *v < 0xFD)
+    }
+    fn u16(&self, o: usize) -> Option<u16> {
+        let b = self.0.get(o..o + 2)?;
+        Some(u16::from_le_bytes([b[0], b[1]])).filter(|v| *v < 0xFFFD)
+    }
+    fn i16(&self, o: usize) -> Option<i16> {
+        let b = self.0.get(o..o + 2)?;
+        Some(i16::from_le_bytes([b[0], b[1]])).filter(|v| *v < 0x7FFD)
+    }
+    fn u24(&self, o: usize) -> Option<u32> {
+        let b = self.0.get(o..o + 3)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], 0])).filter(|v| *v < 0xFF_FFFD)
+    }
+    fn u32(&self, o: usize) -> Option<u32> {
+        let b = self.0.get(o..o + 4)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]])).filter(|v| *v < 0xFFFF_FFFD)
+    }
+    fn i32(&self, o: usize) -> Option<i32> {
+        let b = self.0.get(o..o + 4)?;
+        Some(i32::from_le_bytes([b[0], b[1], b[2], b[3]])).filter(|v| *v < 0x7FFF_FFFD)
+    }
+    fn i64(&self, o: usize) -> Option<i64> {
+        let b = self.0.get(o..o + 8)?;
+        Some(i64::from_le_bytes(b.try_into().ok()?)).filter(|v| *v < 0x7FFF_FFFF_FFFF_FFFD)
+    }
+    /// An angle in 1e-4 rad, as degrees 0–360.
+    fn bearing(&self, o: usize) -> Option<f64> {
+        self.u16(o).map(|v| (f64::from(v) * 1e-4).to_degrees().rem_euclid(360.0))
+    }
+    /// A signed angle in 1e-4 rad, as degrees.
+    fn angle(&self, o: usize) -> Option<f64> {
+        self.i16(o).map(|v| (f64::from(v) * 1e-4).to_degrees())
+    }
+    /// A fixed-length text: NULs, 0xFF, '@' padding and spaces trimmed.
+    fn text(&self, o: usize, len: usize) -> Option<String> {
+        let b = self.0.get(o..o + len)?;
+        let s: String = b.iter().take_while(|c| **c != 0 && **c != 0xFF).map(|c| char::from(*c)).collect();
+        let s = s.trim_end_matches(['@', ' ']).trim().to_string();
+        (!s.is_empty()).then_some(s)
+    }
+}
+
+/// `$body*hh`.
+fn sentence(body: &str) -> String {
+    let sum = body.bytes().fold(0u8, |a, b| a ^ b);
+    format!("${body}*{sum:02X}")
+}
+
+fn f(v: Option<f64>, decimals: usize) -> String {
+    v.map(|v| format!("{v:.decimals$}")).unwrap_or_default()
+}
+
+/// Latitude and longitude as NMEA's ddmm.mmmmmm / dddmm.mmmmmm and hemispheres.
+fn coords(lat: f64, lon: f64) -> [String; 4] {
+    fn dm(v: f64, deg_width: usize) -> String {
+        let micro = (v.abs() * 60.0 * 1e6).round() as i64;
+        let (deg, min) = (micro / 60_000_000, (micro % 60_000_000) as f64 / 1e6);
+        format!("{deg:0deg_width$}{min:09.6}")
+    }
+    [dm(lat, 2), if lat < 0.0 { "S" } else { "N" }.into(), dm(lon, 3), if lon < 0.0 { "W" } else { "E" }.into()]
+}
+
+/// Days since 1970 to (year, month, day) (Howard Hinnant's civil_from_days).
+pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// hhmmss.ss of a moment (seconds since 1970).
+fn hms(t: f64) -> String {
+    let cs = (t.rem_euclid(86_400.0) * 100.0).round() as i64 % 8_640_000;
+    format!("{:02}{:02}{:02}.{:02}", cs / 360_000, cs / 6000 % 60, cs / 100 % 60, cs % 100)
+}
+
+/// (dd, mm, yyyy) of a moment.
+fn dmy(t: f64) -> (u32, u32, i64) {
+    // the day of the time hms() writes (rounded to the hundredth)
+    let (y, m, d) = civil_from_days(((t * 100.0).round() / 100.0).div_euclid(86_400.0) as i64);
+    (d, m, y)
+}
+
+/// A GNSS date (days since 1970) moved on by whole GPS week rollovers when it is more than a
+/// year before `now` (seconds since 1970). The second value: it was moved.
+pub fn correct_rollover(days: i64, now: f64) -> (i64, bool) {
+    let today = now.div_euclid(86_400.0) as i64;
+    if days >= today - 365 {
+        return (days, false);
+    }
+    let mut d = days;
+    while d + ROLLOVER_DAYS <= today + 2 {
+        d += ROLLOVER_DAYS;
+    }
+    (d, d != days)
+}
+
+/// The talker for a satellite number (as NMEA numbers them): GPS and SBAS GP, GLONASS GL,
+/// anything else GN (its system then comes from the number).
+fn sat_talker(prn: u16) -> &'static str {
+    match prn {
+        1..=64 => "GP",
+        65..=96 => "GL",
+        _ => "GN",
+    }
+}
+
+impl Translator {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The devices heard so far.
+    pub fn devices(&self) -> impl Iterator<Item = &Device> {
+        self.devices.values()
+    }
+
+    /// The device used for each kind of data (and when it was last heard).
+    pub fn chosen(&self) -> impl Iterator<Item = (Kind, u8)> + '_ {
+        self.chosen.iter().map(|(k, (src, _))| (*k, *src))
+    }
+
+    /// One line per device in use: "PB200 WeatherStation (Airmar, address 36): GNSS, heading, …".
+    pub fn summary(&self) -> Vec<String> {
+        let mut by_src: BTreeMap<u8, Vec<&'static str>> = BTreeMap::new();
+        for (kind, (src, _)) in &self.chosen {
+            by_src.entry(*src).or_default().push(kind.label());
+        }
+        let mut lines: Vec<String> = by_src
+            .into_iter()
+            .map(|(src, kinds)| {
+                let name = self.devices.get(&src).map(Device::label).unwrap_or_else(|| format!("Address {src}"));
+                format!("{name}: {}", kinds.join(", "))
+            })
+            .collect();
+        if self.rollover_corrected {
+            lines.push("GNSS date sent 1024 weeks early (GPS week rollover): corrected".into());
+        }
+        if let Some(VariationFrom::Wmm { replaced: Some((v, model)) }) = &self.variation_from {
+            lines.push(format!("Variation from WMM2025, not the device's {model} figure ({:.1}°{})", v.abs(), if *v < 0.0 { "W" } else { "E" }));
+        }
+        lines
+    }
+
+    /// Use this device for this kind of data? The one in use keeps it until it is quiet for STALE.
+    fn take(&mut self, kind: Kind, src: u8, mono: f64) -> bool {
+        match self.chosen.get(&kind) {
+            Some(&(s, t)) if s != src && mono - t < STALE => false,
+            _ => {
+                self.chosen.insert(kind, (src, mono));
+                true
+            }
+        }
+    }
+
+    /// The time for a position sentence: the last GNSS time moved on by the time since, never
+    /// earlier than the last one stamped; the computer's clock when there has been no GNSS time.
+    fn stamp(&mut self, now: f64, mono: f64) -> f64 {
+        let t = match self.base {
+            Some((b, m0)) if mono - m0 < 60.0 => b + (mono - m0),
+            _ => now,
+        };
+        // to the hundredth, as written; the same time again is fine, an earlier one is not
+        let t = ((t * 100.0).round() / 100.0).max(self.last_stamp);
+        self.last_stamp = t;
+        t
+    }
+
+    /// Magnetic variation (degrees east) to use, and remember where it came from.
+    fn variation(&mut self, now: f64) -> Option<f64> {
+        let device = self
+            .chosen
+            .get(&Kind::Heading)
+            .and_then(|(src, _)| self.devices.get(src))
+            .filter(|d| d.variation.is_some())
+            .or_else(|| self.devices.values().find(|d| d.variation.is_some()))
+            .map(|d| (d.src, d.variation.unwrap_or(0.0), d.variation_source));
+        let model = |s: Option<u8>| -> Option<&'static str> {
+            match s {
+                Some(4) => Some("WMM2000"),
+                Some(5) => Some("WMM2005"),
+                Some(6) => Some("WMM2010"),
+                Some(7) => Some("WMM2015"),
+                _ => None,
+            }
+        };
+        // a manual figure, or a model from 2020 on, or one that doesn't say (chart, table,
+        // calculation) and no position to work it out: the device's own
+        if let Some((src, v, source)) = device {
+            if model(source).is_none() || self.pos.is_none() {
+                self.variation_from = Some(VariationFrom::Device { src });
+                return Some(v);
+            }
+        }
+        let (lat, lon) = self.pos?;
+        let year = wmm::decimal_year(self.base.map_or(now, |(b, _)| b));
+        let v = wmm::variation(lat, lon, year)?;
+        self.variation_from = Some(VariationFrom::Wmm { replaced: device.and_then(|(_, dv, s)| model(s).map(|m| (dv, m))) });
+        Some(v)
+    }
+
+    /// Fold in one message. `now`: the computer's clock (seconds since 1970); `mono`: a steady
+    /// clock (seconds), for how long since things were heard.
+    pub fn push(&mut self, m: &N2k, now: f64, mono: f64) -> Vec<Out> {
+        let mut out = Vec::new();
+        let r = R(&m.data);
+        let src = m.src;
+        {
+            let d = self.devices.entry(src).or_insert_with(|| Device { src, ..Default::default() });
+            d.pgns.insert(m.pgn);
+            d.last = mono;
+        }
+        let s = |out: &mut Vec<Out>, body: String| out.push(Out::Sentence(sentence(&body)));
+        match m.pgn {
+            // address claim: the NAME, manufacturer code in bits 21–31
+            60928 => {
+                if m.data.len() >= 8 {
+                    let name = u64::from_le_bytes(m.data[..8].try_into().unwrap_or_default());
+                    let code = ((name >> 21) & 0x7FF) as u16;
+                    if let Some(d) = self.devices.get_mut(&src) {
+                        d.manufacturer = Some(code);
+                    }
+                }
+            }
+            // product information: model, software, model version, serial
+            126996 => {
+                if let Some(d) = self.devices.get_mut(&src) {
+                    d.model = r.text(4, 32).or(d.model.take());
+                    d.software = r.text(36, 32).or(d.software.take());
+                    d.serial = r.text(100, 32).or(d.serial.take());
+                }
+            }
+            // position, rapid: lat, lon (1e-7°)
+            129025 => {
+                if !self.take(Kind::Gnss, src, mono) {
+                    return out;
+                }
+                let (Some(lat), Some(lon)) = (r.i32(0), r.i32(4)) else { return out };
+                let (lat, lon) = (f64::from(lat) * 1e-7, f64::from(lon) * 1e-7);
+                self.pos = Some((lat, lon));
+                let t = self.stamp(now, mono);
+                let (status, mode) = self.fix_letters(mono);
+                let [la, ns, lo, ew] = coords(lat, lon);
+                s(&mut out, format!("GPGLL,{la},{ns},{lo},{ew},{},{status},{mode}", hms(t)));
+            }
+            // COG and SOG, rapid: reference (0 true, 1 magnetic), COG (1e-4 rad), SOG (0.01 m/s)
+            129026 => {
+                if !self.take(Kind::Gnss, src, mono) {
+                    return out;
+                }
+                let reference = m.data.get(1).map(|b| b & 3);
+                let mut cog = r.bearing(2);
+                let sog = r.u16(4).map(|v| f64::from(v) * 0.01 * MS_TO_KN);
+                let mut cog_mag = None;
+                if reference == Some(1) {
+                    cog_mag = cog;
+                    cog = match (cog, self.variation(now)) {
+                        (Some(c), Some(v)) => Some((c + v).rem_euclid(360.0)),
+                        _ => None,
+                    };
+                }
+                self.cog_sog = Some((cog, sog, mono));
+                let mode = self.fix_letters(mono).1;
+                s(&mut out, format!("GPVTG,{},T,{},M,{},N,{},K,{mode}", f(cog, 1), f(cog_mag, 1), f(sog, 2), f(sog.map(|k| k * 1.852), 2)));
+            }
+            // GNSS position: date, time, lat/lon (1e-16°), altitude, type and method, satellites,
+            // HDOP, PDOP, geoidal separation
+            129029 => {
+                if !self.take(Kind::Gnss, src, mono) {
+                    return out;
+                }
+                self.gnss_at = Some(mono);
+                let method = m.data.get(31).map(|b| b >> 4);
+                if let Some(method) = method {
+                    self.method = Some((method, mono));
+                }
+                if let (Some(days), Some(secs)) = (r.u16(1), r.u32(3)) {
+                    let (days, moved) = correct_rollover(i64::from(days), now);
+                    self.rollover_corrected |= moved;
+                    self.base = Some((days as f64 * 86_400.0 + f64::from(secs) * 1e-4, mono));
+                }
+                let pos = match (r.i64(7), r.i64(15)) {
+                    (Some(a), Some(b)) if method.is_some_and(|x| x > 0) => Some((a as f64 * 1e-16, b as f64 * 1e-16)),
+                    _ => None,
+                };
+                if pos.is_some() {
+                    self.pos = pos;
+                }
+                let t = self.stamp(now, mono);
+                let quality = method.filter(|q| *q <= 8).unwrap_or(0);
+                let [la, ns, lo, ew] = pos.map(|(a, b)| coords(a, b)).unwrap_or_default();
+                let sats = r.u8(33).map(|n| format!("{n:02}")).unwrap_or_default();
+                // the dedicated DOP message's HDOP, when there is one, not this
+                let dops = self.dops_at.is_some_and(|t| mono - t < STALE);
+                let hdop = if dops { None } else { r.i16(34).map(|h| f64::from(h) * 0.01) };
+                let alt = r.i64(23).map(|a| a as f64 * 1e-6);
+                let geoid = r.i32(38).map(|g| f64::from(g) * 0.01);
+                s(
+                    &mut out,
+                    format!(
+                        "GPGGA,{},{la},{ns},{lo},{ew},{quality},{sats},{},{},M,{},M,,",
+                        hms(t),
+                        f(hdop, 2),
+                        f(alt, 1),
+                        if alt.is_some() { f(geoid.or(Some(0.0)), 1) } else { f(geoid, 1) }
+                    ),
+                );
+                // RMC: date, and COG/SOG from 129026 when recent
+                let (status, mode) = self.fix_letters(mono);
+                let (cog, sog) = match self.cog_sog {
+                    Some((c, s, at)) if mono - at < 3.0 => (c, s),
+                    _ => (None, None),
+                };
+                let var = self.variation(now);
+                let (d, mo, y) = dmy(t);
+                let var_text = var.map(|v| format!("{:.1},{}", v.abs(), if v < 0.0 { "W" } else { "E" })).unwrap_or_else(|| ",".into());
+                s(
+                    &mut out,
+                    format!(
+                        "GPRMC,{},{status},{la},{ns},{lo},{ew},{},{},{d:02}{mo:02}{:02},{var_text},{mode}",
+                        hms(t),
+                        f(sog, 2),
+                        f(cog, 1),
+                        y.rem_euclid(100)
+                    ),
+                );
+            }
+            // time and date (used only without 129029: its time is better)
+            129033 => {
+                if self.gnss_at.is_some_and(|t| mono - t < STALE) || !self.take(Kind::Gnss, src, mono) {
+                    return out;
+                }
+                if let (Some(days), Some(secs)) = (r.u16(0), r.u32(2)) {
+                    let (days, moved) = correct_rollover(i64::from(days), now);
+                    self.rollover_corrected |= moved;
+                    let t = days as f64 * 86_400.0 + f64::from(secs) * 1e-4;
+                    self.base = Some((t, mono));
+                    let (d, mo, y) = dmy(t);
+                    s(&mut out, format!("GPZDA,{},{d:02},{mo:02},{y:04},,", hms(t)));
+                }
+            }
+            // GNSS DOPs: modes (desired bits 0–2, actual 3–5), HDOP, VDOP
+            129539 => {
+                if !self.take(Kind::Gnss, src, mono) {
+                    return out;
+                }
+                self.dops_at = Some(mono);
+                let actual = m.data.get(1).map(|b| (b >> 3) & 7);
+                // 1D 0, 2D 1, 3D 2, auto 3: GSA's fix is 2 or 3; anything else is left for GGA to say
+                let fix = match actual {
+                    Some(1) => "2",
+                    Some(2) => "3",
+                    _ => "",
+                };
+                let (hdop, vdop) = (r.i16(2).map(|h| f64::from(h) * 0.01), r.i16(4).map(|v| f64::from(v) * 0.01));
+                let talkers: Vec<&'static str> = if self.used.is_empty() { vec!["GP"] } else { self.used.keys().copied().collect() };
+                for talker in talkers {
+                    let mut prns: Vec<String> = self.used.get(talker).map(|p| p.iter().take(12).map(|n| format!("{n:02}")).collect()).unwrap_or_default();
+                    prns.resize(12, String::new());
+                    s(&mut out, format!("{talker}GSA,A,{fix},{},,{},{}", prns.join(","), f(hdop, 2), f(vdop, 2)));
+                }
+            }
+            // satellites in view: count, then 12 bytes each: PRN, elevation, azimuth (1e-4 rad),
+            // SNR (0.01 dB), range residual, status (low 4 bits: 2 or 5 used)
+            129540 => {
+                if !self.take(Kind::Gnss, src, mono) {
+                    return out;
+                }
+                let n = usize::from(m.data.get(2).copied().unwrap_or(0));
+                let mut by: BTreeMap<&'static str, Vec<(u16, Option<f64>, Option<f64>, Option<f64>)>> = BTreeMap::new();
+                let mut used: BTreeMap<&'static str, Vec<u16>> = BTreeMap::new();
+                for i in 0..n {
+                    let o = 3 + i * 12;
+                    let Some(prn) = r.u8(o).map(u16::from) else { continue };
+                    let talker = sat_talker(prn);
+                    let el = r.angle(o + 1);
+                    let az = r.bearing(o + 3);
+                    let snr = r.u16(o + 5).map(|v| f64::from(v) * 0.01);
+                    by.entry(talker).or_default().push((prn, el, az, snr));
+                    if matches!(m.data.get(o + 11).map(|b| b & 0x0F), Some(2 | 5)) {
+                        used.entry(talker).or_default().push(prn);
+                    }
+                }
+                self.used = used;
+                for (talker, sats) in by {
+                    let total = sats.len().div_ceil(4);
+                    for (k, group) in sats.chunks(4).enumerate() {
+                        let mut body = format!("{talker}GSV,{total},{},{:02}", k + 1, sats.len());
+                        for (prn, el, az, snr) in group {
+                            body.push_str(&format!(
+                                ",{prn:02},{},{},{}",
+                                f(el.map(|e| e.clamp(-90.0, 90.0).round()), 0),
+                                f(az.map(|a| a.round() % 360.0), 0),
+                                f(snr.map(f64::round), 0)
+                            ));
+                        }
+                        s(&mut out, body);
+                    }
+                }
+            }
+            // datum: local datum (4 characters), offsets, reference datum
+            129044 => {
+                if !self.take(Kind::Gnss, src, mono) {
+                    return out;
+                }
+                if let Some(local) = r.text(0, 4) {
+                    let reference = r.text(16, 4).unwrap_or_default();
+                    s(&mut out, format!("GPDTM,{local},,0.0000,N,0.0000,E,0.0,{reference}"));
+                }
+            }
+            // heading: heading, deviation, variation (1e-4 rad), reference (0 true, 1 magnetic)
+            127250 => {
+                let dev_var = r.angle(5);
+                if let (Some(v), Some(d)) = (dev_var, self.devices.get_mut(&src)) {
+                    // its own variation (127258 says where from)
+                    d.variation = Some(v);
+                }
+                if !self.take(Kind::Heading, src, mono) {
+                    return out;
+                }
+                let Some(h) = r.bearing(1) else { return out };
+                match m.data.get(7).map(|b| b & 3) {
+                    Some(0) => s(&mut out, format!("HEHDT,{h:.1},T")),
+                    Some(1) => {
+                        let dev = r.angle(3);
+                        let var = self.variation(now);
+                        let ew = |v: Option<f64>| v.map(|v| format!("{:.1},{}", v.abs(), if v < 0.0 { "W" } else { "E" })).unwrap_or_else(|| ",".into());
+                        s(&mut out, format!("HCHDG,{h:.1},{},{}", ew(dev), ew(var)));
+                    }
+                    _ => {}
+                }
+            }
+            // rate of turn (3.125e-8 rad/s), averaged
+            127251 => {
+                if !self.take(Kind::RateOfTurn, src, mono) {
+                    return out;
+                }
+                let Some(rate) = r.i32(1) else { return out };
+                let per_min = (f64::from(rate) * 3.125e-8).to_degrees() * 60.0;
+                self.rot.push_back((mono, per_min));
+                while self.rot.front().is_some_and(|(t, _)| mono - t > ROT_WINDOW) {
+                    self.rot.pop_front();
+                }
+                let mean = self.rot.iter().map(|(_, v)| v).sum::<f64>() / self.rot.len() as f64;
+                s(&mut out, format!("TIROT,{mean:.1},A"));
+            }
+            // attitude: yaw, pitch, roll (1e-4 rad)
+            127257 => {
+                if !self.take(Kind::Attitude, src, mono) {
+                    return out;
+                }
+                let mut parts = Vec::new();
+                if let Some(p) = r.angle(3) {
+                    parts.push(format!("A,{p:.1},D,PTCH"));
+                }
+                if let Some(roll) = r.angle(5) {
+                    parts.push(format!("A,{roll:.1},D,ROLL"));
+                }
+                if !parts.is_empty() {
+                    s(&mut out, format!("YXXDR,{}", parts.join(",")));
+                }
+            }
+            // magnetic variation: source (low 4 bits), age, variation (1e-4 rad)
+            127258 => {
+                if let Some(d) = self.devices.get_mut(&src) {
+                    d.variation_source = m.data.get(1).map(|b| b & 0x0F);
+                    if let Some(v) = r.angle(4) {
+                        d.variation = Some(v);
+                    }
+                }
+            }
+            // wind: speed (0.01 m/s), angle (1e-4 rad), reference (0 true north, 1 magnetic north,
+            // 2 apparent, 3 true to the boat, 4 true to the water)
+            130306 => {
+                if !self.take(Kind::Wind, src, mono) {
+                    return out;
+                }
+                let (Some(speed), Some(angle)) = (r.u16(1).map(|v| f64::from(v) * 0.01), r.bearing(3)) else { return out };
+                let kn = speed * MS_TO_KN;
+                match m.data.get(5).map(|b| b & 7) {
+                    Some(2) => s(&mut out, format!("WIMWV,{angle:.1},R,{kn:.1},N,A")),
+                    Some(3 | 4) => s(&mut out, format!("WIMWV,{angle:.1},T,{kn:.1},N,A")),
+                    Some(0) => {
+                        self.wind_true_north_at = Some(mono);
+                        s(&mut out, format!("WIMWD,{angle:.1},T,,M,{kn:.1},N,{speed:.1},M"));
+                    }
+                    Some(1) if !self.wind_true_north_at.is_some_and(|t| mono - t < STALE) => {
+                        if let Some(v) = self.variation(now) {
+                            s(&mut out, format!("WIMWD,{:.1},T,{angle:.1},M,{kn:.1},N,{speed:.1},M", (angle + v).rem_euclid(360.0)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            // water depth: depth below the transducer (0.01 m), offset (0.001 m: + to the
+            // waterline, − to the keel), range (10 m)
+            128267 => {
+                if !self.take(Kind::Depth, src, mono) {
+                    return out;
+                }
+                let Some(depth) = r.u32(1).map(|d| f64::from(d) * 0.01) else { return out };
+                let offset = r.i16(5).map(|o| f64::from(o) * 0.001);
+                let range = r.u8(7).map(|x| f64::from(x) * 10.0);
+                s(&mut out, format!("SDDPT,{depth:.2},{},{}", f(offset, 3), f(range, 0)));
+                let feet = |m: f64| format!("{:.1},f,{m:.2},M,{:.1},F", m / 0.3048, m / 1.8288);
+                match offset {
+                    Some(o) if o > 0.0 => s(&mut out, format!("SDDBS,{}", feet(depth + o))),
+                    Some(o) if o < 0.0 => s(&mut out, format!("SDDBK,{}", feet((depth + o).max(0.0)))),
+                    _ => {}
+                }
+            }
+            // speed: through the water (0.01 m/s)
+            128259 => {
+                if !self.take(Kind::SpeedThroughWater, src, mono) {
+                    return out;
+                }
+                let Some(stw) = r.u16(1).map(|v| f64::from(v) * 0.01) else { return out };
+                s(&mut out, format!("VWVHW,,T,,M,{:.2},N,{:.2},K", stw * MS_TO_KN, stw * 3.6));
+            }
+            // distance log: total and trip (metres)
+            128275 => {
+                if !self.take(Kind::Log, src, mono) {
+                    return out;
+                }
+                let nm = |o: usize| r.u32(o).map(|v| f64::from(v) / 1852.0);
+                let (log, trip) = (nm(6), nm(10));
+                if log.is_some() || trip.is_some() {
+                    s(&mut out, format!("VWVLW,{},N,{},N", f(log, 2), f(trip, 2)));
+                }
+            }
+            // environment: water temperature, outside air temperature (0.01 K), pressure (hPa)
+            130310 => {
+                let water = r.u16(1).map(|t| f64::from(t) * 0.01 - KELVIN);
+                let air = r.u16(3).map(|t| f64::from(t) * 0.01 - KELVIN);
+                let hpa = r.u16(5).map(f64::from);
+                self.water(&mut out, src, mono, water);
+                self.air(&mut out, src, mono, air, hpa, None);
+            }
+            // environment: temperature source (bits 0–5: 0 sea, 1 outside), humidity source
+            // (bits 6–7: 1 outside), temperature (0.01 K), humidity (0.004 %), pressure (hPa)
+            130311 => {
+                let Some(&b) = m.data.get(1) else { return out };
+                let t = r.u16(2).map(|t| f64::from(t) * 0.01 - KELVIN);
+                let humidity = if b >> 6 == 1 { r.i16(4).map(|h| f64::from(h) * 0.004) } else { None };
+                let hpa = r.u16(6).map(f64::from);
+                match b & 0x3F {
+                    0 => {
+                        self.water(&mut out, src, mono, t);
+                        self.air(&mut out, src, mono, None, hpa, humidity);
+                    }
+                    1 => self.air(&mut out, src, mono, t, hpa, humidity),
+                    _ => self.air(&mut out, src, mono, None, hpa, humidity),
+                }
+            }
+            // temperature (0.01 K) and extended temperature (0.001 K, 3 bytes): instance, source
+            130312 | 130316 => {
+                let t = if m.pgn == 130312 { r.u16(3).map(|t| f64::from(t) * 0.01 - KELVIN) } else { r.u24(3).map(|t| f64::from(t) * 0.001 - KELVIN) };
+                match m.data.get(2) {
+                    Some(0) => self.water(&mut out, src, mono, t),
+                    Some(1) => self.air(&mut out, src, mono, t, None, None),
+                    _ => {}
+                }
+            }
+            // humidity: instance, source (1 outside), humidity (0.004 %)
+            130313 => {
+                if m.data.get(2) == Some(&1) {
+                    self.air(&mut out, src, mono, None, None, r.i16(3).map(|h| f64::from(h) * 0.004));
+                }
+            }
+            // pressure: instance, source (0 atmospheric), pressure (0.1 Pa)
+            130314 => {
+                if m.data.get(2) == Some(&0) {
+                    self.air(&mut out, src, mono, None, r.i32(3).map(|p| f64::from(p) * 0.001), None);
+                }
+            }
+            // rudder: instance, direction order, angle order, position (1e-4 rad, + to starboard)
+            127245 => {
+                if m.data.first() != Some(&0) || !self.take(Kind::Rudder, src, mono) {
+                    return out;
+                }
+                if let Some(p) = r.angle(4) {
+                    s(&mut out, format!("ERRSA,{p:.1},A,,V"));
+                }
+            }
+            // engine, rapid: instance, speed (0.25 rpm); the first engine
+            127488 => {
+                if m.data.first() != Some(&0) || !self.take(Kind::Engine, src, mono) {
+                    return out;
+                }
+                if let Some(rpm) = r.u16(1).map(|v| f64::from(v) * 0.25) {
+                    s(&mut out, format!("ERRPM,E,1,{rpm:.0},,A"));
+                }
+            }
+            // battery: instance, voltage (0.01 V); the first battery
+            127508 => {
+                if m.data.first() != Some(&0) || !self.take(Kind::Battery, src, mono) {
+                    return out;
+                }
+                if let Some(v) = r.i16(1).map(|v| f64::from(v) * 0.01) {
+                    s(&mut out, format!("ERXDR,U,{v:.2},V,BAT0"));
+                }
+            }
+            129038 | 129039 | 129041 | 129794 | 129809 | 129810 => {
+                if let Some(u) = ais_update(m.pgn, &r) {
+                    out.push(Out::Ais(u));
+                }
+            }
+            _ => {}
+        }
+        if out.is_empty() {
+            self.skipped += 1;
+        } else {
+            self.translated += 1;
+        }
+        out
+    }
+
+    /// GLL/RMC status (A valid, V not) and mode letter from the last fix method.
+    fn fix_letters(&self, mono: f64) -> (&'static str, &'static str) {
+        match self.method.filter(|(_, at)| mono - at < STALE).map(|(m, _)| m) {
+            Some(0) => ("V", "N"),
+            Some(2 | 4 | 5) => ("A", "D"),
+            Some(6) => ("A", "E"),
+            Some(7) => ("A", "M"),
+            Some(8) => ("A", "S"),
+            _ => ("A", "A"),
+        }
+    }
+
+    fn water(&mut self, out: &mut Vec<Out>, src: u8, mono: f64, t: Option<f64>) {
+        if let Some(t) = t.filter(|t| (-5.0..=45.0).contains(t)) {
+            if self.take(Kind::WaterTemperature, src, mono) {
+                out.push(Out::Sentence(sentence(&format!("YXMTW,{t:.1},C"))));
+            }
+        }
+    }
+
+    fn air(&mut self, out: &mut Vec<Out>, src: u8, mono: f64, t: Option<f64>, hpa: Option<f64>, humidity: Option<f64>) {
+        let mut parts = Vec::new();
+        if let Some(t) = t.filter(|t| (-60.0..=70.0).contains(t)) {
+            parts.push(format!("C,{t:.1},C,AirTemp"));
+        }
+        if let Some(p) = hpa.filter(|p| (870.0..=1090.0).contains(p)) {
+            parts.push(format!("P,{:.5},B,Barometer", p / 1000.0));
+        }
+        if let Some(h) = humidity.filter(|h| (0.0..=100.0).contains(h)) {
+            parts.push(format!("H,{h:.1},P,Humidity"));
+        }
+        if !parts.is_empty() && self.take(Kind::Air, src, mono) {
+            out.push(Out::Sentence(sentence(&format!("YXXDR,{}", parts.join(",")))));
+        }
+    }
+}
+
+/// An AIS PGN as a target update.
+fn ais_update(pgn: u32, r: &R) -> Option<ais::Update> {
+    let mmsi = r.u32(1).filter(|m| *m > 0)?;
+    let mut u = ais::Update { mmsi, source: "n2k", kind: ais::Kind::from_mmsi(mmsi), ..Default::default() };
+    let pos = |o: usize| match (r.i32(o + 4), r.i32(o)) {
+        (Some(lat), Some(lon)) => Some((f64::from(lat) * 1e-7, f64::from(lon) * 1e-7)).filter(|(a, b)| a.abs() <= 90.0 && b.abs() <= 180.0),
+        _ => None,
+    };
+    let metres = |o: usize, scale: f64| r.u16(o).map(|v| f64::from(v) * scale);
+    let dims = |u: &mut ais::Update, len: Option<f64>, beam: Option<f64>, stbd: Option<f64>, bow: Option<f64>| {
+        if let Some(l) = len.filter(|l| *l > 0.0) {
+            u.length = Some(l);
+            u.from_bow = bow;
+        }
+        if let Some(b) = beam.filter(|b| *b > 0.0) {
+            u.beam = Some(b);
+            u.from_centre = stbd.map(|s| b / 2.0 - s);
+        }
+    };
+    match pgn {
+        129038 | 129039 => {
+            u.pos = pos(5);
+            u.cog = r.bearing(14);
+            u.sog = r.u16(16).map(|v| f64::from(v) * 0.01 * MS_TO_KN);
+            u.heading = r.bearing(21);
+            if pgn == 129038 {
+                u.rot = r.i16(23).map(|v| (f64::from(v) * 3.125e-5).to_degrees() * 60.0);
+                u.status = r.0.get(25).map(|b| b & 0x0F).filter(|s| *s < 15);
+                u.class = Some("A");
+            } else {
+                // unit type: 0 SOTDMA ("B+"), 1 carrier sense
+                u.class = Some(if r.0.get(24).is_some_and(|b| (b >> 2) & 1 == 0) { "B+" } else { "B" });
+            }
+        }
+        129794 => {
+            u.callsign = r.text(9, 7);
+            u.name = r.text(16, 20);
+            u.ship_type = r.u8(36).map(u16::from).filter(|t| *t > 0);
+            dims(&mut u, metres(37, 0.1), metres(39, 0.1), metres(41, 0.1), metres(43, 0.1));
+            u.draught = r.u16(51).map(|d| f64::from(d) * 0.01).filter(|d| *d > 0.0);
+            u.destination = r.text(53, 20);
+            u.class = Some("A");
+        }
+        129809 => {
+            u.name = r.text(5, 20);
+            u.class = Some("B");
+        }
+        129810 => {
+            u.ship_type = r.u8(5).map(u16::from).filter(|t| *t > 0);
+            u.callsign = r.text(13, 7);
+            dims(&mut u, metres(20, 0.1), metres(22, 0.1), metres(24, 0.1), metres(26, 0.1));
+            u.class = Some("B");
+        }
+        129041 => {
+            u.kind = Some(ais::Kind::Aton);
+            u.pos = pos(5);
+            dims(&mut u, metres(14, 0.1), metres(16, 0.1), metres(18, 0.1), metres(20, 0.1));
+            if let Some(&b) = r.0.get(22) {
+                u.aton_type = Some(b & 0x1F);
+                u.off_position = Some(b >> 5 & 1 == 1);
+                u.virtual_aton = Some(b >> 6 & 1 == 1);
+            }
+            // the name: length (with its two header bytes), encoding (1 ASCII), text
+            if let (Some(&len), Some(&1)) = (r.0.get(25), r.0.get(26)) {
+                u.name = r.text(27, usize::from(len).saturating_sub(2));
+            }
+        }
+        _ => return None,
+    }
+    Some(u)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn msg(pgn: u32, src: u8, data: Vec<u8>) -> N2k {
+        N2k { prio: 2, pgn, dst: 255, src, ngt_ms: 0, data }
+    }
+
+    fn sentences(out: &[Out]) -> Vec<String> {
+        out.iter()
+            .filter_map(|o| match o {
+                Out::Sentence(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn checksum_and_coordinates() {
+        assert_eq!(sentence("GPGLL,4916.45,N,12311.12,W,225444,A"), "$GPGLL,4916.45,N,12311.12,W,225444,A*31");
+        assert_eq!(coords(-41.263_7, 173.280_1), ["4115.822000".to_string(), "S".into(), "17316.806000".into(), "E".into()]);
+        // a minute that rounds up to 60 carries into the degrees
+        assert_eq!(coords(10.999_999_999, 0.0)[0], "1100.000000");
+    }
+
+    #[test]
+    fn rollover_moves_on_whole_weeks() {
+        let now = 1_796_092_000.0; // 2026-12-01
+                                   // 2007-04-17 is day 13620
+        assert_eq!(correct_rollover(13_620, now), (13_620 + 7168, true));
+        assert_eq!(correct_rollover(20_788, now), (20_788, false));
+        assert_eq!(civil_from_days(20_788), (2026, 12, 1));
+    }
+
+    #[test]
+    fn times() {
+        assert_eq!(hms(1_796_095_571.999), "032612.00");
+        assert_eq!(hms(1_796_083_199.996), "000000.00");
+        assert_eq!(dmy(1_796_083_199.996), (1, 12, 2026));
+    }
+
+    #[test]
+    fn stamps_never_go_back() {
+        let mut t = Translator::new();
+        t.base = Some((1000.0, 0.0));
+        assert_eq!(t.stamp(0.0, 0.5), 1000.5);
+        // a new GNSS time a little older than what has been stamped
+        t.base = Some((1000.2, 0.6));
+        assert_eq!(t.stamp(0.0, 0.6), 1000.5);
+        assert_eq!(t.stamp(0.0, 1.0), 1000.6);
+    }
+
+    #[test]
+    fn one_device_per_kind_until_it_is_quiet() {
+        let mut t = Translator::new();
+        let wind = |src| msg(130306, src, vec![0, 0x04, 0x04, 0, 0, 0xfa, 0xff, 0xff]);
+        assert_eq!(t.push(&wind(36), 0.0, 0.0).len(), 1);
+        assert!(t.push(&wind(40), 0.0, 1.0).is_empty());
+        assert_eq!(t.push(&wind(36), 0.0, 2.0).len(), 1);
+        // 36 quiet for longer than STALE: 40 takes over
+        assert_eq!(t.push(&wind(40), 0.0, 8.0).len(), 1);
+        assert!(t.push(&wind(36), 0.0, 9.0).is_empty());
+    }
+
+    #[test]
+    fn not_available_fields_are_left_empty() {
+        let mut t = Translator::new();
+        // position rapid, all ones
+        assert!(t.push(&msg(129025, 36, vec![0xff, 0xff, 0xff, 0x7f, 0xff, 0xff, 0xff, 0x7f]), 0.0, 0.0).is_empty());
+        // COG not available, SOG 0.5 m/s
+        let s = sentences(&t.push(&msg(129026, 36, vec![1, 0xfc, 0xff, 0xff, 50, 0, 0xff, 0xff]), 0.0, 0.0));
+        assert!(s[0].starts_with("$GPVTG,,T,,M,0.97,N,1.80,K,"), "{s:?}");
+    }
+
+    #[test]
+    fn heading_magnetic_with_an_old_model_uses_wmm2025() {
+        let mut t = Translator::new();
+        t.pos = Some((-41.2637, 173.2801));
+        // the PB200's variation: 21.795° from WMM2005
+        t.push(&msg(127258, 36, vec![0xc6, 0xf5, 0x34, 0x35, 0xdc, 0x0e, 0xff, 0xff]), 1_796_092_000.0, 0.0);
+        // heading 0x56b5 (1.2722 rad = 72.9°) magnetic, deviation 0, variation 0x0edc
+        let s = sentences(&t.push(&msg(127250, 36, vec![0xd3, 0x35, 0x31, 0, 0, 0xdc, 0x0e, 0xfd]), 1_796_092_000.0, 0.1));
+        assert!(s[0].starts_with("$HCHDG,"), "{s:?}");
+        assert!(s[0].contains(",0.0,E,23.1,E*"), "{s:?}");
+        assert!(t.summary().iter().any(|l| l.contains("WMM2005")), "{:?}", t.summary());
+        // a device that says its figure is manual keeps it
+        t.push(&msg(127258, 36, vec![0xc6, 0xf0, 0x34, 0x35, 0xdc, 0x0e, 0xff, 0xff]), 1_796_092_000.0, 0.2);
+        let s = sentences(&t.push(&msg(127250, 36, vec![0xd3, 0x35, 0x31, 0, 0, 0xdc, 0x0e, 0xfd]), 1_796_092_000.0, 0.3));
+        assert!(s[0].contains(",21.8,E*"), "{s:?}");
+    }
+
+    #[test]
+    fn rate_of_turn_is_averaged() {
+        let mut t = Translator::new();
+        // the PB200's steps: ±54175 (5.8°/min)
+        let rot = |v: i32| {
+            let mut d = vec![0u8];
+            d.extend_from_slice(&v.to_le_bytes());
+            d.extend_from_slice(&[0xff; 3]);
+            msg(127251, 36, d)
+        };
+        t.push(&rot(54175), 0.0, 0.0);
+        t.push(&rot(0), 0.0, 0.1);
+        let s = sentences(&t.push(&rot(-54175), 0.0, 0.2));
+        assert_eq!(s, vec![sentence("TIROT,0.0,A")]);
+    }
+
+    #[test]
+    fn ais_class_a_position() {
+        let mut d = vec![1u8];
+        d.extend_from_slice(&512_000_123u32.to_le_bytes());
+        d.extend_from_slice(&1_732_801_000i32.to_le_bytes());
+        d.extend_from_slice(&(-412_637_000i32).to_le_bytes());
+        d.push(0);
+        d.extend_from_slice(&15708u16.to_le_bytes()); // COG 90°
+        d.extend_from_slice(&514u16.to_le_bytes()); // 5.14 m/s, 10 kn
+        d.extend_from_slice(&[0, 0, 0]);
+        d.extend_from_slice(&15708u16.to_le_bytes());
+        d.extend_from_slice(&0i16.to_le_bytes());
+        d.push(5); // moored
+        let out = Translator::new().push(&msg(129038, 3, d), 0.0, 0.0);
+        let Out::Ais(u) = &out[0] else { panic!() };
+        assert_eq!(u.mmsi, 512_000_123);
+        let (lat, lon) = u.pos.unwrap();
+        assert!((lat + 41.2637).abs() < 1e-6 && (lon - 173.2801).abs() < 1e-6);
+        assert!((u.cog.unwrap() - 90.0).abs() < 0.01 && (u.sog.unwrap() - 10.0).abs() < 0.01);
+        assert_eq!((u.status, u.class), (Some(5), Some("A")));
+    }
+}

@@ -55,6 +55,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
   const sourceName = sourceForm.elements.namedItem("name");
   const sourceType = sourceForm.elements.namedItem("type");
   const portSelect = sourceForm.elements.namedItem("port");
+  const ngtPortSelect = sourceForm.elements.namedItem("ngtPort");
   const sourceList = document.getElementById("nmea-sources");
   const sourceStatus = document.getElementById("nmea-settings-status");
   const nmeaCurrentData = document.getElementById("nmea-current-data");
@@ -238,18 +239,23 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
   sourceType.addEventListener("change", syncTransportFields);
   syncTransportFields();
 
-  async function scanPorts(selectedOverride = portSelect.value) {
-    const selected = typeof selectedOverride === "string" ? selectedOverride : portSelect.value;
+  // fills both port lists (serial NMEA 0183 and the NGT-1); `selectedOverride`: the port to show
+  // in the list of the connection type chosen now
+  async function scanPorts(selectedOverride) {
+    const pick = (select, type) => (typeof selectedOverride === "string" && sourceType.value === type ? selectedOverride : select.value);
+    const wanted = [[portSelect, pick(portSelect, "serial")], [ngtPortSelect, pick(ngtPortSelect, "ngt1")]];
     try {
       const ports = await invoke("nmea_ports");
-      portSelect.replaceChildren(new Option("Select a COM port", ""));
-      for (const port of ports) {
-        portSelect.add(new Option(`${port.name} · ${port.kind}`, port.name));
+      for (const [select, selected] of wanted) {
+        select.replaceChildren(new Option("Select a COM port", ""));
+        for (const port of ports) {
+          select.add(new Option(`${port.name} · ${port.kind}`, port.name));
+        }
+        if (selected && !ports.some((port) => port.name === selected)) {
+          select.add(new Option(`${selected} · saved (not currently detected)`, selected));
+        }
+        select.value = selected;
       }
-      if (selected && !ports.some((port) => port.name === selected)) {
-        portSelect.add(new Option(`${selected} · saved (not currently detected)`, selected));
-      }
-      portSelect.value = selected;
       showSourceStatus(ports.length ? `${ports.length} serial port${ports.length === 1 ? "" : "s"} detected.` : "No serial ports detected.", ports.length ? "good" : "");
     } catch (error) {
       showSourceStatus(`Could not scan serial ports: ${error}`, "bad");
@@ -257,6 +263,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
   }
   // (not addEventListener("click", scanPorts): the click event would arrive as the port to keep)
   document.getElementById("nmea-scan-ports").addEventListener("click", () => scanPorts());
+  document.getElementById("nmea-scan-ngt").addEventListener("click", () => scanPorts());
 
   function resetSourceForm() {
     editingId = null;
@@ -268,6 +275,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     document.getElementById("nmea-source-cancel").hidden = true;
     syncTransportFields();
     portSelect.value = "";
+    ngtPortSelect.value = "";
   }
 
   function editSource(source) {
@@ -278,6 +286,8 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       sourceForm.elements.namedItem("baudRate").value = String(source.transport.baudRate);
     } else if (source.transport.type === "tcp") {
       sourceForm.elements.namedItem("address").value = source.transport.address;
+    } else if (source.transport.type === "ngt1") {
+      // the port is chosen once the list is filled (scanPorts below)
     } else {
       sourceForm.elements.namedItem("bindAddress").value = source.transport.bindAddress;
       sourceForm.elements.namedItem("sendTo").value = source.transport.sendTo ?? "";
@@ -286,7 +296,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     document.getElementById("nmea-source-save").textContent = "Save source";
     document.getElementById("nmea-source-cancel").hidden = false;
     syncTransportFields();
-    if (source.transport.type === "serial") scanPorts(source.transport.port);
+    if (source.transport.type === "serial" || source.transport.type === "ngt1") scanPorts(source.transport.port);
     sourceName.focus();
   }
 
@@ -318,10 +328,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       name.textContent = source.name;
       const detail = document.createElement("span");
       detail.className = "wx-note";
-      const transport = source.transport;
-      const endpoint = transport.type === "serial"
-        ? `${transport.port} · ${transport.baudRate} baud`
-        : transport.type === "tcp" ? transport.address : `UDP ${transport.bindAddress}${transport.sendTo ? `, sends to ${transport.sendTo}` : ""}`;
+      const endpoint = endpointOf(source.transport);
       const state = sourceStatuses.get(source.id);
       detail.classList.add("nmea-source-status");
       row.dataset.sourceId = source.id;
@@ -329,8 +336,12 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       const gps = document.createElement("div");
       gps.className = "nmea-gps";
       gps.hidden = true;
+      const devices = document.createElement("div");
+      devices.className = "nmea-gps nmea-n2k";
+      devices.hidden = true;
       description.append(name, detail);
       renderGpsStreams(gps, source, state);
+      renderN2kDevices(devices, state);
       const edit = document.createElement("button");
       edit.type = "button";
       edit.textContent = "Edit";
@@ -354,7 +365,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
         saveSources(sources.filter((item) => item.id !== source.id));
         if (editingId === source.id) resetSourceForm();
       });
-      row.append(toggle, description, up, down, edit, remove, gps);
+      row.append(toggle, description, up, down, edit, remove, gps, devices);
       sourceList.append(row);
     }
     renderArbitration();
@@ -427,12 +438,36 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     const row = [...sourceList.querySelectorAll(".nmea-source-row")].find((item) => item.dataset.sourceId === payload.id);
     const label = row?.querySelector(".nmea-source-status");
     if (!label) return;
-    const transport = source.transport;
-    const endpoint = transport.type === "serial"
-      ? `${transport.port} · ${transport.baudRate} baud`
-      : transport.type === "tcp" ? transport.address : `UDP ${transport.bindAddress}${transport.sendTo ? `, sends to ${transport.sendTo}` : ""}`;
-    label.textContent = sourceStatusText(source, endpoint, payload);
-    renderGpsStreams(row.querySelector(".nmea-gps"), source, payload);
+    label.textContent = sourceStatusText(source, endpointOf(source.transport), payload);
+    renderGpsStreams(row.querySelector(".nmea-gps:not(.nmea-n2k)"), source, payload);
+    renderN2kDevices(row.querySelector(".nmea-n2k"), payload);
+  }
+
+  /** Where a source connects: "COM4 · 4800 baud", "COM7 · NMEA 2000 (NGT-1)", a TCP address or UDP. */
+  function endpointOf(transport) {
+    if (transport.type === "serial") return `${transport.port} · ${transport.baudRate} baud`;
+    if (transport.type === "ngt1") return `${transport.port} · NMEA 2000 (NGT-1)`;
+    if (transport.type === "tcp") return transport.address;
+    return `UDP ${transport.bindAddress}${transport.sendTo ? `, sends to ${transport.sendTo}` : ""}`;
+  }
+
+  // An NMEA 2000 input: the devices in use and what each gives, and any corrections (n2k::Translator::summary).
+  function renderN2kDevices(box, state) {
+    if (!box) return;
+    const lines = state?.n2kDevices || [];
+    box.hidden = !lines.length;
+    const key = lines.join("\n");
+    if (box.dataset.lines === key) return;
+    box.dataset.lines = key;
+    const head = document.createElement("b");
+    head.textContent = "On the NMEA 2000 network";
+    const list = document.createElement("ul");
+    for (const line of lines) {
+      const item = document.createElement("li");
+      item.textContent = line;
+      list.append(item);
+    }
+    box.replaceChildren(head, list);
   }
 
   // Two (or more) GPS receivers mixed on one input: the backend tells them apart by how they
@@ -589,6 +624,8 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       transport = { type: "serial", port: portSelect.value, baudRate: Number(sourceForm.elements.namedItem("baudRate").value) };
     } else if (sourceType.value === "tcp") {
       transport = { type: "tcp", address: sourceForm.elements.namedItem("address").value.trim() };
+    } else if (sourceType.value === "ngt1") {
+      transport = { type: "ngt1", port: ngtPortSelect.value };
     } else {
       const sendTo = sourceForm.elements.namedItem("sendTo").value.trim();
       transport = { type: "udp", bindAddress: sourceForm.elements.namedItem("bindAddress").value.trim(), ...(sendTo ? { sendTo } : {}) };

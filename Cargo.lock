@@ -2984,6 +2984,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "n2k"
+version = "0.1.0"
+dependencies = [
+ "ais",
+ "marine-nmea",
+]
+
+[[package]]
 name = "native-tls"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3888,6 +3896,7 @@ dependencies = [
  "imagery",
  "library",
  "marine-nmea",
+ "n2k",
  "nav-core",
  "plugin-api",
  "png 0.17.16",

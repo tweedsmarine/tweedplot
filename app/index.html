@@ -669,7 +669,7 @@
             <button id="data-nz-del" hidden title="Delete the imported NIWA bathymetry">✕</button></div>
           <div class="data-item"><span class="dot" id="pb-dot"></span><span class="grow"><b>Own soundings</b> (your soundings as a seabed): <span id="pb-state">—</span></span>
             <button id="pb-zoom" hidden title="Turn the own soundings on and zoom to where nearly all of them are">Show</button></div>
-          <div class="wx-row checks"><label title="Add depths to own soundings as they come in from the depth source selected in Settings (Signal K, NMEA 0183, or NMEA 2000 through Signal K): about one a second, checked as tracks are, added a minute at a time. Depth below the transducer plus the transducer depth set in Settings › Vessel"><input id="pb-live" type="checkbox" /> Add soundings live</label>
+          <div class="wx-row checks"><label title="Add depths to own soundings as they come in from the depth source selected in Settings (Signal K, NMEA 0183 or NMEA 2000): about one a second, checked as tracks are, added a minute at a time. Depth below the transducer plus the transducer depth set in Settings › Vessel"><input id="pb-live" type="checkbox" /> Add soundings live</label>
             <label title="Take none above this speed (aerated water, planing): 0 for no limit">up to <input id="pb-live-sog" type="number" min="0" max="60" step="1" style="width:4em" /> kn</label></div>
           <div id="pb-live-state" class="wx-note"></div>
           <div class="wx-row"><button id="pb-tracks" title="Add the depths logged along the library's tracks (tracks added before are skipped). Spikes (lost bottom, fish, wake) are left out">Add my tracks</button>
@@ -1239,9 +1239,9 @@
           <div class="tab" data-tab="conn" hidden>
 <h3 id="sk-section">Signal K</h3>
         <div class="wx-row"><span id="sk-detail" class="grow wx-note">—</span></div>
-<h3 id="nmea-0183-section">NMEA 0183 inputs</h3>
+<h3 id="nmea-0183-section">NMEA inputs</h3>
                   <section id="nmea-settings-section" class="nmea-settings">
-            <p class="settings-note">Enabled sources are monitored concurrently. TweedPlot chooses a preferred source for each data group; when automatic failover is enabled, it uses the next available source in the configured source order and raises an alarm when the active source changes.</p>
+            <p class="settings-note">NMEA 0183 from a COM port, TCP or UDP, and NMEA 2000 from an Actisense NGT-1. Enabled sources are monitored concurrently. TweedPlot chooses a preferred source for each data group; when automatic failover is enabled, it uses the next available source in the configured source order and raises an alarm when the active source changes.</p>
             <div id="nmea-sources" class="nmea-sources" aria-live="polite"></div>
             <h4>Multiplexer</h4>
             <div class="wx-row">
@@ -1265,12 +1265,16 @@
               <h4 id="nmea-form-title">Add source</h4>
               <div class="settings-grid">
                 <label>Source name<input name="name" type="text" maxlength="100" required placeholder="Main GPS" autocomplete="off" /></label>
-                <label>Connection type<select name="type"><option value="serial">Serial / COM</option><option value="tcp">TCP client</option><option value="udp">UDP listener</option></select></label>
+                <label>Connection type<select name="type"><option value="serial">Serial / COM</option><option value="tcp">TCP client</option><option value="udp">UDP listener</option><option value="ngt1">NMEA 2000: Actisense NGT-1</option></select></label>
               </div>
               <div class="settings-grid" data-nmea-transport="serial">
                 <label>COM port<select name="port" required></select></label>
                 <label>Baud rate<select name="baudRate"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option><option>230400</option></select></label>
                 <div class="settings-field-action"><button id="nmea-scan-ports" type="button">Rescan COM ports</button></div>
+              </div>
+              <div class="settings-grid" data-nmea-transport="ngt1" hidden>
+                <label title="The NGT-1's USB serial port. TweedPlot only listens: nothing is sent onto the NMEA 2000 network">NGT-1 COM port<select name="ngtPort"></select></label>
+                <div class="settings-field-action"><button id="nmea-scan-ngt" type="button">Rescan COM ports</button></div>
               </div>
               <div class="settings-grid" data-nmea-transport="tcp" hidden>
                 <label>Server address (host:port)<input name="address" type="text" placeholder="192.168.1.10:10110" autocomplete="off" spellcheck="false" /></label>
@@ -1286,8 +1290,8 @@
               </div>
             </form>
           </section>
-<h3 id="nmea-2000-section">NMEA 2000 inputs</h3>
-        <p id="nmea-2000-status" class="settings-note">Direct NMEA 2000 inputs are coming. For now an Actisense NGT-1 can be captured here, to build that support from real data: nothing is shown on the chart or the instruments from it yet. (A gateway through a Signal K server works as before.)</p>
+<h3 id="nmea-2000-section">NMEA 2000 capture</h3>
+        <p id="nmea-2000-status" class="settings-note">Records everything an Actisense NGT-1 receives, to look at the network later or send to support. To use NMEA 2000 data, add the NGT-1 under NMEA inputs (Connection type: NMEA 2000: Actisense NGT-1); turn that input off while capturing, as only one can have the port.</p>
         <div class="wx-row"><label class="grow" for="n2k-port">NGT-1 port</label><select id="n2k-port"></select><button type="button" id="n2k-ports" title="Look for serial ports again">↻</button></div>
         <div class="wx-row checks"><label title="Sends the NGT-1 the command to pass every PGN on the bus (as canboat's actisense-serial does), not only its default list. The only thing sent to it"><input id="n2k-rxall" type="checkbox" checked /> Ask it for every PGN</label></div>
         <div class="wx-row"><button type="button" id="n2k-go" class="grow">Start capture</button><button type="button" id="n2k-folder" title="Open the folder the captures are written to">Show the files</button></div>

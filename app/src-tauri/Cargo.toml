@@ -46,6 +46,7 @@ tides.workspace = true
 ais.workspace = true
 stations.workspace = true
 marine-nmea.workspace = true
+n2k.workspace = true
 serialport.workspace = true
 chrono.workspace = true
 

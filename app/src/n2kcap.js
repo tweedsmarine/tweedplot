@@ -1,5 +1,5 @@
-// Settings › Connections › NMEA 2000: capture an Actisense NGT-1 (n2kcap.rs) for building direct
-// NMEA 2000 support. Shows what is coming in (messages, PGNs and their sources) and takes notes.
+// Settings › Connections › NMEA 2000 capture: record an Actisense NGT-1 (n2kcap.rs), to look at a
+// boat's network later. Shows what is coming in (messages, PGNs and their sources) and takes notes.
 import { invoke } from "@tauri-apps/api/core";
 
 export function setupN2kCapture() {

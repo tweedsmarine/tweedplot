@@ -27,6 +27,12 @@ pub enum SourceTransport {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         send_to: Option<String>,
     },
+    /// NMEA 2000 through an Actisense NGT-1 on a USB serial port (115200 baud, its own BST
+    /// framing), translated into NMEA 0183 sentences (crate n2k). Read-only: the only thing sent
+    /// is the command that makes the NGT-1 pass every PGN; nothing goes onto the bus.
+    Ngt1 {
+        port: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -188,6 +194,10 @@ pub struct SourceStatus {
     /// The GPS receivers told apart on this input (see marine_nmea::fixstreams).
     #[serde(default, skip_deserializing)]
     pub gps_streams: Vec<StreamSummary>,
+    /// An NMEA 2000 input: the devices in use and what each gives, and any corrections made
+    /// (one line each, from n2k::Translator::summary).
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub n2k_devices: Vec<String>,
 }
 
 static SOURCES: Mutex<Vec<watch::Sender<bool>>> = Mutex::new(Vec::new());
@@ -1053,6 +1063,7 @@ fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitrati
             last_seen: None,
             last_seen_at: None,
             gps_streams: Vec::new(),
+            n2k_devices: Vec::new(),
         };
         statuses.insert(source.id.clone(), status.clone());
         initial_statuses.push(status);
@@ -1085,6 +1096,9 @@ async fn run_source(app: tauri::AppHandle, source: SourceConfig, generation: u64
         }
         SourceTransport::Udp { bind_address, send_to } => {
             run_udp(&app, &source, generation, bind_address.clone(), send_to.clone(), &mut stop).await;
+        }
+        SourceTransport::Ngt1 { port } => {
+            run_ngt1(&app, &source, generation, port.clone(), &mut stop).await;
         }
     }
     if *stop.borrow() {
@@ -1347,6 +1361,135 @@ async fn run_serial(app: &tauri::AppHandle, source: &SourceConfig, generation: u
     }
 }
 
+/// The devices in use on an NMEA 2000 input, for its status (sent when they change).
+fn n2k_devices_status(app: &tauri::AppHandle, id: &str, generation: u64, lines: Vec<String>) {
+    let mut statuses = STATUSES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(status) = statuses.get_mut(id).filter(|s| s.generation == generation) else { return };
+    if status.n2k_devices == lines {
+        return;
+    }
+    status.n2k_devices = lines;
+    let status = status.clone();
+    drop(statuses);
+    emit_status(app, status);
+}
+
+/// An Actisense NGT-1: NMEA 2000 messages, translated into NMEA 0183 sentences that go through
+/// `consume_bytes` like any other input's (so source choice, GPS streams, the monitor, voyage
+/// recording and replay need nothing new), and AIS PGNs straight to the targets.
+async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64, port_name: String, stop: &mut watch::Receiver<bool>) {
+    const BAUD: u32 = 115_200;
+    let mut observation = Observation::default();
+    loop {
+        if *stop.borrow() {
+            break;
+        }
+        update_status(app, &source.id, generation, Some("connecting"), Some(format!("Opening {port_name} (NMEA 2000, Actisense NGT-1)")), false, None);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancelled = cancelled.clone();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let worker_port = port_name.clone();
+        let worker = tokio::task::spawn_blocking(move || {
+            let mut port = match serialport::new(&worker_port, BAUD).timeout(Duration::from_millis(250)).open() {
+                Ok(port) => port,
+                Err(error) => {
+                    let _ = tx
+                        .send(SerialMessage::Failed(format!("Could not open {worker_port}: {error}. Is the NMEA 2000 capture (or another program) using it?")));
+                    return;
+                }
+            };
+            // the NGT-1 passes only its default list of PGNs until told to pass them all
+            if let Err(error) = port.write_all(&n2k::actisense::rx_all_command()) {
+                let _ = tx.send(SerialMessage::Failed(format!("Could not set up the NGT-1 on {worker_port}: {error}")));
+                return;
+            }
+            let _ = tx.send(SerialMessage::Opened);
+            let mut buf = [0u8; 4096];
+            while !worker_cancelled.load(Ordering::Relaxed) {
+                match port.read(&mut buf) {
+                    Ok(0) => {}
+                    Ok(n) => {
+                        if tx.send(SerialMessage::Data(buf[..n].to_vec())).is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {}
+                    Err(error) => {
+                        let _ = tx.send(SerialMessage::Failed(format!("Read failed on {worker_port}: {error}")));
+                        break;
+                    }
+                }
+            }
+        });
+
+        let mut bst = n2k::actisense::Framer::default();
+        let mut framer = Framer::default();
+        let mut translator = n2k::Translator::new();
+        let started = Instant::now();
+        let mut summary_at = Instant::now();
+        let mut messages = Vec::new();
+        loop {
+            tokio::select! {
+                changed = stop.changed() => {
+                    if changed.is_err() || *stop.borrow() {
+                        cancelled.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+                message = rx.recv() => match message {
+                    Some(SerialMessage::Opened) => update_status(app, &source.id, generation, Some("connected"), Some(format!("Connected to {port_name} (NMEA 2000); waiting for data from the bus")), false, None),
+                    Some(SerialMessage::Data(bytes)) => {
+                        messages.clear();
+                        bst.feed(&bytes, &mut messages);
+                        let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+                        let mono = started.elapsed().as_secs_f64();
+                        for m in &messages {
+                            if !m.ok {
+                                // a message with a bad checksum: counted as invalid, published with the next monitor tick
+                                if let Some(status) = STATUSES.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&source.id).filter(|s| s.generation == generation) {
+                                    status.invalid_sentences += 1;
+                                }
+                                STATUS_DIRTY.lock().unwrap_or_else(|e| e.into_inner()).insert(source.id.clone());
+                                continue;
+                            }
+                            let Some(msg) = n2k::actisense::n2k_of(m) else { continue };
+                            for out in translator.push(&msg, now, mono) {
+                                match out {
+                                    n2k::Out::Sentence(text) => {
+                                        let line = format!("{text}\r\n");
+                                        consume_bytes(app, source, generation, &mut framer, &mut observation, line.as_bytes());
+                                    }
+                                    n2k::Out::Ais(update) => crate::live::merge_ais(update),
+                                }
+                            }
+                        }
+                        if summary_at.elapsed() >= Duration::from_secs(2) {
+                            summary_at = Instant::now();
+                            n2k_devices_status(app, &source.id, generation, translator.summary());
+                        }
+                    }
+                    Some(SerialMessage::Failed(error)) => {
+                        update_status(app, &source.id, generation, Some("error"), Some(error), false, None);
+                        cancelled.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                    None => {
+                        update_status(app, &source.id, generation, Some("error"), Some("Serial reader closed unexpectedly".into()), false, None);
+                        break;
+                    }
+                }
+            }
+        }
+        cancelled.store(true, Ordering::Relaxed);
+        if let Err(error) = worker.await {
+            update_status(app, &source.id, generation, Some("error"), Some(format!("Serial reader failed: {error}")), false, None);
+        }
+        if *stop.borrow() || wait_or_stop(stop, Duration::from_secs(2)).await {
+            break;
+        }
+    }
+}
+
 #[tauri::command]
 pub fn nmea_ports() -> Result<Vec<serde_json::Value>, String> {
     serialport::available_ports()
@@ -1439,6 +1582,17 @@ mod tests {
         .unwrap();
         assert_eq!(source.transport, SourceTransport::Serial { port: "COM4".into(), baud_rate: 4800 });
         assert!(source.use_for_navigation);
+    }
+
+    #[test]
+    fn an_ngt1_source_is_saved_as_its_port() {
+        let source: SourceConfig = serde_json::from_value(serde_json::json!({
+            "id": "n2k", "name": "NMEA 2000", "enabled": true,
+            "transport": { "type": "ngt1", "port": "COM7" }
+        }))
+        .unwrap();
+        assert_eq!(source.transport, SourceTransport::Ngt1 { port: "COM7".into() });
+        assert_eq!(serde_json::to_value(&source.transport).unwrap(), serde_json::json!({ "type": "ngt1", "port": "COM7" }));
     }
 
     #[test]

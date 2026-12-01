@@ -1,0 +1,11 @@
+//! NMEA 2000 for TweedPlot: the Actisense NGT-1's framing ([`actisense`]), and NMEA 2000
+//! messages translated into the NMEA 0183 sentences the rest of the app already understands
+//! ([`translate`]), so a bus feeds the multiplexer like any other input. Read-only: nothing is
+//! sent onto the bus.
+
+pub mod actisense;
+pub mod translate;
+pub mod wmm;
+
+pub use actisense::{parse_plain, N2k};
+pub use translate::{Out, Translator};
