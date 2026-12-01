@@ -88,8 +88,13 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     renderAntennas(true);
   }
 
+  // An NMEA 2000 GPS receiver's device name, from its stream key (n2k status: each device's stream).
+  function n2kStreamName(state, key) {
+    return state?.n2k?.devices?.find((d) => d.stream === key)?.label;
+  }
+
   // What a GPS receiver told apart on an input is: an NMEA 2000 device's name ("GP-33 (Furuno,
-  // address 3)", from the input's n2kNames), or how it formats its fixes ("GP, 5 decimals").
+  // address 3)"), or how it formats its fixes ("GP, 5 decimals").
   function streamWhat(st, name) {
     return name || `${st.talker}, ${st.latDecimals} decimals`;
   }
@@ -347,7 +352,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       devices.hidden = true;
       description.append(name, detail);
       renderGpsStreams(gps, source, state);
-      renderN2kDevices(devices, state);
+      renderN2kDevices(devices, state, source);
       const edit = document.createElement("button");
       edit.type = "button";
       edit.textContent = "Edit";
@@ -446,7 +451,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     if (!label) return;
     label.textContent = sourceStatusText(source, endpointOf(source.transport), payload);
     renderGpsStreams(row.querySelector(".nmea-gps:not(.nmea-n2k)"), source, payload);
-    renderN2kDevices(row.querySelector(".nmea-n2k"), payload);
+    renderN2kDevices(row.querySelector(".nmea-n2k"), payload, source);
   }
 
   /** Where a source connects: "COM4 · 4800 baud", "COM7 · NMEA 2000 (NGT-1)", a TCP address or UDP. */
@@ -457,23 +462,98 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     return `UDP ${transport.bindAddress}${transport.sendTo ? `, sends to ${transport.sendTo}` : ""}`;
   }
 
-  // An NMEA 2000 input: the devices in use and what each gives, and any corrections (n2k::Translator::summary).
-  function renderN2kDevices(box, state) {
+  // An NMEA 2000 input's data sources, as a plotter's: each kind of data on the network, the
+  // device to take it from (Automatic, or one device; saved, and used within 2 s), and the one in
+  // use; then the other devices on the network and any corrections made (n2k::Translator::status).
+  function renderN2kDevices(box, state, source) {
     if (!box) return;
-    const lines = state?.n2kDevices || [];
-    box.hidden = !lines.length;
-    const key = lines.join("\n");
-    if (box.dataset.lines === key) return;
-    box.dataset.lines = key;
-    const head = document.createElement("b");
-    head.textContent = "On the NMEA 2000 network";
-    const list = document.createElement("ul");
-    for (const line of lines) {
-      const item = document.createElement("li");
-      item.textContent = line;
-      list.append(item);
+    const st = state?.n2k;
+    box.hidden = !st || (!st.kinds?.length && !st.devices?.length && !st.notes?.length);
+    if (box.hidden) return;
+    // a device by name; one saved but not on the network now, by its identity or address
+    const label = (key) => st.devices.find((d) => d.key === key)?.label
+      || (key.startsWith("N2K@") ? `address ${key.slice(4)}` : `device ${key.replace(/^N2K-/, "")}`);
+    const chosenOf = (k) => (k.kind === "position" ? source?.gpsStream : source?.n2kSources?.[k.kind]) || "";
+    // position: in use is the GPS stream in use (or the only receiver)
+    const inUseOf = (k) => {
+      if (k.kind !== "position") return k.inUse;
+      const stream = (state.gpsStreams || []).find((g) => g.inUse)?.key;
+      if (stream) return st.devices.find((d) => d.stream === stream)?.key;
+      return k.devices.length === 1 ? k.devices[0] : undefined;
+    };
+    const shape = JSON.stringify([st.kinds.map((k) => [k.kind, k.devices, chosenOf(k)]), st.devices.map((d) => [d.key, d.label, d.kinds.length, d.fresh]), st.notes]);
+    if (box.dataset.shape !== shape) {
+      box.dataset.shape = shape;
+      const head = document.createElement("b");
+      head.textContent = "NMEA 2000 data sources";
+      const grid = document.createElement("div");
+      grid.className = "nmea-n2k-grid";
+      for (const k of st.kinds) {
+        const title = document.createElement("label");
+        title.textContent = k.title;
+        const select = document.createElement("select");
+        select.title = `Where ${k.title.toLowerCase()} comes from on this input. Automatic: the first device heard, until it goes quiet`;
+        select.add(new Option("Automatic", ""));
+        for (const key of k.devices) select.add(new Option(label(key), key));
+        const chosen = chosenOf(k);
+        if (chosen && !k.devices.includes(chosen)) select.add(new Option(`${label(chosen)} (not heard now)`, chosen));
+        select.value = chosen;
+        title.htmlFor = select.id = `n2k-${source.id}-${k.kind}`;
+        select.addEventListener("change", async () => {
+          const key = select.value || null;
+          try {
+            await invoke("nmea_n2k_source_set", { sourceId: source.id, kind: k.kind, key });
+            if (k.kind === "position") source.gpsStream = key || undefined;
+            else {
+              source.n2kSources = { ...(source.n2kSources || {}) };
+              if (key) source.n2kSources[k.kind] = key;
+              else delete source.n2kSources[k.kind];
+            }
+            sources = sources.map((item) => (item.id === source.id ? { ...item, gpsStream: source.gpsStream, n2kSources: source.n2kSources } : item));
+            if (saved) saved.nmeaSources = sources;
+            box.dataset.shape = "";
+            showSourceStatus(`${source.name}: ${k.title.toLowerCase()} from ${key ? label(key) : "the first device heard (automatic)"}.`, "good");
+          } catch (error) {
+            showSourceStatus(`Could not choose the source: ${error}`, "bad");
+          }
+        });
+        const now = document.createElement("span");
+        now.className = "wx-note";
+        now.dataset.kind = k.kind;
+        grid.append(title, select, now);
+      }
+      const parts = [head, grid];
+      const others = st.devices.filter((d) => d.fresh && !d.kinds.length);
+      if (others.length) {
+        const also = document.createElement("div");
+        also.className = "wx-note";
+        also.textContent = `Also on the network: ${others.map((d) => d.label).join(", ")}`;
+        parts.push(also);
+      }
+      if (st.notes.length) {
+        const notes = document.createElement("ul");
+        notes.className = "wx-note";
+        for (const line of st.notes) {
+          const item = document.createElement("li");
+          item.textContent = line;
+          notes.append(item);
+        }
+        parts.push(notes);
+      }
+      box.replaceChildren(...parts);
     }
-    box.replaceChildren(head, list);
+    // what is in use now: Automatic names the device; a note only when something is wrong
+    for (const k of st.kinds) {
+      const span = box.querySelector(`span[data-kind="${k.kind}"]`);
+      const auto = box.querySelector(`select[id="n2k-${source.id}-${k.kind}"]`)?.options[0];
+      if (!span || !auto) continue;
+      const chosen = chosenOf(k);
+      const inUse = inUseOf(k);
+      auto.textContent = !chosen && inUse ? `Automatic: ${label(inUse)}` : "Automatic";
+      span.textContent = !inUse ? (chosen ? "not heard: no data" : "no data")
+        : chosen && inUse !== chosen ? `not heard: using ${label(inUse)}` : "";
+      span.classList.toggle("warn", Boolean(chosen && inUse !== chosen));
+    }
   }
 
   // Two (or more) GPS receivers mixed on one input: the backend tells them apart by how they
@@ -484,8 +564,8 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     const streams = state?.gpsStreams || [];
     if (streams.length < 2 && !source.gpsStream) { box.hidden = true; return; }
     box.hidden = false;
-    const name = (st) => `GPS ${st.letter} (${streamWhat(st, state?.n2kNames?.[st.key])})`;
-    const keys = streams.map((st) => `${st.key}:${st.letter}:${state?.n2kNames?.[st.key] || ""}`).join(",") + `|${source.gpsStream || ""}`;
+    const name = (st) => `GPS ${st.letter} (${streamWhat(st, n2kStreamName(state, st.key))})`;
+    const keys = streams.map((st) => `${st.key}:${st.letter}:${n2kStreamName(state, st.key) || ""}`).join(",") + `|${source.gpsStream || ""}`;
     if (box.dataset.keys !== keys) {
       box.dataset.keys = keys;
       box.replaceChildren();
@@ -518,7 +598,9 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       label.append(select);
       const apart = document.createElement("span");
       apart.className = "wx-note nmea-gps-apart";
-      box.append(head, list, label, apart);
+      // an NMEA 2000 input chooses its GPS in its data sources list
+      if (source.transport.type === "ngt1") box.append(head, list, apart);
+      else box.append(head, list, label, apart);
     }
     const list = box.querySelector("ul");
     list.replaceChildren(...streams.map((st) => {
@@ -680,7 +762,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     if (payload?.id) {
       sourceStatuses.set(payload.id, payload);
       updateSourceStatus(payload);
-      for (const st of payload.gpsStreams || []) knownStreams.set(`${payload.id}|${st.key}`, { ...st, sourceId: payload.id, name: payload.n2kNames?.[st.key] });
+      for (const st of payload.gpsStreams || []) knownStreams.set(`${payload.id}|${st.key}`, { ...st, sourceId: payload.id, name: n2kStreamName(payload, st.key) });
       renderAntennas();
     }
   }).catch((error) => showSourceStatus(`Could not subscribe to NMEA status: ${error}`, "bad"));

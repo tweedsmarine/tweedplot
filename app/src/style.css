@@ -465,6 +465,8 @@ table.cmp td.best { font-weight: 700; color: var(--good); }
 .nmea-gps li.in-use { font-weight: 600; }
 .nmea-gps label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .nmea-gps select { width: auto; }
+.nmea-n2k-grid { display: grid; grid-template-columns: max-content minmax(10em, max-content) 1fr; align-items: center; gap: 3px 8px; margin: 4px 0; }
+.nmea-n2k-grid label { margin: 0; }
 .gps-antennas { margin-top: 8px; }
 .gps-ant { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 4px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 .gps-ant-name { grid-column: 1 / -1; font-weight: 600; overflow-wrap: anywhere; }

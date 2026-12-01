@@ -47,7 +47,7 @@ pub enum Out {
     Ais(ais::Update),
 }
 
-/// The kinds of data a device is chosen for.
+/// The kinds of data a device can be chosen for, as on a plotter's data sources page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Gnss,
@@ -59,13 +59,59 @@ pub enum Kind {
     SpeedThroughWater,
     Log,
     WaterTemperature,
-    Air,
+    AirTemperature,
+    Pressure,
+    Humidity,
     Rudder,
     Engine,
     Battery,
 }
 
 impl Kind {
+    pub const ALL: [Kind; 15] = [
+        Kind::Gnss,
+        Kind::Heading,
+        Kind::RateOfTurn,
+        Kind::Attitude,
+        Kind::Wind,
+        Kind::Depth,
+        Kind::SpeedThroughWater,
+        Kind::Log,
+        Kind::WaterTemperature,
+        Kind::AirTemperature,
+        Kind::Pressure,
+        Kind::Humidity,
+        Kind::Rudder,
+        Kind::Engine,
+        Kind::Battery,
+    ];
+
+    /// The id saved in settings ("heading", "speedThroughWater" …).
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Gnss => "position",
+            Kind::Heading => "heading",
+            Kind::RateOfTurn => "rateOfTurn",
+            Kind::Attitude => "attitude",
+            Kind::Wind => "wind",
+            Kind::Depth => "depth",
+            Kind::SpeedThroughWater => "speedThroughWater",
+            Kind::Log => "log",
+            Kind::WaterTemperature => "waterTemperature",
+            Kind::AirTemperature => "airTemperature",
+            Kind::Pressure => "pressure",
+            Kind::Humidity => "humidity",
+            Kind::Rudder => "rudder",
+            Kind::Engine => "engine",
+            Kind::Battery => "battery",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.id() == id)
+    }
+
+    /// In a list: "heading", "rate of turn" ….
     pub fn label(self) -> &'static str {
         match self {
             Kind::Gnss => "GNSS",
@@ -77,18 +123,89 @@ impl Kind {
             Kind::SpeedThroughWater => "speed through water",
             Kind::Log => "log",
             Kind::WaterTemperature => "water temperature",
-            Kind::Air => "air temperature and pressure",
+            Kind::AirTemperature => "air temperature",
+            Kind::Pressure => "air pressure",
+            Kind::Humidity => "humidity",
             Kind::Rudder => "rudder",
             Kind::Engine => "engine",
             Kind::Battery => "battery",
         }
     }
+
+    /// As a heading: "Position (GNSS)", "Heading" ….
+    pub fn title(self) -> &'static str {
+        match self {
+            Kind::Gnss => "Position (GNSS)",
+            Kind::Heading => "Heading",
+            Kind::RateOfTurn => "Rate of turn",
+            Kind::Attitude => "Heel and pitch",
+            Kind::Wind => "Wind",
+            Kind::Depth => "Depth",
+            Kind::SpeedThroughWater => "Speed through water",
+            Kind::Log => "Log",
+            Kind::WaterTemperature => "Water temperature",
+            Kind::AirTemperature => "Air temperature",
+            Kind::Pressure => "Air pressure",
+            Kind::Humidity => "Humidity",
+            Kind::Rudder => "Rudder",
+            Kind::Engine => "Engine (the first)",
+            Kind::Battery => "Battery (the first)",
+        }
+    }
+}
+
+/// What the settings page shows of an NMEA 2000 input: the devices, the data each kind of
+/// data comes from, and any corrections made.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub devices: Vec<DeviceStatus>,
+    pub kinds: Vec<KindStatus>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceStatus {
+    /// Its key: "N2K-0F0D4A7B" from its NMEA 2000 NAME (manufacturer and unique number, which
+    /// stay the same when its address changes), or "N2K@36" when it hasn't said who it is.
+    pub key: String,
+    /// The key its data goes out under this session (its GPS stream's key): the same as `key`
+    /// unless it said who it is only after its data was in use.
+    pub stream: String,
+    pub label: String,
+    pub address: u8,
+    /// Heard in the last STALE seconds.
+    pub fresh: bool,
+    /// The kinds of data it sends (ids).
+    pub kinds: Vec<&'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KindStatus {
+    pub kind: &'static str,
+    pub title: &'static str,
+    /// The devices sending it now (keys).
+    pub devices: Vec<String>,
+    /// The device chosen for it, if one is.
+    pub chosen: Option<String>,
+    /// The device in use (not known here for position: the GPS stream logic decides).
+    pub in_use: Option<String>,
 }
 
 /// A device on the bus, as it names itself.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Device {
     pub src: u8,
+    /// Its identity from the address claim: manufacturer code (11 bits) and unique number (21
+    /// bits). The same when the device moves to another address.
+    pub identity: Option<u32>,
+    /// When first heard (steady clock).
+    pub first: f64,
+    /// The key its data has gone out under this session (kept, so a GPS stream doesn't change
+    /// when a device says who it is only after its data is in use).
+    pub used_key: Option<String>,
     /// Manufacturer code (from the address claim) and its name when known.
     pub manufacturer: Option<u16>,
     /// The model, from product information (126996), e.g. "PB200 WeatherStation".
@@ -106,6 +223,14 @@ pub struct Device {
 }
 
 impl Device {
+    /// Its key: from its identity ("N2K-0F0D4A7B"), or its address ("N2K@36") until it has given one.
+    pub fn key(&self) -> String {
+        match self.identity {
+            Some(id) => format!("N2K-{id:08X}"),
+            None => format!("N2K@{}", self.src),
+        }
+    }
+
     /// "PB200 WeatherStation (Airmar, address 36)".
     /// or "Airmar device (address 36)" before it has sent its product information, or "Address 36".
     pub fn label(&self) -> String {
@@ -203,26 +328,33 @@ impl Gnss {
     }
 }
 
-/// A sentence with a TAG block naming the NMEA 2000 device it came from: `\s:N2K36*hh\$…*hh`.
-fn tagged(src: u8, body: &str) -> String {
-    let tag = format!("s:{}", stream_key(src));
+/// A sentence with a TAG block naming the NMEA 2000 device it came from (its key):
+/// `\s:N2K-0F0D4A7B*hh\$…*hh`.
+fn tagged(key: &str, body: &str) -> String {
+    let tag = format!("s:{key}");
     let sum = tag.bytes().fold(0u8, |a, b| a ^ b);
     format!("\\{tag}*{sum:02X}\\{}", sentence(body))
 }
 
-/// The TAG block source TweedPlot gives an NMEA 2000 device's sentences ("N2K36"): the key of its
-/// GPS stream.
-pub fn stream_key(src: u8) -> String {
-    format!("N2K{src}")
-}
-
 /// Turns NMEA 2000 messages into NMEA 0183 sentences and AIS updates. Keep one per NGT-1.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Translator {
     devices: BTreeMap<u8, Device>,
-    chosen: BTreeMap<Kind, (u8, f64)>,
-    /// Each GNSS receiver's own state, by address (all of them are passed on, each labelled).
-    gnss: BTreeMap<u8, Gnss>,
+    /// The device in use for each kind of data (key) and when it was last taken.
+    chosen: BTreeMap<Kind, (String, f64)>,
+    /// When each device last sent each kind of data.
+    heard: BTreeMap<(Kind, String), f64>,
+    /// The device the user chose for each kind of data (key).
+    choices: BTreeMap<Kind, String>,
+    /// When the chosen device is quiet, use another (the multiplexer's Automatic failover).
+    pub failover: bool,
+    /// A device that hasn't given its identity (address claim) is used after this many seconds,
+    /// by its address; until then its data waits, so its key doesn't change under a choice.
+    pub hold: f64,
+    /// Changes of device in use (kind, from, to: labels), for the source-changed alarm.
+    switches: Vec<(Kind, String, String)>,
+    /// Each GNSS receiver's own state, by key (all of them are passed on, each labelled).
+    gnss: BTreeMap<String, Gnss>,
     /// The latest GNSS time from any receiver (seconds since 1970) and when (steady clock): the
     /// year for the magnetic model.
     base: Option<(f64, f64)>,
@@ -363,9 +495,119 @@ fn sat_talker(prn: u16) -> &'static str {
     }
 }
 
+impl Default for Translator {
+    fn default() -> Self {
+        Self {
+            devices: BTreeMap::new(),
+            chosen: BTreeMap::new(),
+            heard: BTreeMap::new(),
+            choices: BTreeMap::new(),
+            failover: true,
+            hold: 5.0,
+            switches: Vec::new(),
+            gnss: BTreeMap::new(),
+            base: None,
+            rollover_corrected: false,
+            pos: None,
+            rot: VecDeque::new(),
+            wind_true_north_at: None,
+            variation_from: None,
+            asked_all: None,
+            asked: BTreeMap::new(),
+            translated: 0,
+            skipped: 0,
+        }
+    }
+}
+
 impl Translator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The device to use for each kind of data (ids and keys, as saved); any kind not in it is
+    /// automatic. Position is not chosen here but by the GPS stream logic.
+    pub fn set_choices<'a>(&mut self, choices: impl IntoIterator<Item = (&'a str, &'a str)>) {
+        self.choices = choices.into_iter().filter_map(|(k, v)| Some((Kind::from_id(k)?, v.to_owned()))).filter(|(k, _)| *k != Kind::Gnss).collect();
+    }
+
+    /// Changes of the device in use since last asked: (kind, from, to), as device names.
+    pub fn take_switches(&mut self) -> Vec<(Kind, String, String)> {
+        std::mem::take(&mut self.switches)
+    }
+
+    /// The key a device's data goes out under, once it can be used: from its identity, or from
+    /// its address after `hold` seconds without one; then the same for the rest of the session.
+    fn key_of(&mut self, src: u8, mono: f64) -> Option<String> {
+        let hold = self.hold;
+        let d = self.devices.get_mut(&src)?;
+        if d.used_key.is_none() && (d.identity.is_some() || mono - d.first >= hold) {
+            d.used_key = Some(d.key());
+        }
+        d.used_key.clone()
+    }
+
+    /// The device whose data goes out under this key (or whose identity is this key).
+    fn device_of(&self, key: &str) -> Option<&Device> {
+        self.devices.values().filter(|d| d.used_key.as_deref() == Some(key) || d.key() == key).max_by(|a, b| a.last.total_cmp(&b.last))
+    }
+
+    /// A device's name by its key.
+    fn label_of(&self, key: &str) -> String {
+        self.device_of(key).map_or_else(|| key.to_owned(), Device::label)
+    }
+
+    /// A device's lasting key (its identity when known), from the key its data goes out under.
+    fn lasting(&self, key: &str) -> String {
+        self.device_of(key).map_or_else(|| key.to_owned(), Device::key)
+    }
+
+    /// The key a saved choice's data goes out under this session (the GPS stream to pin).
+    pub fn stream_for(&self, saved: &str) -> String {
+        self.device_of(saved).and_then(|d| d.used_key.clone()).unwrap_or_else(|| saved.to_owned())
+    }
+
+    /// For the settings page: the devices, each kind of data's sources, and the notes. Devices
+    /// go by their lasting key (what a choice is saved as).
+    pub fn status(&self) -> Status {
+        let latest = self.devices.values().map(|d| d.last).fold(f64::NEG_INFINITY, f64::max);
+        let fresh = |t: f64| latest - t < STALE;
+        // the devices now on the bus: the latest address of each identity
+        let mut devices: BTreeMap<String, &Device> = BTreeMap::new();
+        for d in self.devices.values() {
+            let key = d.key();
+            if devices.get(&key).is_none_or(|e| e.last < d.last) {
+                devices.insert(key, d);
+            }
+        }
+        let sends = |d: &Device, k: Kind| d.used_key.as_ref().is_some_and(|u| self.heard.get(&(k, u.clone())).is_some_and(|t| fresh(*t)));
+        let mut list: Vec<DeviceStatus> = devices
+            .iter()
+            .map(|(key, d)| DeviceStatus {
+                key: key.clone(),
+                stream: d.used_key.clone().unwrap_or_else(|| key.clone()),
+                label: d.label(),
+                address: d.src,
+                fresh: fresh(d.last),
+                kinds: Kind::ALL.into_iter().filter(|k| sends(d, *k)).map(Kind::id).collect(),
+            })
+            .collect();
+        list.sort_by_key(|d| (!d.fresh, d.address));
+        let kinds = Kind::ALL
+            .into_iter()
+            .filter_map(|k| {
+                let senders: Vec<String> = devices.iter().filter(|(_, d)| sends(d, k)).map(|(key, _)| key.clone()).collect();
+                let chosen = self.choices.get(&k).cloned();
+                (!senders.is_empty() || chosen.is_some()).then(|| KindStatus {
+                    kind: k.id(),
+                    title: k.title(),
+                    devices: senders,
+                    chosen,
+                    in_use: self.chosen.get(&k).filter(|(_, t)| fresh(*t)).map(|(key, _)| self.lasting(key)),
+                })
+            })
+            .collect();
+        Status { devices: list, kinds, notes: self.notes() }
     }
 
     /// The devices heard so far.
@@ -374,29 +616,29 @@ impl Translator {
     }
 
     /// The device used for each kind of data (and when it was last heard).
-    pub fn chosen(&self) -> impl Iterator<Item = (Kind, u8)> + '_ {
-        self.chosen.iter().map(|(k, (src, _))| (*k, *src))
+    pub fn chosen(&self) -> impl Iterator<Item = (Kind, &str)> + '_ {
+        self.chosen.iter().map(|(k, (key, _))| (*k, key.as_str()))
     }
 
     /// One line per device in use: "PB200 WeatherStation (Airmar, address 36): GNSS, heading, …".
     pub fn summary(&self) -> Vec<String> {
-        let mut by_src: BTreeMap<u8, Vec<&'static str>> = BTreeMap::new();
-        let latest = self.gnss.values().map(|g| g.last).fold(f64::NEG_INFINITY, f64::max);
-        for (src, g) in &self.gnss {
-            if latest - g.last < STALE {
-                by_src.entry(*src).or_default().push(Kind::Gnss.label());
-            }
-        }
-        for (kind, (src, _)) in &self.chosen {
-            by_src.entry(*src).or_default().push(kind.label());
-        }
-        let mut lines: Vec<String> = by_src
-            .into_iter()
-            .map(|(src, kinds)| {
-                let name = self.devices.get(&src).map(Device::label).unwrap_or_else(|| format!("Address {src}"));
-                format!("{name}: {}", kinds.join(", "))
+        let status = self.status();
+        let mut lines: Vec<String> = status
+            .devices
+            .iter()
+            .filter(|d| d.fresh && !d.kinds.is_empty())
+            .map(|d| {
+                let kinds: Vec<&str> = d.kinds.iter().filter_map(|k| Kind::from_id(k)).map(Kind::label).collect();
+                format!("{}: {}", d.label, kinds.join(", "))
             })
             .collect();
+        lines.extend(status.notes);
+        lines
+    }
+
+    /// Corrections made, for the input's status.
+    fn notes(&self) -> Vec<String> {
+        let mut lines = Vec::new();
         if self.rollover_corrected {
             lines.push("GNSS date sent 1024 weeks early (GPS week rollover): corrected".into());
         }
@@ -430,21 +672,33 @@ impl Translator {
         out
     }
 
-    /// Use this device for this kind of data? The one in use keeps it until it is quiet for STALE.
+    /// Use this device for this kind of data? The one the user chose whenever it is heard; when
+    /// it is quiet for STALE (and failover is on), or nothing is chosen, the one in use keeps it
+    /// until it is quiet, and then the next one heard takes over.
     fn take(&mut self, kind: Kind, src: u8, mono: f64) -> bool {
-        match self.chosen.get(&kind) {
-            Some(&(s, t)) if s != src && mono - t < STALE => false,
-            _ => {
-                self.chosen.insert(kind, (src, mono));
-                true
+        let Some(key) = self.key_of(src, mono) else { return false };
+        self.heard.insert((kind, key.clone()), mono);
+        let fresh = |k: &String| self.heard.get(&(kind, k.clone())).is_some_and(|t| mono - t < STALE);
+        let choice = self.choices.get(&kind).map(|c| self.stream_for(c));
+        let ok = match choice {
+            Some(chosen) if chosen == key => true,
+            Some(chosen) if fresh(&chosen) || !self.failover => false,
+            _ => !matches!(self.chosen.get(&kind), Some((k, t)) if *k != key && mono - t < STALE),
+        };
+        if ok {
+            if let Some((was, _)) = self.chosen.get(&kind).filter(|(k, _)| *k != key) {
+                let from = self.label_of(was);
+                self.switches.push((kind, from, self.label_of(&key)));
             }
+            self.chosen.insert(kind, (key, mono));
         }
+        ok
     }
 
     /// The GNSS receivers heard: their GPS stream key ("N2K36") and name, for the Connections
     /// settings to name GPS A, B ….
     pub fn gnss_names(&self) -> Vec<(String, String)> {
-        self.gnss.keys().map(|src| (stream_key(*src), self.devices.get(src).map(Device::label).unwrap_or_else(|| format!("Address {src}")))).collect()
+        self.gnss.keys().map(|key| (key.clone(), self.label_of(key))).collect()
     }
 
     /// Magnetic variation (degrees east) to use, and remember where it came from.
@@ -452,7 +706,7 @@ impl Translator {
         let device = self
             .chosen
             .get(&Kind::Heading)
-            .and_then(|(src, _)| self.devices.get(src))
+            .and_then(|(key, _)| self.device_of(key))
             .filter(|d| d.variation.is_some())
             .or_else(|| self.devices.values().find(|d| d.variation.is_some()))
             .map(|d| (d.src, d.variation.unwrap_or(0.0), d.variation_source));
@@ -487,7 +741,7 @@ impl Translator {
         let r = R(&m.data);
         let src = m.src;
         {
-            let d = self.devices.entry(src).or_insert_with(|| Device { src, ..Default::default() });
+            let d = self.devices.entry(src).or_insert_with(|| Device { src, first: mono, ..Default::default() });
             d.pgns.insert(m.pgn);
             d.last = mono;
         }
@@ -498,9 +752,14 @@ impl Translator {
                 if m.data.len() >= 8 {
                     let name = u64::from_le_bytes(m.data[..8].try_into().unwrap_or_default());
                     let code = ((name >> 21) & 0x7FF) as u16;
+                    let identity = (name & 0xFFFF_FFFF) as u32;
                     if let Some(d) = self.devices.get_mut(&src) {
                         d.manufacturer = Some(code);
+                        d.identity = Some(identity);
                     }
+                    // the address this device had before (addresses move) is forgotten, so its
+                    // name and variation don't stick to whatever claims that address next
+                    self.devices.retain(|a, d| *a == src || d.identity != Some(identity));
                 }
             }
             // product information: model, software, model version, serial
@@ -724,12 +983,13 @@ impl Translator {
 
     /// A GNSS PGN from one receiver: its sentences labelled with its TAG block.
     fn gnss_pgn(&mut self, out: &mut Vec<Out>, m: &N2k, r: &R, now: f64, mono: f64) {
-        let src = m.src;
+        let Some(key) = self.key_of(m.src, mono) else { return };
+        self.heard.insert((Kind::Gnss, key.clone()), mono);
         // the magnetic model's variation, worked out before the receiver is borrowed
         let var = if matches!(m.pgn, 129026 | 129029) { self.variation(now) } else { None };
-        let g = self.gnss.entry(src).or_default();
+        let g = self.gnss.entry(key.clone()).or_default();
         g.last = mono;
-        let mut s = |body: String| out.push(Out::Sentence(tagged(src, &body)));
+        let mut s = |body: String| out.push(Out::Sentence(tagged(&key, &body)));
         match m.pgn {
             // position, rapid: lat, lon (1e-7°)
             129025 => {
@@ -896,15 +1156,21 @@ impl Translator {
     fn air(&mut self, out: &mut Vec<Out>, src: u8, mono: f64, t: Option<f64>, hpa: Option<f64>, humidity: Option<f64>) {
         let mut parts = Vec::new();
         if let Some(t) = t.filter(|t| (-60.0..=70.0).contains(t)) {
-            parts.push(format!("C,{t:.1},C,AirTemp"));
+            if self.take(Kind::AirTemperature, src, mono) {
+                parts.push(format!("C,{t:.1},C,AirTemp"));
+            }
         }
         if let Some(p) = hpa.filter(|p| (870.0..=1090.0).contains(p)) {
-            parts.push(format!("P,{:.5},B,Barometer", p / 1000.0));
+            if self.take(Kind::Pressure, src, mono) {
+                parts.push(format!("P,{:.5},B,Barometer", p / 1000.0));
+            }
         }
         if let Some(h) = humidity.filter(|h| (0.0..=100.0).contains(h)) {
-            parts.push(format!("H,{h:.1},P,Humidity"));
+            if self.take(Kind::Humidity, src, mono) {
+                parts.push(format!("H,{h:.1},P,Humidity"));
+            }
         }
-        if !parts.is_empty() && self.take(Kind::Air, src, mono) {
+        if !parts.is_empty() {
             out.push(Out::Sentence(sentence(&format!("YXXDR,{}", parts.join(",")))));
         }
     }
@@ -986,6 +1252,12 @@ fn ais_update(pgn: u32, r: &R) -> Option<ais::Update> {
 mod tests {
     use super::*;
 
+    /// A translator that uses a device's data at once, by its address, without waiting for its
+    /// address claim.
+    fn tr() -> Translator {
+        Translator { hold: 0.0, ..Translator::new() }
+    }
+
     fn msg(pgn: u32, src: u8, data: Vec<u8>) -> N2k {
         N2k { prio: 2, pgn, dst: 255, src, ngt_ms: 0, data }
     }
@@ -1035,7 +1307,7 @@ mod tests {
 
     #[test]
     fn one_device_per_kind_until_it_is_quiet() {
-        let mut t = Translator::new();
+        let mut t = tr();
         let wind = |src| msg(130306, src, vec![0, 0x04, 0x04, 0, 0, 0xfa, 0xff, 0xff]);
         assert_eq!(t.push(&wind(36), 0.0, 0.0).len(), 1);
         assert!(t.push(&wind(40), 0.0, 1.0).is_empty());
@@ -1047,17 +1319,17 @@ mod tests {
 
     #[test]
     fn not_available_fields_are_left_empty() {
-        let mut t = Translator::new();
+        let mut t = tr();
         // position rapid, all ones
         assert!(t.push(&msg(129025, 36, vec![0xff, 0xff, 0xff, 0x7f, 0xff, 0xff, 0xff, 0x7f]), 0.0, 0.0).is_empty());
         // COG not available, SOG 0.5 m/s
         let s = sentences(&t.push(&msg(129026, 36, vec![1, 0xfc, 0xff, 0xff, 50, 0, 0xff, 0xff]), 0.0, 0.0));
-        assert!(s[0].starts_with("\\s:N2K36*7B\\$GPVTG,,T,,M,0.97,N,1.80,K,"), "{s:?}");
+        assert!(s[0].starts_with("\\s:N2K@36*") && s[0].contains("$GPVTG,,T,,M,0.97,N,1.80,K,"), "{s:?}");
     }
 
     #[test]
     fn heading_magnetic_with_an_old_model_uses_wmm2025() {
-        let mut t = Translator::new();
+        let mut t = tr();
         t.pos = Some((-41.2637, 173.2801));
         // the PB200's variation: 21.795° from WMM2005
         t.push(&msg(127258, 36, vec![0xc6, 0xf5, 0x34, 0x35, 0xdc, 0x0e, 0xff, 0xff]), 1_796_092_000.0, 0.0);
@@ -1074,7 +1346,7 @@ mod tests {
 
     #[test]
     fn asks_who_is_there() {
-        let mut t = Translator::new();
+        let mut t = tr();
         assert_eq!(t.requests(0.0), vec![(60_928, 255), (126_996, 255)]);
         let heading = |src| msg(127250, src, vec![0, 0x35, 0x31, 0, 0, 0, 0, 0xfd]);
         t.push(&heading(36), 0.0, 1.0);
@@ -1103,7 +1375,7 @@ mod tests {
 
     #[test]
     fn every_gnss_receiver_is_passed_on_labelled() {
-        let mut t = Translator::new();
+        let mut t = tr();
         let rapid = |src, lat: i32| {
             let mut d = lat.to_le_bytes().to_vec();
             d.extend_from_slice(&1_732_801_000i32.to_le_bytes());
@@ -1111,15 +1383,103 @@ mod tests {
         };
         let a = sentences(&t.push(&rapid(36, -412_637_000), 1_796_092_000.0, 0.0));
         let b = sentences(&t.push(&rapid(3, -412_638_000), 1_796_092_000.0, 0.05));
-        assert!(a[0].starts_with("\\s:N2K36*7B\\$GPGLL,4115.822000,S,"), "{a:?}");
-        assert!(b[0].starts_with("\\s:N2K3*") && b[0].contains("$GPGLL,4115.828000,S,"), "{b:?}");
-        assert_eq!(t.gnss_names().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), vec!["N2K3", "N2K36"]);
+        assert!(a[0].starts_with("\\s:N2K@36*") && a[0].contains("$GPGLL,4115.822000,S,"), "{a:?}");
+        assert!(b[0].starts_with("\\s:N2K@3*") && b[0].contains("$GPGLL,4115.828000,S,"), "{b:?}");
+        assert_eq!(t.gnss_names().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), vec!["N2K@3", "N2K@36"]);
         assert!(t.summary().iter().filter(|l| l.contains("GNSS")).count() == 2, "{:?}", t.summary());
+    }
+
+    /// An address claim: unique number 0x0D4A7B, manufacturer `code`.
+    fn claim(src: u8, code: u16, unique: u32) -> N2k {
+        let name: u64 = u64::from(unique & 0x1F_FFFF) | (u64::from(code & 0x7FF) << 21) | (1 << 63);
+        msg(60928, src, name.to_le_bytes().to_vec())
+    }
+
+    fn depth(src: u8) -> N2k {
+        msg(128267, src, vec![0, 0xe8, 0x03, 0, 0, 0xf4, 0x01, 0xff])
+    }
+
+    #[test]
+    fn a_chosen_device_is_used_and_another_only_while_it_is_quiet() {
+        let mut t = tr();
+        t.set_choices([("depth", "N2K@40")]);
+        // the chosen one heard: the other is not used
+        assert!(!t.push(&depth(40), 0.0, 0.0).is_empty());
+        assert!(t.push(&depth(41), 0.0, 0.1).is_empty());
+        // the chosen one quiet: the other takes over, and the change is reported
+        assert!(!t.push(&depth(41), 0.0, 6.0).is_empty());
+        assert_eq!(t.take_switches().len(), 1);
+        // back again: the chosen one at once
+        assert!(!t.push(&depth(40), 0.0, 7.0).is_empty());
+        assert!(t.push(&depth(41), 0.0, 7.1).is_empty());
+        assert_eq!(t.take_switches().iter().map(|(k, _, to)| (k.id(), to.as_str())).collect::<Vec<_>>(), vec![("depth", "Address 40")]);
+        // without failover the other is never used
+        let mut t = tr();
+        t.failover = false;
+        t.set_choices([("depth", "N2K@40")]);
+        t.push(&depth(40), 0.0, 0.0);
+        assert!(t.push(&depth(41), 0.0, 60.0).is_empty());
+        // nothing chosen: the first heard, until it is quiet
+        let mut t = tr();
+        assert!(!t.push(&depth(41), 0.0, 0.0).is_empty());
+        assert!(t.push(&depth(40), 0.0, 1.0).is_empty());
+        // position is never chosen here (the GPS stream logic does that)
+        t.set_choices([("position", "N2K@40"), ("nonsense", "x")]);
+        assert!(t.choices.is_empty());
+    }
+
+    #[test]
+    fn devices_go_by_their_identity_not_their_address() {
+        let mut t = Translator::new();
+        // before its address claim, its data waits (hold)
+        assert!(t.push(&depth(40), 0.0, 0.0).is_empty());
+        t.push(&claim(40, 1855, 0x0D4A7B), 0.0, 0.5);
+        assert!(!t.push(&depth(40), 0.0, 1.0).is_empty());
+        let key = "N2K-E7ED4A7B";
+        assert_eq!(t.status().devices[0].key, key);
+        // chosen by identity, it keeps the choice when it moves address
+        t.set_choices([("depth", key)]);
+        t.push(&claim(52, 1855, 0x0D4A7B), 0.0, 2.0);
+        assert!(!t.push(&depth(52), 0.0, 2.1).is_empty());
+        t.push(&claim(41, 1851, 0x77), 0.0, 2.2);
+        assert!(t.push(&depth(41), 0.0, 2.3).is_empty());
+        // one that never says who it is: by its address once `hold` has passed
+        assert!(t.push(&depth(60), 0.0, 3.0).is_empty());
+        t.push(&depth(60), 0.0, 9.0);
+        assert!(t.status().devices.iter().any(|d| d.key == "N2K@60"));
+    }
+
+    #[test]
+    fn a_late_identity_keeps_the_key_in_use() {
+        let mut t = tr();
+        let rapid = msg(129025, 36, [(-412_637_000i32).to_le_bytes(), 1_732_801_000i32.to_le_bytes()].concat());
+        assert!(sentences(&t.push(&rapid, 0.0, 0.0))[0].starts_with("\\s:N2K@36*"));
+        t.push(&claim(36, 135, 0x123), 0.0, 1.0);
+        // its GPS stream doesn't change; a choice saved by its identity finds it
+        assert!(sentences(&t.push(&rapid, 0.0, 2.0))[0].starts_with("\\s:N2K@36*"));
+        let d = &t.status().devices[0];
+        assert_eq!((d.key.as_str(), d.stream.as_str()), ("N2K-10E00123", "N2K@36"));
+        assert_eq!(t.stream_for("N2K-10E00123"), "N2K@36");
+    }
+
+    #[test]
+    fn status_lists_each_kind_and_its_sources() {
+        let mut t = tr();
+        t.set_choices([("depth", "N2K@41")]);
+        t.push(&depth(40), 0.0, 0.0);
+        t.push(&depth(41), 0.0, 0.1);
+        let st = t.status();
+        let depth = st.kinds.iter().find(|k| k.kind == "depth").unwrap();
+        assert_eq!(depth.devices, vec!["N2K@40", "N2K@41"]);
+        assert_eq!(depth.chosen.as_deref(), Some("N2K@41"));
+        assert_eq!(depth.in_use.as_deref(), Some("N2K@41"));
+        assert_eq!(depth.title, "Depth");
+        assert_eq!(st.devices.iter().map(|d| d.kinds.clone()).collect::<Vec<_>>(), vec![vec!["depth"], vec!["depth"]]);
     }
 
     #[test]
     fn rate_of_turn_is_averaged() {
-        let mut t = Translator::new();
+        let mut t = tr();
         // the PB200's steps: ±54175 (5.8°/min)
         let rot = |v: i32| {
             let mut d = vec![0u8];
@@ -1146,7 +1506,7 @@ mod tests {
         d.extend_from_slice(&15708u16.to_le_bytes());
         d.extend_from_slice(&0i16.to_le_bytes());
         d.push(5); // moored
-        let out = Translator::new().push(&msg(129038, 3, d), 0.0, 0.0);
+        let out = tr().push(&msg(129038, 3, d), 0.0, 0.0);
         let Out::Ais(u) = &out[0] else { panic!() };
         assert_eq!(u.mmsi, 512_000_123);
         let (lat, lon) = u.pos.unwrap();

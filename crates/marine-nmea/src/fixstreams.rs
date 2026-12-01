@@ -142,11 +142,15 @@ fn rank_from_mode(m: &str) -> Option<u8> {
     })
 }
 
-/// A TAG block source in words: "N2K36" (TweedPlot's NMEA 2000 input) is "NMEA 2000 address 36".
+/// A TAG block source in words, for TweedPlot's NMEA 2000 input's keys: "N2K@36" is "NMEA 2000
+/// address 36", "N2K-0F0D4A7B" "NMEA 2000 device 0F0D4A7B" (the page shows the device's name).
 pub fn source_name(source: &str) -> String {
-    match source.strip_prefix("N2K") {
-        Some(address) if !address.is_empty() && address.bytes().all(|b| b.is_ascii_digit()) => format!("NMEA 2000 address {address}"),
-        _ => source.to_owned(),
+    if let Some(address) = source.strip_prefix("N2K@") {
+        format!("NMEA 2000 address {address}")
+    } else if let Some(id) = source.strip_prefix("N2K-") {
+        format!("NMEA 2000 device {id}")
+    } else {
+        source.to_owned()
     }
 }
 
@@ -584,24 +588,25 @@ mod tests {
         };
         let mut fs = FixStreams::default();
         // the masthead receiver, autonomous; the deck one with SBAS (DGPS): the deck one is used
-        let mast = |t: &str| tagged("N2K36", &format!("GPGGA,{t},4115.822000,S,17316.806000,E,1,09,,12.0,M,,M,,"));
-        let deck = |t: &str| tagged("N2K3", &format!("GPGGA,{t},4115.823000,S,17316.806000,E,2,10,,3.0,M,,M,,"));
+        let mast = |t: &str| tagged("N2K@36", &format!("GPGGA,{t},4115.822000,S,17316.806000,E,1,09,,12.0,M,,M,,"));
+        let deck = |t: &str| tagged("N2K-0F0D4A7B", &format!("GPGGA,{t},4115.823000,S,17316.806000,E,2,10,,3.0,M,,M,,"));
         fs.accept(&mast("024611.00"), 0.0);
         assert_eq!(fs.accept(&deck("024611.00"), 0.1), Verdict::Use);
         assert_eq!(fs.accept(&mast("024612.00"), 1.0), Verdict::Ignore);
-        assert_eq!(fs.in_use(), Some("N2K3"));
+        assert_eq!(fs.in_use(), Some("N2K-0F0D4A7B"));
         assert_eq!(fs.count(), 2);
         // the masthead receiver's VTG and satellites are left out, the deck one's used
-        assert_eq!(fs.accept(&tagged("N2K36", "GPVTG,90.0,T,,M,0.10,N,0.19,K,A"), 1.1), Verdict::Ignore);
-        assert_eq!(fs.accept(&tagged("N2K3", "GPVTG,90.0,T,,M,0.10,N,0.19,K,D"), 1.1), Verdict::Use);
-        assert_eq!(fs.accept(&tagged("N2K36", "GPGSV,1,1,01,05,40,120,45"), 1.2), Verdict::Ignore);
-        assert_eq!(fs.accept(&tagged("N2K3", "GPGSA,A,3,05,,,,,,,,,,,,,0.8,"), 1.2), Verdict::Use);
+        assert_eq!(fs.accept(&tagged("N2K@36", "GPVTG,90.0,T,,M,0.10,N,0.19,K,A"), 1.1), Verdict::Ignore);
+        assert_eq!(fs.accept(&tagged("N2K-0F0D4A7B", "GPVTG,90.0,T,,M,0.10,N,0.19,K,D"), 1.1), Verdict::Use);
+        assert_eq!(fs.accept(&tagged("N2K@36", "GPGSV,1,1,01,05,40,120,45"), 1.2), Verdict::Ignore);
+        assert_eq!(fs.accept(&tagged("N2K-0F0D4A7B", "GPGSA,A,3,05,,,,,,,,,,,,,0.8,"), 1.2), Verdict::Use);
         // a receiver not heard with a fix yet: its sentences are used
-        assert_eq!(fs.accept(&tagged("N2K40", "GPGSV,1,1,01,05,40,120,45"), 1.3), Verdict::Use);
-        assert_eq!(fs.label("N2K3"), "GPS B (NMEA 2000 address 3, DGPS)");
-        assert_eq!(fs.summary(1.3).iter().map(|s| s.source.clone()).collect::<Vec<_>>(), vec![Some("N2K36".into()), Some("N2K3".into())]);
+        assert_eq!(fs.accept(&tagged("N2K@40", "GPGSV,1,1,01,05,40,120,45"), 1.3), Verdict::Use);
+        assert_eq!(fs.label("N2K-0F0D4A7B"), "GPS B (NMEA 2000 device 0F0D4A7B, DGPS)");
+        assert_eq!(fs.label("N2K@36"), "GPS A (NMEA 2000 address 36, GPS)");
+        assert_eq!(fs.summary(1.3).iter().map(|s| s.source.clone()).collect::<Vec<_>>(), vec![Some("N2K@36".into()), Some("N2K-0F0D4A7B".into())]);
         // pinned to the masthead one
-        fs.set_pinned(Some("N2K36".into()));
+        fs.set_pinned(Some("N2K@36".into()));
         assert_eq!(fs.accept(&mast("024613.00"), 2.0), Verdict::Use);
         assert_eq!(fs.accept(&deck("024613.00"), 2.1), Verdict::Ignore);
     }

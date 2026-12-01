@@ -203,6 +203,11 @@ fn validate(s: &Settings) -> Result<(), String> {
         if source.name.trim().is_empty() || source.name.chars().count() > 100 {
             return Err("Each NMEA source needs a name of at most 100 characters.".into());
         }
+        if source.n2k_sources.len() > 32
+            || source.n2k_sources.iter().any(|(kind, key)| n2k::translate::Kind::from_id(kind).is_none() || key.is_empty() || key.chars().count() > 64)
+        {
+            return Err(format!("Source '{}' has an unknown NMEA 2000 data source choice.", source.name));
+        }
         match &source.transport {
             crate::nmea::SourceTransport::Serial { port, baud_rate } => {
                 if port.trim().is_empty() || port.chars().count() > 128 {
@@ -298,6 +303,7 @@ mod tests {
             use_for_navigation: true,
             transport: crate::nmea::SourceTransport::Serial { port: "COM4".into(), baud_rate: 4800 },
             gps_stream: None,
+            n2k_sources: Default::default(),
         });
         assert!(validate(&settings).is_ok());
         settings.nmea_sources.push(crate::nmea::SourceConfig {
@@ -307,6 +313,7 @@ mod tests {
             use_for_navigation: true,
             transport: crate::nmea::SourceTransport::Serial { port: "COM5".into(), baud_rate: 4800 },
             gps_stream: None,
+            n2k_sources: Default::default(),
         });
         assert!(validate(&settings).is_ok());
         settings.nmea_arbitration.preferred_sources.insert("position".into(), "missing-source".into());
@@ -321,6 +328,7 @@ mod tests {
             use_for_navigation: false,
             transport: crate::nmea::SourceTransport::Serial { port: "COM4".into(), baud_rate: 9600 },
             gps_stream: None,
+            n2k_sources: Default::default(),
         });
         assert!(validate(&settings).is_err());
         // an NGT-1 on a port a serial input already has
@@ -328,6 +336,11 @@ mod tests {
         assert!(validate(&settings).is_err());
         settings.nmea_sources[1].transport = crate::nmea::SourceTransport::Ngt1 { port: "COM7".into() };
         assert!(validate(&settings).is_ok());
+        // NMEA 2000 data source choices: known kinds only
+        settings.nmea_sources[1].n2k_sources.insert("heading".into(), "N2K-E7ED4A7B".into());
+        assert!(validate(&settings).is_ok());
+        settings.nmea_sources[1].n2k_sources.insert("teapot".into(), "N2K-E7ED4A7B".into());
+        assert!(validate(&settings).is_err());
         settings.nmea_sources.pop();
         settings.nmea_sources[0].transport = crate::nmea::SourceTransport::Serial { port: "COM4".into(), baud_rate: 1234 };
         assert!(validate(&settings).is_err());

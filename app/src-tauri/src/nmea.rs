@@ -50,6 +50,11 @@ pub struct SourceConfig {
     /// "GP-5-2"); None picks the best one automatically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gps_stream: Option<String>,
+    /// An NMEA 2000 input: the device to use for each kind of data (kind id as
+    /// `n2k::translate::Kind::id`, "heading", "depth" …, to the device's key, "N2K-0F0D4A7B");
+    /// a kind not here is automatic. Position is `gps_stream`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub n2k_sources: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -195,14 +200,10 @@ pub struct SourceStatus {
     /// The GPS receivers told apart on this input (see marine_nmea::fixstreams).
     #[serde(default, skip_deserializing)]
     pub gps_streams: Vec<StreamSummary>,
-    /// An NMEA 2000 input: the devices in use and what each gives, and any corrections made
-    /// (one line each, from n2k::Translator::summary).
-    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
-    pub n2k_devices: Vec<String>,
-    /// An NMEA 2000 input: each GPS receiver's stream key ("N2K36") and the device's name, so
-    /// "GPS A, B …" can be named.
-    #[serde(default, skip_deserializing, skip_serializing_if = "BTreeMap::is_empty")]
-    pub n2k_names: BTreeMap<String, String>,
+    /// An NMEA 2000 input: the devices on the bus, the devices sending each kind of data (and
+    /// the one chosen and in use), and any corrections made.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub n2k: Option<n2k::translate::Status>,
 }
 
 static SOURCES: Mutex<Vec<watch::Sender<bool>>> = Mutex::new(Vec::new());
@@ -937,6 +938,33 @@ pub fn nmea_gps_stream_set(app: tauri::AppHandle, source_id: String, key: Option
     Ok(())
 }
 
+/// Choose the NMEA 2000 device for one kind of data on an input (`kind` as
+/// `n2k::translate::Kind::id`; `key` None or empty: automatic). Saved, and used within 2 s.
+#[tauri::command]
+pub fn nmea_n2k_source_set(app: tauri::AppHandle, source_id: String, kind: String, key: Option<String>) -> Result<(), String> {
+    let parsed = n2k::translate::Kind::from_id(&kind).ok_or("No such kind of data")?;
+    if parsed == n2k::translate::Kind::Gnss {
+        return nmea_gps_stream_set(app, source_id, key);
+    }
+    let key = key.filter(|k| !k.is_empty());
+    let apply = |sources: &mut BTreeMap<String, String>| match &key {
+        Some(k) => {
+            sources.insert(kind.clone(), k.clone());
+        }
+        None => {
+            sources.remove(&kind);
+        }
+    };
+    let mut settings = crate::settings::settings_get(app.clone())?;
+    let source = settings.nmea_sources.iter_mut().find(|s| s.id == source_id).ok_or("No such NMEA input")?;
+    apply(&mut source.n2k_sources);
+    crate::settings::settings_save(app, settings)?;
+    if let Some(cfg) = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner()).source_configs.iter_mut().find(|s| s.id == source_id) {
+        apply(&mut cfg.n2k_sources);
+    }
+    Ok(())
+}
+
 /// The file a capture is being written to (one at a time). Captures can run for hours, so the
 /// page sends its sentences every few seconds and they are appended here, not kept in the page.
 static CAPTURE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
@@ -1068,8 +1096,7 @@ fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitrati
             last_seen: None,
             last_seen_at: None,
             gps_streams: Vec::new(),
-            n2k_devices: Vec::new(),
-            n2k_names: BTreeMap::new(),
+            n2k: None,
         };
         statuses.insert(source.id.clone(), status.clone());
         initial_statuses.push(status);
@@ -1367,21 +1394,40 @@ async fn run_serial(app: &tauri::AppHandle, source: &SourceConfig, generation: u
     }
 }
 
-/// The devices in use on an NMEA 2000 input and its GPS receivers' names, for its status (sent
-/// when they change).
-fn n2k_devices_status(app: &tauri::AppHandle, id: &str, generation: u64, translator: &n2k::Translator) {
-    let lines = translator.summary();
-    let names: BTreeMap<String, String> = translator.gnss_names().into_iter().collect();
+/// An NMEA 2000 input's devices and data sources, for its status (sent when they change).
+fn n2k_status(app: &tauri::AppHandle, id: &str, generation: u64, translator: &n2k::Translator) {
+    let n2k = Some(translator.status());
     let mut statuses = STATUSES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(status) = statuses.get_mut(id).filter(|s| s.generation == generation) else { return };
-    if status.n2k_devices == lines && status.n2k_names == names {
+    if status.n2k == n2k {
         return;
     }
-    status.n2k_devices = lines;
-    status.n2k_names = names;
+    status.n2k = n2k;
     let status = status.clone();
     drop(statuses);
     emit_status(app, status);
+}
+
+/// An NMEA 2000 input's settings into its translator, as they are now (they can change while it
+/// runs): the device chosen for each kind of data, failover, and the GPS receiver pinned (as the
+/// stream its data goes out under). Changes of device in use raise the source-changed alarm.
+fn n2k_settings(app: &tauri::AppHandle, source: &SourceConfig, translator: &mut n2k::Translator) {
+    let (choices, pinned, failover) = {
+        let hub = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner());
+        let cfg = hub.source_configs.iter().find(|s| s.id == source.id);
+        (cfg.map(|c| c.n2k_sources.clone()).unwrap_or_default(), cfg.and_then(|c| c.gps_stream.clone()), hub.arbitration.failover_enabled)
+    };
+    translator.set_choices(choices.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    translator.failover = failover;
+    if let Some(fs) = FIX_STREAMS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&source.id) {
+        fs.set_pinned(pinned.map(|p| translator.stream_for(&p)));
+    }
+    for (kind, from, to) in translator.take_switches() {
+        let payload = serde_json::json!({ "group": format!("n2k-{}-{}", source.id, kind.id()), "label": format!("{} on {}", kind.title(), source.name), "from": from, "to": to });
+        if let Err(error) = app.emit("nmea-failover", payload) {
+            eprintln!("Could not publish an NMEA 2000 source change: {error}");
+        }
+    }
 }
 
 /// An Actisense NGT-1: NMEA 2000 messages, translated into NMEA 0183 sentences that go through
@@ -1464,6 +1510,7 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                 message = rx.recv() => match message {
                     Some(SerialMessage::Opened) => {
                         update_status(app, &source.id, generation, Some("connected"), Some(format!("Connected to {port_name} (NMEA 2000); waiting for data from the bus")), false, None);
+                        n2k_settings(app, source, &mut translator);
                         ask(&mut translator);
                     }
                     Some(SerialMessage::Data(bytes)) => {
@@ -1494,7 +1541,8 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                         if summary_at.elapsed() >= Duration::from_secs(2) {
                             summary_at = Instant::now();
                             ask(&mut translator);
-                            n2k_devices_status(app, &source.id, generation, &translator);
+                            n2k_settings(app, source, &mut translator);
+                            n2k_status(app, &source.id, generation, &translator);
                         }
                     }
                     Some(SerialMessage::Failed(error)) => {
@@ -1587,6 +1635,7 @@ mod tests {
             use_for_navigation: false,
             transport: SourceTransport::Tcp { address: "127.0.0.1:10110".into() },
             gps_stream: None,
+            n2k_sources: BTreeMap::new(),
         }
     }
 
@@ -1617,10 +1666,12 @@ mod tests {
     fn an_ngt1_source_is_saved_as_its_port() {
         let source: SourceConfig = serde_json::from_value(serde_json::json!({
             "id": "n2k", "name": "NMEA 2000", "enabled": true,
-            "transport": { "type": "ngt1", "port": "COM7" }
+            "transport": { "type": "ngt1", "port": "COM7" },
+            "n2kSources": { "heading": "N2K-E7ED4A7B" }
         }))
         .unwrap();
         assert_eq!(source.transport, SourceTransport::Ngt1 { port: "COM7".into() });
+        assert_eq!(source.n2k_sources.get("heading").map(String::as_str), Some("N2K-E7ED4A7B"));
         assert_eq!(serde_json::to_value(&source.transport).unwrap(), serde_json::json!({ "type": "ngt1", "port": "COM7" }));
     }
 

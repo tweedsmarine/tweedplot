@@ -84,7 +84,8 @@ fn steady_fix_alongside_in_nelson() {
     // satellites in view (GSV) for the sky view
     assert!(r.sentences.iter().any(|s| s.starts_with("$GPGSV,3,1,")), "{:?}", r.sentences.iter().find(|s| s.contains("GSV")));
     // the PB200's GNSS sentences labelled as its own: one GPS stream, keyed by its address
-    assert_eq!(r.streams.in_use(), Some("N2K36"));
+    // (no address claims in this capture: by its address, after the 5 s hold)
+    assert_eq!(r.streams.in_use(), Some("N2K@36"));
     // the device, named
     let summary = r.translator.summary().join("\n");
     assert!(summary.contains("Address 36") || summary.contains("PB200"), "{summary}");
@@ -99,4 +100,9 @@ fn start_up_names_the_devices() {
     assert!(names.iter().any(|n| n.starts_with("RD-33 (Furuno")), "{names:?}");
     assert_eq!(r.ignored, 0);
     assert!(r.observation.lat.is_some());
+    // it said who it is minutes in: its lasting key from that, its GPS stream unchanged
+    let st = r.translator.status();
+    let pb200 = st.devices.iter().find(|d| d.address == 36).unwrap();
+    assert!(pb200.key.starts_with("N2K-") && pb200.stream == "N2K@36", "{pb200:?}");
+    assert_eq!(r.streams.count(), 1);
 }
