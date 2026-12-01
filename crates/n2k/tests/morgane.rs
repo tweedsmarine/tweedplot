@@ -46,7 +46,8 @@ fn run(file: &str) -> Run {
                 r.ignored += 1;
             }
             r.observation.apply(&sentence);
-            r.sentences.push(s);
+            // the sentence without its TAG block
+            r.sentences.push(s.rsplit('\\').next().unwrap_or_default().to_string());
         }
     }
     r
@@ -72,16 +73,18 @@ fn steady_fix_alongside_in_nelson() {
     assert!((980.0..990.0).contains(&o.pressure.unwrap()), "{:?}", o.pressure);
     // heel and pitch, rate of turn
     assert!(o.heel.is_some() && o.pitch.is_some() && o.rot.is_some());
-    // GNSS quality: 3D fix, HDOP 0.8 (the same in 129539 and 129029; only 129539's is passed on)
+    // GNSS quality: 3D fix, HDOP 0.8 (129539's, the same as 129029's here), in GGA too
     assert_eq!(o.fix_dim, Some(3.0));
     assert!((o.hdop.unwrap() - 0.8).abs() < 0.01, "{:?}", o.hdop);
-    assert!(!r.sentences.iter().any(|s| s.starts_with("$GPGGA") && s.split(',').nth(8).is_some_and(|h| !h.is_empty())));
+    assert!(r.sentences.iter().rfind(|s| s.starts_with("$GPGGA")).is_some_and(|s| s.split(',').nth(8) == Some("0.80")));
     assert_eq!(o.datum.as_deref(), Some("W84"));
     // every position sentence one GPS stream, none dropped for going back in time
     assert_eq!(r.ignored, 0);
     assert_eq!(r.streams.count(), 1);
     // satellites in view (GSV) for the sky view
     assert!(r.sentences.iter().any(|s| s.starts_with("$GPGSV,3,1,")), "{:?}", r.sentences.iter().find(|s| s.contains("GSV")));
+    // the PB200's GNSS sentences labelled as its own: one GPS stream, keyed by its address
+    assert_eq!(r.streams.in_use(), Some("N2K36"));
     // the device, named
     let summary = r.translator.summary().join("\n");
     assert!(summary.contains("Address 36") || summary.contains("PB200"), "{summary}");

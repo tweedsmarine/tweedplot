@@ -199,6 +199,10 @@ pub struct SourceStatus {
     /// (one line each, from n2k::Translator::summary).
     #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
     pub n2k_devices: Vec<String>,
+    /// An NMEA 2000 input: each GPS receiver's stream key ("N2K36") and the device's name, so
+    /// "GPS A, B …" can be named.
+    #[serde(default, skip_deserializing, skip_serializing_if = "BTreeMap::is_empty")]
+    pub n2k_names: BTreeMap<String, String>,
 }
 
 static SOURCES: Mutex<Vec<watch::Sender<bool>>> = Mutex::new(Vec::new());
@@ -1065,6 +1069,7 @@ fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitrati
             last_seen_at: None,
             gps_streams: Vec::new(),
             n2k_devices: Vec::new(),
+            n2k_names: BTreeMap::new(),
         };
         statuses.insert(source.id.clone(), status.clone());
         initial_statuses.push(status);
@@ -1362,14 +1367,18 @@ async fn run_serial(app: &tauri::AppHandle, source: &SourceConfig, generation: u
     }
 }
 
-/// The devices in use on an NMEA 2000 input, for its status (sent when they change).
-fn n2k_devices_status(app: &tauri::AppHandle, id: &str, generation: u64, lines: Vec<String>) {
+/// The devices in use on an NMEA 2000 input and its GPS receivers' names, for its status (sent
+/// when they change).
+fn n2k_devices_status(app: &tauri::AppHandle, id: &str, generation: u64, translator: &n2k::Translator) {
+    let lines = translator.summary();
+    let names: BTreeMap<String, String> = translator.gnss_names().into_iter().collect();
     let mut statuses = STATUSES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(status) = statuses.get_mut(id).filter(|s| s.generation == generation) else { return };
-    if status.n2k_devices == lines {
+    if status.n2k_devices == lines && status.n2k_names == names {
         return;
     }
     status.n2k_devices = lines;
+    status.n2k_names = names;
     let status = status.clone();
     drop(statuses);
     emit_status(app, status);
@@ -1485,7 +1494,7 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                         if summary_at.elapsed() >= Duration::from_secs(2) {
                             summary_at = Instant::now();
                             ask(&mut translator);
-                            n2k_devices_status(app, &source.id, generation, translator.summary());
+                            n2k_devices_status(app, &source.id, generation, &translator);
                         }
                     }
                     Some(SerialMessage::Failed(error)) => {
@@ -1662,6 +1671,7 @@ mod tests {
             fields: vec!["120000".into(), "V".into(), "4100.0".into(), "S".into(), "17300.0".into(), "E".into(), "5.0".into(), "90.0".into()],
             raw: "$GPRMC,...".into(),
             checksum_valid: true,
+            source: None,
         };
         let observation = Observation { lat: Some(-41.0), lon: Some(173.0), sog: Some(5.0), cog: Some(90.0), ..Default::default() };
         assert!(sentence_groups(&sentence, &observation).is_empty());
@@ -1676,6 +1686,7 @@ mod tests {
             fields: fields.iter().map(|s| (*s).into()).collect(),
             raw: String::new(),
             checksum_valid: true,
+            source: None,
         };
         for fields in [
             vec!["120000", "A"],
@@ -1716,6 +1727,7 @@ mod tests {
             fields: fields.iter().map(|s| (*s).into()).collect(),
             raw: String::new(),
             checksum_valid: true,
+            source: None,
         };
         let dpt = sentence("DPT", &["5.0"]);
         let keel = sentence("DBK", &["10", "f", "3", "M"]);

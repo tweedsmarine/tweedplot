@@ -3,8 +3,9 @@
 //! view, NMEA monitor, voyage recording and replay take NMEA 2000 data with no changes.
 //!
 //! What it deals with beyond a plain translation, all seen on a real bus (an Airmar PB200):
-//! - **One device per kind of data.** A bus can have several GPS, compasses or wind sensors; the
-//!   first heard is used until it is quiet for [`STALE`] seconds, then the next one heard takes over.
+//! - **One device per kind of data** (but GNSS, below). A bus can have several compasses or wind
+//!   sensors; the first heard is used until it is quiet for [`STALE`] seconds, then the next one
+//!   heard takes over.
 //! - **The GPS week rollover.** Older receivers send dates 1024 weeks (19.6 years) back (the PB200
 //!   sends April 2007 in December 2026). A date more than a year before the computer's clock is
 //!   moved on in 1024-week steps.
@@ -15,8 +16,11 @@
 //! - **Magnetic variation from an out-of-date model.** A device that says its variation comes from
 //!   WMM2000–2015 (the PB200: WMM2005, 1.3° out at Nelson in 2026) is replaced by WMM2025 at the
 //!   boat; a manual figure or WMM2020 and later is kept.
-//! - **One HDOP.** With GNSS DOPs (129539) on the bus, the HDOP in the GNSS position (129029) is
-//!   left out, so two figures (from receivers that work them out differently) can't take turns.
+//! - **Every GNSS receiver**, each labelled with a TAG block (`\s:N2K36*hh\…`), so the GPS stream
+//!   logic picks the best (or the one pinned) and the others' fixes, satellites and DOPs are left
+//!   out, as with two receivers on an NMEA 0183 input. Each has its own clock and state.
+//! - **One HDOP per receiver.** Its GGA carries the HDOP from its GNSS DOPs (129539) when it sends
+//!   them, so its GGA and GSA agree; otherwise the one in its GNSS position (129029).
 //! - **Rate of turn averaged** over [`ROT_WINDOW`] seconds: sensors send it at 10 Hz in coarse
 //!   steps (the PB200: 5.8°/min).
 //! - **"Not available"** (all ones) in any field leaves that field empty.
@@ -149,26 +153,83 @@ pub enum VariationFrom {
     Wmm { replaced: Option<(f64, &'static str)> },
 }
 
-/// Turns NMEA 2000 messages into NMEA 0183 sentences and AIS updates. Keep one per NGT-1.
+/// One GNSS receiver on the bus. Every receiver's sentences are passed on with a TAG block naming
+/// it (`\s:N2K36*hh\$GPGGA,…`), so the GPS stream logic (`marine_nmea::fixstreams`) treats each
+/// as a receiver of its own: the best in use, or the one the user pins, each with its antenna.
 #[derive(Debug, Default)]
-pub struct Translator {
-    devices: BTreeMap<u8, Device>,
-    chosen: BTreeMap<Kind, (u8, f64)>,
+struct Gnss {
     /// The last GNSS time (seconds since 1970) and when it came (steady clock).
     base: Option<(f64, f64)>,
     /// The last time put on a position sentence.
     last_stamp: f64,
-    /// A date has been moved on by the 1024-week rollover.
-    pub rollover_corrected: bool,
     /// The last fix method (129029: 0 none, 1 GNSS, 2 DGNSS …) and when.
     method: Option<(u8, f64)>,
     /// When 129029 and 129539 were last heard.
     gnss_at: Option<f64>,
     dops_at: Option<f64>,
-    pos: Option<(f64, f64)>,
+    /// The HDOP from 129539 (the dedicated DOP message), when it gives one.
+    dops_hdop: Option<f64>,
     cog_sog: Option<(Option<f64>, Option<f64>, f64)>,
     /// Satellites in use (status 2 or 5 in 129540), by talker.
     used: BTreeMap<&'static str, Vec<u16>>,
+    /// When last heard.
+    last: f64,
+}
+
+impl Gnss {
+    /// The time for a position sentence: the last GNSS time moved on by the time since, never
+    /// earlier than the last one stamped; the computer's clock when there has been no GNSS time.
+    fn stamp(&mut self, now: f64, mono: f64) -> f64 {
+        let t = match self.base {
+            Some((b, m0)) if mono - m0 < 60.0 => b + (mono - m0),
+            _ => now,
+        };
+        // to the hundredth, as written; the same time again is fine, an earlier one is not
+        let t = ((t * 100.0).round() / 100.0).max(self.last_stamp);
+        self.last_stamp = t;
+        t
+    }
+
+    /// GLL/RMC status (A valid, V not) and mode letter from the last fix method.
+    fn fix_letters(&self, mono: f64) -> (&'static str, &'static str) {
+        match self.method.filter(|(_, at)| mono - at < STALE).map(|(m, _)| m) {
+            Some(0) => ("V", "N"),
+            Some(2 | 4 | 5) => ("A", "D"),
+            Some(6) => ("A", "E"),
+            Some(7) => ("A", "M"),
+            Some(8) => ("A", "S"),
+            _ => ("A", "A"),
+        }
+    }
+}
+
+/// A sentence with a TAG block naming the NMEA 2000 device it came from: `\s:N2K36*hh\$…*hh`.
+fn tagged(src: u8, body: &str) -> String {
+    let tag = format!("s:{}", stream_key(src));
+    let sum = tag.bytes().fold(0u8, |a, b| a ^ b);
+    format!("\\{tag}*{sum:02X}\\{}", sentence(body))
+}
+
+/// The TAG block source TweedPlot gives an NMEA 2000 device's sentences ("N2K36"): the key of its
+/// GPS stream.
+pub fn stream_key(src: u8) -> String {
+    format!("N2K{src}")
+}
+
+/// Turns NMEA 2000 messages into NMEA 0183 sentences and AIS updates. Keep one per NGT-1.
+#[derive(Debug, Default)]
+pub struct Translator {
+    devices: BTreeMap<u8, Device>,
+    chosen: BTreeMap<Kind, (u8, f64)>,
+    /// Each GNSS receiver's own state, by address (all of them are passed on, each labelled).
+    gnss: BTreeMap<u8, Gnss>,
+    /// The latest GNSS time from any receiver (seconds since 1970) and when (steady clock): the
+    /// year for the magnetic model.
+    base: Option<(f64, f64)>,
+    /// A date has been moved on by the 1024-week rollover.
+    pub rollover_corrected: bool,
+    /// The latest position from any receiver, for the magnetic model.
+    pos: Option<(f64, f64)>,
     rot: VecDeque<(f64, f64)>,
     /// When ground-referenced true wind (130306 reference 0) was last heard.
     wind_true_north_at: Option<f64>,
@@ -320,6 +381,12 @@ impl Translator {
     /// One line per device in use: "PB200 WeatherStation (Airmar, address 36): GNSS, heading, …".
     pub fn summary(&self) -> Vec<String> {
         let mut by_src: BTreeMap<u8, Vec<&'static str>> = BTreeMap::new();
+        let latest = self.gnss.values().map(|g| g.last).fold(f64::NEG_INFINITY, f64::max);
+        for (src, g) in &self.gnss {
+            if latest - g.last < STALE {
+                by_src.entry(*src).or_default().push(Kind::Gnss.label());
+            }
+        }
         for (kind, (src, _)) in &self.chosen {
             by_src.entry(*src).or_default().push(kind.label());
         }
@@ -374,17 +441,10 @@ impl Translator {
         }
     }
 
-    /// The time for a position sentence: the last GNSS time moved on by the time since, never
-    /// earlier than the last one stamped; the computer's clock when there has been no GNSS time.
-    fn stamp(&mut self, now: f64, mono: f64) -> f64 {
-        let t = match self.base {
-            Some((b, m0)) if mono - m0 < 60.0 => b + (mono - m0),
-            _ => now,
-        };
-        // to the hundredth, as written; the same time again is fine, an earlier one is not
-        let t = ((t * 100.0).round() / 100.0).max(self.last_stamp);
-        self.last_stamp = t;
-        t
+    /// The GNSS receivers heard: their GPS stream key ("N2K36") and name, for the Connections
+    /// settings to name GPS A, B ….
+    pub fn gnss_names(&self) -> Vec<(String, String)> {
+        self.gnss.keys().map(|src| (stream_key(*src), self.devices.get(src).map(Device::label).unwrap_or_else(|| format!("Address {src}")))).collect()
     }
 
     /// Magnetic variation (degrees east) to use, and remember where it came from.
@@ -451,183 +511,9 @@ impl Translator {
                     d.serial = r.text(100, 32).or(d.serial.take());
                 }
             }
-            // position, rapid: lat, lon (1e-7°)
-            129025 => {
-                if !self.take(Kind::Gnss, src, mono) {
-                    return out;
-                }
-                let (Some(lat), Some(lon)) = (r.i32(0), r.i32(4)) else { return out };
-                let (lat, lon) = (f64::from(lat) * 1e-7, f64::from(lon) * 1e-7);
-                self.pos = Some((lat, lon));
-                let t = self.stamp(now, mono);
-                let (status, mode) = self.fix_letters(mono);
-                let [la, ns, lo, ew] = coords(lat, lon);
-                s(&mut out, format!("GPGLL,{la},{ns},{lo},{ew},{},{status},{mode}", hms(t)));
-            }
-            // COG and SOG, rapid: reference (0 true, 1 magnetic), COG (1e-4 rad), SOG (0.01 m/s)
-            129026 => {
-                if !self.take(Kind::Gnss, src, mono) {
-                    return out;
-                }
-                let reference = m.data.get(1).map(|b| b & 3);
-                let mut cog = r.bearing(2);
-                let sog = r.u16(4).map(|v| f64::from(v) * 0.01 * MS_TO_KN);
-                let mut cog_mag = None;
-                if reference == Some(1) {
-                    cog_mag = cog;
-                    cog = match (cog, self.variation(now)) {
-                        (Some(c), Some(v)) => Some((c + v).rem_euclid(360.0)),
-                        _ => None,
-                    };
-                }
-                self.cog_sog = Some((cog, sog, mono));
-                let mode = self.fix_letters(mono).1;
-                s(&mut out, format!("GPVTG,{},T,{},M,{},N,{},K,{mode}", f(cog, 1), f(cog_mag, 1), f(sog, 2), f(sog.map(|k| k * 1.852), 2)));
-            }
-            // GNSS position: date, time, lat/lon (1e-16°), altitude, type and method, satellites,
-            // HDOP, PDOP, geoidal separation
-            129029 => {
-                if !self.take(Kind::Gnss, src, mono) {
-                    return out;
-                }
-                self.gnss_at = Some(mono);
-                let method = m.data.get(31).map(|b| b >> 4);
-                if let Some(method) = method {
-                    self.method = Some((method, mono));
-                }
-                if let (Some(days), Some(secs)) = (r.u16(1), r.u32(3)) {
-                    let (days, moved) = correct_rollover(i64::from(days), now);
-                    self.rollover_corrected |= moved;
-                    self.base = Some((days as f64 * 86_400.0 + f64::from(secs) * 1e-4, mono));
-                }
-                let pos = match (r.i64(7), r.i64(15)) {
-                    (Some(a), Some(b)) if method.is_some_and(|x| x > 0) => Some((a as f64 * 1e-16, b as f64 * 1e-16)),
-                    _ => None,
-                };
-                if pos.is_some() {
-                    self.pos = pos;
-                }
-                let t = self.stamp(now, mono);
-                let quality = method.filter(|q| *q <= 8).unwrap_or(0);
-                let [la, ns, lo, ew] = pos.map(|(a, b)| coords(a, b)).unwrap_or_default();
-                let sats = r.u8(33).map(|n| format!("{n:02}")).unwrap_or_default();
-                // the dedicated DOP message's HDOP, when there is one, not this
-                let dops = self.dops_at.is_some_and(|t| mono - t < STALE);
-                let hdop = if dops { None } else { r.i16(34).map(|h| f64::from(h) * 0.01) };
-                let alt = r.i64(23).map(|a| a as f64 * 1e-6);
-                let geoid = r.i32(38).map(|g| f64::from(g) * 0.01);
-                s(
-                    &mut out,
-                    format!(
-                        "GPGGA,{},{la},{ns},{lo},{ew},{quality},{sats},{},{},M,{},M,,",
-                        hms(t),
-                        f(hdop, 2),
-                        f(alt, 1),
-                        if alt.is_some() { f(geoid.or(Some(0.0)), 1) } else { f(geoid, 1) }
-                    ),
-                );
-                // RMC: date, and COG/SOG from 129026 when recent
-                let (status, mode) = self.fix_letters(mono);
-                let (cog, sog) = match self.cog_sog {
-                    Some((c, s, at)) if mono - at < 3.0 => (c, s),
-                    _ => (None, None),
-                };
-                let var = self.variation(now);
-                let (d, mo, y) = dmy(t);
-                let var_text = var.map(|v| format!("{:.1},{}", v.abs(), if v < 0.0 { "W" } else { "E" })).unwrap_or_else(|| ",".into());
-                s(
-                    &mut out,
-                    format!(
-                        "GPRMC,{},{status},{la},{ns},{lo},{ew},{},{},{d:02}{mo:02}{:02},{var_text},{mode}",
-                        hms(t),
-                        f(sog, 2),
-                        f(cog, 1),
-                        y.rem_euclid(100)
-                    ),
-                );
-            }
-            // time and date (used only without 129029: its time is better)
-            129033 => {
-                if self.gnss_at.is_some_and(|t| mono - t < STALE) || !self.take(Kind::Gnss, src, mono) {
-                    return out;
-                }
-                if let (Some(days), Some(secs)) = (r.u16(0), r.u32(2)) {
-                    let (days, moved) = correct_rollover(i64::from(days), now);
-                    self.rollover_corrected |= moved;
-                    let t = days as f64 * 86_400.0 + f64::from(secs) * 1e-4;
-                    self.base = Some((t, mono));
-                    let (d, mo, y) = dmy(t);
-                    s(&mut out, format!("GPZDA,{},{d:02},{mo:02},{y:04},,", hms(t)));
-                }
-            }
-            // GNSS DOPs: modes (desired bits 0–2, actual 3–5), HDOP, VDOP
-            129539 => {
-                if !self.take(Kind::Gnss, src, mono) {
-                    return out;
-                }
-                self.dops_at = Some(mono);
-                let actual = m.data.get(1).map(|b| (b >> 3) & 7);
-                // 1D 0, 2D 1, 3D 2, auto 3: GSA's fix is 2 or 3; anything else is left for GGA to say
-                let fix = match actual {
-                    Some(1) => "2",
-                    Some(2) => "3",
-                    _ => "",
-                };
-                let (hdop, vdop) = (r.i16(2).map(|h| f64::from(h) * 0.01), r.i16(4).map(|v| f64::from(v) * 0.01));
-                let talkers: Vec<&'static str> = if self.used.is_empty() { vec!["GP"] } else { self.used.keys().copied().collect() };
-                for talker in talkers {
-                    let mut prns: Vec<String> = self.used.get(talker).map(|p| p.iter().take(12).map(|n| format!("{n:02}")).collect()).unwrap_or_default();
-                    prns.resize(12, String::new());
-                    s(&mut out, format!("{talker}GSA,A,{fix},{},,{},{}", prns.join(","), f(hdop, 2), f(vdop, 2)));
-                }
-            }
-            // satellites in view: count, then 12 bytes each: PRN, elevation, azimuth (1e-4 rad),
-            // SNR (0.01 dB), range residual, status (low 4 bits: 2 or 5 used)
-            129540 => {
-                if !self.take(Kind::Gnss, src, mono) {
-                    return out;
-                }
-                let n = usize::from(m.data.get(2).copied().unwrap_or(0));
-                let mut by: BTreeMap<&'static str, Vec<(u16, Option<f64>, Option<f64>, Option<f64>)>> = BTreeMap::new();
-                let mut used: BTreeMap<&'static str, Vec<u16>> = BTreeMap::new();
-                for i in 0..n {
-                    let o = 3 + i * 12;
-                    let Some(prn) = r.u8(o).map(u16::from) else { continue };
-                    let talker = sat_talker(prn);
-                    let el = r.angle(o + 1);
-                    let az = r.bearing(o + 3);
-                    let snr = r.u16(o + 5).map(|v| f64::from(v) * 0.01);
-                    by.entry(talker).or_default().push((prn, el, az, snr));
-                    if matches!(m.data.get(o + 11).map(|b| b & 0x0F), Some(2 | 5)) {
-                        used.entry(talker).or_default().push(prn);
-                    }
-                }
-                self.used = used;
-                for (talker, sats) in by {
-                    let total = sats.len().div_ceil(4);
-                    for (k, group) in sats.chunks(4).enumerate() {
-                        let mut body = format!("{talker}GSV,{total},{},{:02}", k + 1, sats.len());
-                        for (prn, el, az, snr) in group {
-                            body.push_str(&format!(
-                                ",{prn:02},{},{},{}",
-                                f(el.map(|e| e.clamp(-90.0, 90.0).round()), 0),
-                                f(az.map(|a| a.round() % 360.0), 0),
-                                f(snr.map(f64::round), 0)
-                            ));
-                        }
-                        s(&mut out, body);
-                    }
-                }
-            }
-            // datum: local datum (4 characters), offsets, reference datum
-            129044 => {
-                if !self.take(Kind::Gnss, src, mono) {
-                    return out;
-                }
-                if let Some(local) = r.text(0, 4) {
-                    let reference = r.text(16, 4).unwrap_or_default();
-                    s(&mut out, format!("GPDTM,{local},,0.0000,N,0.0000,E,0.0,{reference}"));
-                }
+            // GNSS: every receiver passed on, its sentences labelled with a TAG block
+            129025 | 129026 | 129029 | 129033 | 129539 | 129540 | 129044 => {
+                self.gnss_pgn(&mut out, m, &r, now, mono);
             }
             // heading: heading, deviation, variation (1e-4 rad), reference (0 true, 1 magnetic)
             127250 => {
@@ -836,15 +722,166 @@ impl Translator {
         out
     }
 
-    /// GLL/RMC status (A valid, V not) and mode letter from the last fix method.
-    fn fix_letters(&self, mono: f64) -> (&'static str, &'static str) {
-        match self.method.filter(|(_, at)| mono - at < STALE).map(|(m, _)| m) {
-            Some(0) => ("V", "N"),
-            Some(2 | 4 | 5) => ("A", "D"),
-            Some(6) => ("A", "E"),
-            Some(7) => ("A", "M"),
-            Some(8) => ("A", "S"),
-            _ => ("A", "A"),
+    /// A GNSS PGN from one receiver: its sentences labelled with its TAG block.
+    fn gnss_pgn(&mut self, out: &mut Vec<Out>, m: &N2k, r: &R, now: f64, mono: f64) {
+        let src = m.src;
+        // the magnetic model's variation, worked out before the receiver is borrowed
+        let var = if matches!(m.pgn, 129026 | 129029) { self.variation(now) } else { None };
+        let g = self.gnss.entry(src).or_default();
+        g.last = mono;
+        let mut s = |body: String| out.push(Out::Sentence(tagged(src, &body)));
+        match m.pgn {
+            // position, rapid: lat, lon (1e-7°)
+            129025 => {
+                let (Some(lat), Some(lon)) = (r.i32(0), r.i32(4)) else { return };
+                let (lat, lon) = (f64::from(lat) * 1e-7, f64::from(lon) * 1e-7);
+                let t = g.stamp(now, mono);
+                let (status, mode) = g.fix_letters(mono);
+                let [la, ns, lo, ew] = coords(lat, lon);
+                s(format!("GPGLL,{la},{ns},{lo},{ew},{},{status},{mode}", hms(t)));
+                self.pos = Some((lat, lon));
+            }
+            // COG and SOG, rapid: reference (0 true, 1 magnetic), COG (1e-4 rad), SOG (0.01 m/s)
+            129026 => {
+                let reference = m.data.get(1).map(|b| b & 3);
+                let mut cog = r.bearing(2);
+                let sog = r.u16(4).map(|v| f64::from(v) * 0.01 * MS_TO_KN);
+                let mut cog_mag = None;
+                if reference == Some(1) {
+                    cog_mag = cog;
+                    cog = match (cog, var) {
+                        (Some(c), Some(v)) => Some((c + v).rem_euclid(360.0)),
+                        _ => None,
+                    };
+                }
+                g.cog_sog = Some((cog, sog, mono));
+                let mode = g.fix_letters(mono).1;
+                s(format!("GPVTG,{},T,{},M,{},N,{},K,{mode}", f(cog, 1), f(cog_mag, 1), f(sog, 2), f(sog.map(|k| k * 1.852), 2)));
+            }
+            // GNSS position: date, time, lat/lon (1e-16°), altitude, type and method, satellites,
+            // HDOP, PDOP, geoidal separation
+            129029 => {
+                g.gnss_at = Some(mono);
+                let method = m.data.get(31).map(|b| b >> 4);
+                if let Some(method) = method {
+                    g.method = Some((method, mono));
+                }
+                if let (Some(days), Some(secs)) = (r.u16(1), r.u32(3)) {
+                    let (days, moved) = correct_rollover(i64::from(days), now);
+                    self.rollover_corrected |= moved;
+                    g.base = Some((days as f64 * 86_400.0 + f64::from(secs) * 1e-4, mono));
+                    self.base = g.base;
+                }
+                let pos = match (r.i64(7), r.i64(15)) {
+                    (Some(a), Some(b)) if method.is_some_and(|x| x > 0) => Some((a as f64 * 1e-16, b as f64 * 1e-16)),
+                    _ => None,
+                };
+                let t = g.stamp(now, mono);
+                let quality = method.filter(|q| *q <= 8).unwrap_or(0);
+                let [la, ns, lo, ew] = pos.map(|(a, b)| coords(a, b)).unwrap_or_default();
+                let sats = r.u8(33).map(|n| format!("{n:02}")).unwrap_or_default();
+                // the dedicated DOP message's HDOP when there is one (so GGA and GSA agree), else this
+                let dops = g.dops_at.is_some_and(|t| mono - t < STALE);
+                let hdop = if dops && g.dops_hdop.is_some() { g.dops_hdop } else { r.i16(34).map(|h| f64::from(h) * 0.01) };
+                let alt = r.i64(23).map(|a| a as f64 * 1e-6);
+                let geoid = r.i32(38).map(|x| f64::from(x) * 0.01);
+                s(format!(
+                    "GPGGA,{},{la},{ns},{lo},{ew},{quality},{sats},{},{},M,{},M,,",
+                    hms(t),
+                    f(hdop, 2),
+                    f(alt, 1),
+                    if alt.is_some() { f(geoid.or(Some(0.0)), 1) } else { f(geoid, 1) }
+                ));
+                // RMC: date, and COG/SOG from 129026 when recent
+                let (status, mode) = g.fix_letters(mono);
+                let (cog, sog) = match g.cog_sog {
+                    Some((c, v, at)) if mono - at < 3.0 => (c, v),
+                    _ => (None, None),
+                };
+                let (d, mo, y) = dmy(t);
+                let var_text = var.map(|v| format!("{:.1},{}", v.abs(), if v < 0.0 { "W" } else { "E" })).unwrap_or_else(|| ",".into());
+                s(format!("GPRMC,{},{status},{la},{ns},{lo},{ew},{},{},{d:02}{mo:02}{:02},{var_text},{mode}", hms(t), f(sog, 2), f(cog, 1), y.rem_euclid(100)));
+                if pos.is_some() {
+                    self.pos = pos;
+                }
+            }
+            // time and date (used only without 129029 from the same receiver: its time is better)
+            129033 => {
+                if g.gnss_at.is_some_and(|t| mono - t < STALE) {
+                    return;
+                }
+                if let (Some(days), Some(secs)) = (r.u16(0), r.u32(2)) {
+                    let (days, moved) = correct_rollover(i64::from(days), now);
+                    self.rollover_corrected |= moved;
+                    let t = days as f64 * 86_400.0 + f64::from(secs) * 1e-4;
+                    g.base = Some((t, mono));
+                    self.base = g.base;
+                    let (d, mo, y) = dmy(t);
+                    s(format!("GPZDA,{},{d:02},{mo:02},{y:04},,", hms(t)));
+                }
+            }
+            // GNSS DOPs: modes (desired bits 0–2, actual 3–5), HDOP, VDOP
+            129539 => {
+                g.dops_at = Some(mono);
+                let actual = m.data.get(1).map(|b| (b >> 3) & 7);
+                // 1D 0, 2D 1, 3D 2, auto 3: GSA's fix is 2 or 3; anything else is left for GGA to say
+                let fix = match actual {
+                    Some(1) => "2",
+                    Some(2) => "3",
+                    _ => "",
+                };
+                let (hdop, vdop) = (r.i16(2).map(|h| f64::from(h) * 0.01), r.i16(4).map(|v| f64::from(v) * 0.01));
+                g.dops_hdop = hdop;
+                let talkers: Vec<&'static str> = if g.used.is_empty() { vec!["GP"] } else { g.used.keys().copied().collect() };
+                for talker in talkers {
+                    let mut prns: Vec<String> = g.used.get(talker).map(|p| p.iter().take(12).map(|n| format!("{n:02}")).collect()).unwrap_or_default();
+                    prns.resize(12, String::new());
+                    s(format!("{talker}GSA,A,{fix},{},,{},{}", prns.join(","), f(hdop, 2), f(vdop, 2)));
+                }
+            }
+            // satellites in view: count, then 12 bytes each: PRN, elevation, azimuth (1e-4 rad),
+            // SNR (0.01 dB), range residual, status (low 4 bits: 2 or 5 used)
+            129540 => {
+                let n = usize::from(m.data.get(2).copied().unwrap_or(0));
+                let mut by: BTreeMap<&'static str, Vec<(u16, Option<f64>, Option<f64>, Option<f64>)>> = BTreeMap::new();
+                let mut used: BTreeMap<&'static str, Vec<u16>> = BTreeMap::new();
+                for i in 0..n {
+                    let o = 3 + i * 12;
+                    let Some(prn) = r.u8(o).map(u16::from) else { continue };
+                    let talker = sat_talker(prn);
+                    let el = r.angle(o + 1);
+                    let az = r.bearing(o + 3);
+                    let snr = r.u16(o + 5).map(|v| f64::from(v) * 0.01);
+                    by.entry(talker).or_default().push((prn, el, az, snr));
+                    if matches!(m.data.get(o + 11).map(|b| b & 0x0F), Some(2 | 5)) {
+                        used.entry(talker).or_default().push(prn);
+                    }
+                }
+                g.used = used;
+                for (talker, sats) in by {
+                    let total = sats.len().div_ceil(4);
+                    for (k, group) in sats.chunks(4).enumerate() {
+                        let mut body = format!("{talker}GSV,{total},{},{:02}", k + 1, sats.len());
+                        for (prn, el, az, snr) in group {
+                            body.push_str(&format!(
+                                ",{prn:02},{},{},{}",
+                                f(el.map(|e| e.clamp(-90.0, 90.0).round()), 0),
+                                f(az.map(|a| a.round() % 360.0), 0),
+                                f(snr.map(f64::round), 0)
+                            ));
+                        }
+                        s(body);
+                    }
+                }
+            }
+            // datum: local datum (4 characters), offsets, reference datum
+            129044 => {
+                if let Some(local) = r.text(0, 4) {
+                    let reference = r.text(16, 4).unwrap_or_default();
+                    s(format!("GPDTM,{local},,0.0000,N,0.0000,E,0.0,{reference}"));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -988,13 +1025,12 @@ mod tests {
 
     #[test]
     fn stamps_never_go_back() {
-        let mut t = Translator::new();
-        t.base = Some((1000.0, 0.0));
-        assert_eq!(t.stamp(0.0, 0.5), 1000.5);
+        let mut g = Gnss { base: Some((1000.0, 0.0)), ..Default::default() };
+        assert_eq!(g.stamp(0.0, 0.5), 1000.5);
         // a new GNSS time a little older than what has been stamped
-        t.base = Some((1000.2, 0.6));
-        assert_eq!(t.stamp(0.0, 0.6), 1000.5);
-        assert_eq!(t.stamp(0.0, 1.0), 1000.6);
+        g.base = Some((1000.2, 0.6));
+        assert_eq!(g.stamp(0.0, 0.6), 1000.5);
+        assert_eq!(g.stamp(0.0, 1.0), 1000.6);
     }
 
     #[test]
@@ -1016,7 +1052,7 @@ mod tests {
         assert!(t.push(&msg(129025, 36, vec![0xff, 0xff, 0xff, 0x7f, 0xff, 0xff, 0xff, 0x7f]), 0.0, 0.0).is_empty());
         // COG not available, SOG 0.5 m/s
         let s = sentences(&t.push(&msg(129026, 36, vec![1, 0xfc, 0xff, 0xff, 50, 0, 0xff, 0xff]), 0.0, 0.0));
-        assert!(s[0].starts_with("$GPVTG,,T,,M,0.97,N,1.80,K,"), "{s:?}");
+        assert!(s[0].starts_with("\\s:N2K36*7B\\$GPVTG,,T,,M,0.97,N,1.80,K,"), "{s:?}");
     }
 
     #[test]
@@ -1063,6 +1099,22 @@ mod tests {
             asked += t.requests(at).len();
         }
         assert_eq!(asked, 3);
+    }
+
+    #[test]
+    fn every_gnss_receiver_is_passed_on_labelled() {
+        let mut t = Translator::new();
+        let rapid = |src, lat: i32| {
+            let mut d = lat.to_le_bytes().to_vec();
+            d.extend_from_slice(&1_732_801_000i32.to_le_bytes());
+            msg(129025, src, d)
+        };
+        let a = sentences(&t.push(&rapid(36, -412_637_000), 1_796_092_000.0, 0.0));
+        let b = sentences(&t.push(&rapid(3, -412_638_000), 1_796_092_000.0, 0.05));
+        assert!(a[0].starts_with("\\s:N2K36*7B\\$GPGLL,4115.822000,S,"), "{a:?}");
+        assert!(b[0].starts_with("\\s:N2K3*") && b[0].contains("$GPGLL,4115.828000,S,"), "{b:?}");
+        assert_eq!(t.gnss_names().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), vec!["N2K3", "N2K36"]);
+        assert!(t.summary().iter().filter(|l| l.contains("GNSS")).count() == 2, "{:?}", t.summary());
     }
 
     #[test]

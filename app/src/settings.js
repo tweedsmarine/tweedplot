@@ -88,6 +88,12 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     renderAntennas(true);
   }
 
+  // What a GPS receiver told apart on an input is: an NMEA 2000 device's name ("GP-33 (Furuno,
+  // address 3)", from the input's n2kNames), or how it formats its fixes ("GP, 5 decimals").
+  function streamWhat(st, name) {
+    return name || `${st.talker}, ${st.latDecimals} decimals`;
+  }
+
   // ---- one antenna position per receiver (Settings › Vessel › Position and GPS antenna) ----
   const knownStreams = new Map(); // "input id|stream key" → a receiver told apart on an input
   let antennaKeys = "";
@@ -98,7 +104,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       const streams = [...knownStreams.values()].filter((k) => k.sourceId === src.id);
       if (streams.length > 1) {
         for (const st of streams) {
-          rows.set(`${src.id}|${st.key}`, { sourceId: src.id, stream: st.key, label: `GPS ${st.letter} on ${src.name} (${st.talker}, ${st.latDecimals} decimals)` });
+          rows.set(`${src.id}|${st.key}`, { sourceId: src.id, stream: st.key, label: `GPS ${st.letter} on ${src.name} (${streamWhat(st, st.name)})` });
         }
       } else if (enabled.length > 1) {
         rows.set(`${src.id}|`, { sourceId: src.id, stream: "", label: src.name });
@@ -478,8 +484,8 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     const streams = state?.gpsStreams || [];
     if (streams.length < 2 && !source.gpsStream) { box.hidden = true; return; }
     box.hidden = false;
-    const name = (st) => `GPS ${st.letter} (${st.talker}, ${st.latDecimals} decimals)`;
-    const keys = streams.map((st) => `${st.key}:${st.letter}`).join(",") + `|${source.gpsStream || ""}`;
+    const name = (st) => `GPS ${st.letter} (${streamWhat(st, state?.n2kNames?.[st.key])})`;
+    const keys = streams.map((st) => `${st.key}:${st.letter}:${state?.n2kNames?.[st.key] || ""}`).join(",") + `|${source.gpsStream || ""}`;
     if (box.dataset.keys !== keys) {
       box.dataset.keys = keys;
       box.replaceChildren();
@@ -674,7 +680,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     if (payload?.id) {
       sourceStatuses.set(payload.id, payload);
       updateSourceStatus(payload);
-      for (const st of payload.gpsStreams || []) knownStreams.set(`${payload.id}|${st.key}`, { ...st, sourceId: payload.id });
+      for (const st of payload.gpsStreams || []) knownStreams.set(`${payload.id}|${st.key}`, { ...st, sourceId: payload.id, name: payload.n2kNames?.[st.key] });
       renderAntennas();
     }
   }).catch((error) => showSourceStatus(`Could not subscribe to NMEA status: ${error}`, "bad"));
