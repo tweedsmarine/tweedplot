@@ -4,6 +4,7 @@
 //! onto the bus are ISO requests asking devices to identify themselves.
 
 pub mod actisense;
+pub mod nav;
 pub mod translate;
 pub mod wmm;
 

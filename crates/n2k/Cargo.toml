@@ -7,10 +7,8 @@ description = "NMEA 2000 from an Actisense NGT-1, as NMEA 0183 sentences and AIS
 
 [dependencies]
 ais.workspace = true
-serde.workspace = true
-
-[dev-dependencies]
 marine-nmea.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

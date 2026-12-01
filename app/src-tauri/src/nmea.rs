@@ -262,12 +262,75 @@ fn outbound_close(id: &str) {
     OUTBOUND.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
 }
 
+/// An open NGT-1 input's way to the bus (BST frames for the NGT-1 to send), by source id: the
+/// autopilot output on NMEA 2000. Registered while the port is open.
+static N2K_OUT: Mutex<BTreeMap<String, std::sync::mpsc::Sender<Vec<u8>>>> = Mutex::new(BTreeMap::new());
+
+/// What has gone out on each NGT-1 input for the autopilot: the leg (and when), the marks'
+/// numbers, and when the route information last went.
+#[derive(Default)]
+struct N2kNav {
+    leg: Option<(marine_nmea::autopilot::AutopilotNav, Instant)>,
+    numbers: n2k::nav::LegNumbers,
+    route_at: Option<Instant>,
+}
+
+static N2K_NAV: Mutex<BTreeMap<String, N2kNav>> = Mutex::new(BTreeMap::new());
+
+/// The leg as NMEA 2000 on an NGT-1 input: 129283 and 129284 each call (once a second), 129285
+/// for a new leg and every 10 s. `force_route`: 129285 now (a display asked for it).
+fn n2k_autopilot_send(
+    tx: &std::sync::mpsc::Sender<Vec<u8>>,
+    source_id: &str,
+    nav: &marine_nmea::autopilot::AutopilotNav,
+    force_route: bool,
+) -> Result<usize, String> {
+    let mut all = N2K_NAV.lock().unwrap_or_else(|e| e.into_inner());
+    let state = all.entry(source_id.to_owned()).or_default();
+    let (origin, dest, new) = state.numbers.numbers(nav);
+    let sid = state.numbers.sid();
+    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    let mut frames = vec![
+        n2k::actisense::send_command(n2k::nav::PRIO_XTE, 129_283, 255, &n2k::nav::xte(sid, Some(nav))),
+        n2k::actisense::send_command(n2k::nav::PRIO_NAV, 129_284, 255, &n2k::nav::navigation_data(sid, nav, origin, dest, now)),
+    ];
+    if new || force_route || state.route_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
+        frames.push(n2k::actisense::send_command(n2k::nav::PRIO_ROUTE, 129_285, 255, &n2k::nav::route_information(nav, origin, dest)));
+        state.route_at = Some(Instant::now());
+    }
+    state.leg = Some((nav.clone(), Instant::now()));
+    let n = frames.len();
+    for f in frames {
+        tx.send(f).map_err(|_| "The NMEA 2000 connection has just closed".to_string())?;
+    }
+    Ok(n)
+}
+
+/// Answer requests from the bus for the navigation PGNs (a display asking for 129285), from the
+/// leg sent in the last 3 s; nothing when not navigating (others on the bus say they can't).
+fn n2k_answer_requests(source_id: &str, translator: &mut n2k::Translator) {
+    let asked = translator.take_requested();
+    if asked.is_empty() {
+        return;
+    }
+    let leg =
+        N2K_NAV.lock().unwrap_or_else(|e| e.into_inner()).get(source_id).and_then(|s| s.leg.clone()).filter(|(_, at)| at.elapsed() < Duration::from_secs(3));
+    let tx = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(source_id).cloned();
+    if let (Some((nav, _)), Some(tx)) = (leg, tx) {
+        let _ = n2k_autopilot_send(&tx, source_id, &nav, asked.contains(&129_285));
+    }
+}
+
 /// Send the autopilot sentences for the leg being navigated out on a connected source: RMB, APB,
 /// XTE, BOD and BWC, once for each call (the app calls once a second while the mariner has
 /// "Send to the autopilot" on and a mark is navigated). `talker`: "GP" unless another is set.
 /// Errors when the source isn't connected (or can't be written to: UDP inputs only listen).
 #[tauri::command]
 pub fn autopilot_send(source_id: String, talker: Option<String>, nav: marine_nmea::autopilot::AutopilotNav) -> Result<usize, String> {
+    // an NMEA 2000 input: 129283, 129284 and 129285 through the NGT-1
+    if let Some(tx) = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(&source_id).cloned() {
+        return n2k_autopilot_send(&tx, &source_id, &nav, false);
+    }
     let talker = talker.filter(|t| t.len() == 2 && t.bytes().all(|c| c.is_ascii_uppercase())).unwrap_or_else(|| "GP".into());
     let hms = chrono::Utc::now().format("%H%M%S").to_string();
     let lines = marine_nmea::autopilot::sentences(&nav, &talker, &hms);
@@ -277,6 +340,25 @@ pub fn autopilot_send(source_id: String, talker: Option<String>, nav: marine_nme
         Some(tx) => tx.send(bytes).map(|_| lines.len()).map_err(|_| "The connection has just closed".into()),
         None => Err("That connection isn't open (a UDP one sends only with a \"send to\" address)".into()),
     }
+}
+
+/// Navigation has stopped (or "Send to the autopilot" was turned off): on an NMEA 2000 input, a
+/// cross-track error saying navigation is terminated, so pilots and displays let the mark go at
+/// once. NMEA 0183 has no such message: sending simply stops. The number sent (0 or 1).
+#[tauri::command]
+pub fn autopilot_stop(source_id: String) -> Result<usize, String> {
+    let Some(tx) = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(&source_id).cloned() else { return Ok(0) };
+    let mut all = N2K_NAV.lock().unwrap_or_else(|e| e.into_inner());
+    let state = all.entry(source_id).or_default();
+    if state.leg.take().is_none() {
+        return Ok(0);
+    }
+    state.numbers.stop();
+    state.route_at = None;
+    let sid = state.numbers.sid();
+    tx.send(n2k::actisense::send_command(n2k::nav::PRIO_XTE, 129_283, 255, &n2k::nav::xte(sid, None)))
+        .map(|_| 1)
+        .map_err(|_| "The NMEA 2000 connection has just closed".into())
 }
 
 /// Acknowledge another piece of equipment's alarm on the connection it came in on: an ACK (for an
@@ -1446,6 +1528,8 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         // bytes for the NGT-1 (ISO requests), written between reads
         let (to_ngt, for_port) = std::sync::mpsc::channel::<Vec<u8>>();
+        // the autopilot output on NMEA 2000 sends through it too
+        N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).insert(source.id.clone(), to_ngt.clone());
         let worker_port = port_name.clone();
         let worker = tokio::task::spawn_blocking(move || {
             let mut port = match serialport::new(&worker_port, BAUD).timeout(Duration::from_millis(100)).open() {
@@ -1541,6 +1625,7 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                         if summary_at.elapsed() >= Duration::from_secs(2) {
                             summary_at = Instant::now();
                             ask(&mut translator);
+                            n2k_answer_requests(&source.id, &mut translator);
                             n2k_settings(app, source, &mut translator);
                             n2k_status(app, &source.id, generation, &translator);
                         }
@@ -1558,6 +1643,8 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
             }
         }
         cancelled.store(true, Ordering::Relaxed);
+        N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).remove(&source.id);
+        N2K_NAV.lock().unwrap_or_else(|e| e.into_inner()).remove(&source.id);
         if let Err(error) = worker.await {
             update_status(app, &source.id, generation, Some("error"), Some(format!("Serial reader failed: {error}")), false, None);
         }

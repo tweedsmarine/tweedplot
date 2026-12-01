@@ -353,6 +353,8 @@ pub struct Translator {
     pub hold: f64,
     /// Changes of device in use (kind, from, to: labels), for the source-changed alarm.
     switches: Vec<(Kind, String, String)>,
+    /// PGNs another device asked everyone for (ISO request to 255) that TweedPlot can send.
+    requested: BTreeSet<u32>,
     /// Each GNSS receiver's own state, by key (all of them are passed on, each labelled).
     gnss: BTreeMap<String, Gnss>,
     /// The latest GNSS time from any receiver (seconds since 1970) and when (steady clock): the
@@ -505,6 +507,7 @@ impl Default for Translator {
             failover: true,
             hold: 5.0,
             switches: Vec::new(),
+            requested: BTreeSet::new(),
             gnss: BTreeMap::new(),
             base: None,
             rollover_corrected: false,
@@ -529,6 +532,12 @@ impl Translator {
     /// automatic. Position is not chosen here but by the GPS stream logic.
     pub fn set_choices<'a>(&mut self, choices: impl IntoIterator<Item = (&'a str, &'a str)>) {
         self.choices = choices.into_iter().filter_map(|(k, v)| Some((Kind::from_id(k)?, v.to_owned()))).filter(|(k, _)| *k != Kind::Gnss).collect();
+    }
+
+    /// PGNs asked of everyone since last asked, of those TweedPlot sends (the navigation ones:
+    /// displays ask for 129285 to show the route and waypoint).
+    pub fn take_requested(&mut self) -> BTreeSet<u32> {
+        std::mem::take(&mut self.requested)
     }
 
     /// Changes of the device in use since last asked: (kind, from, to), as device names.
@@ -747,6 +756,15 @@ impl Translator {
         }
         let s = |out: &mut Vec<Out>, body: String| out.push(Out::Sentence(sentence(&body)));
         match m.pgn {
+            // ISO request: the PGN asked for (3 bytes)
+            59904 => {
+                if let (255, Some(b)) = (m.dst, m.data.get(0..3)) {
+                    let pgn = u32::from_le_bytes([b[0], b[1], b[2], 0]);
+                    if (129_283..=129_285).contains(&pgn) {
+                        self.requested.insert(pgn);
+                    }
+                }
+            }
             // address claim: the NAME, manufacturer code in bits 21–31
             60928 => {
                 if m.data.len() >= 8 {
@@ -1475,6 +1493,17 @@ mod tests {
         assert_eq!(depth.in_use.as_deref(), Some("N2K@41"));
         assert_eq!(depth.title, "Depth");
         assert_eq!(st.devices.iter().map(|d| d.kinds.clone()).collect::<Vec<_>>(), vec![vec!["depth"], vec!["depth"]]);
+    }
+
+    #[test]
+    fn requests_for_navigation_data_are_noted() {
+        let mut t = tr();
+        // an RD-33's request to everyone for 129285 (as on Morgane's bus), and one to another device
+        t.push(&msg(59904, 4, vec![0x05, 0xf9, 0x01]), 0.0, 0.0);
+        t.push(&N2k { prio: 6, pgn: 59904, dst: 36, src: 5, ngt_ms: 0, data: vec![0x04, 0xf9, 0x01] }, 0.0, 0.0);
+        t.push(&msg(59904, 4, vec![0x14, 0xf0, 0x01]), 0.0, 0.0);
+        assert_eq!(t.take_requested().into_iter().collect::<Vec<_>>(), vec![129_285]);
+        assert!(t.take_requested().is_empty());
     }
 
     #[test]

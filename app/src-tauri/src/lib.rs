@@ -2269,6 +2269,7 @@ pub fn run() {
             n2kcap::n2k_capture_note,
             n2kcap::n2k_capture_status,
             nmea::autopilot_send,
+            nmea::autopilot_stop,
             nmea::equipment_ack,
             nmea::nmea_sources_get,
             nmea::nmea_sources_set,
