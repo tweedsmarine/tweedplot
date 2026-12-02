@@ -1477,8 +1477,13 @@ async fn run_serial(app: &tauri::AppHandle, source: &SourceConfig, generation: u
 }
 
 /// An NMEA 2000 input's devices and data sources, for its status (sent when they change).
-fn n2k_status(app: &tauri::AppHandle, id: &str, generation: u64, translator: &n2k::Translator) {
-    let n2k = Some(translator.status());
+fn n2k_status(app: &tauri::AppHandle, id: &str, generation: u64, translator: &n2k::Translator, transmit: Option<String>) {
+    let mut st = translator.status();
+    // the NGT-1's transmit list first: whether what TweedPlot sends can reach the bus
+    if let Some(note) = transmit {
+        st.notes.insert(0, note);
+    }
+    let n2k = Some(st);
     let mut statuses = STATUSES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(status) = statuses.get_mut(id).filter(|s| s.generation == generation) else { return };
     if status.n2k == n2k {
@@ -1573,6 +1578,9 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
         let mut bst = n2k::actisense::Framer::default();
         let mut framer = Framer::default();
         let mut translator = n2k::Translator::new();
+        // the PGNs TweedPlot sends, added to the NGT-1's transmit list if they aren't in it
+        let mut txlist = n2k::txlist::TxList::new(&n2k::txlist::SENT_PGNS);
+        let mut txlist_done = false;
         let started = Instant::now();
         let mut summary_at = Instant::now();
         let mut messages = Vec::new();
@@ -1595,6 +1603,9 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                     Some(SerialMessage::Opened) => {
                         update_status(app, &source.id, generation, Some("connected"), Some(format!("Connected to {port_name} (NMEA 2000); waiting for data from the bus")), false, None);
                         n2k_settings(app, source, &mut translator);
+                        for bytes in txlist.start(started.elapsed().as_secs_f64()) {
+                            let _ = to_ngt.send(bytes);
+                        }
                         ask(&mut translator);
                     }
                     Some(SerialMessage::Data(bytes)) => {
@@ -1611,6 +1622,12 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                                 STATUS_DIRTY.lock().unwrap_or_else(|e| e.into_inner()).insert(source.id.clone());
                                 continue;
                             }
+                            if let Some(bem) = n2k::txlist::bem_of(m) {
+                                for bytes in txlist.on_bem(&bem, mono) {
+                                    let _ = to_ngt.send(bytes);
+                                }
+                                continue;
+                            }
                             let Some(msg) = n2k::actisense::n2k_of(m) else { continue };
                             for out in translator.push(&msg, now, mono) {
                                 match out {
@@ -1625,9 +1642,17 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                         if summary_at.elapsed() >= Duration::from_secs(2) {
                             summary_at = Instant::now();
                             ask(&mut translator);
+                            for bytes in txlist.tick(mono) {
+                                let _ = to_ngt.send(bytes);
+                            }
+                            if txlist.done() && !txlist_done {
+                                // receive all again, in case changing the lists changed it
+                                txlist_done = true;
+                                let _ = to_ngt.send(n2k::actisense::rx_all_command());
+                            }
                             n2k_answer_requests(&source.id, &mut translator);
                             n2k_settings(app, source, &mut translator);
-                            n2k_status(app, &source.id, generation, &translator);
+                            n2k_status(app, &source.id, generation, &translator, txlist.note());
                         }
                     }
                     Some(SerialMessage::Failed(error)) => {

@@ -6,6 +6,7 @@
 pub mod actisense;
 pub mod nav;
 pub mod translate;
+pub mod txlist;
 pub mod wmm;
 
 pub use actisense::{iso_request, parse_plain, N2k};
