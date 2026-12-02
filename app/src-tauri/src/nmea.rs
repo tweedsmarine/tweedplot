@@ -264,7 +264,9 @@ fn outbound_close(id: &str) {
 
 /// An open NGT-1 input's way to the bus (BST frames for the NGT-1 to send), by source id: the
 /// autopilot output on NMEA 2000. Registered while the port is open.
-static N2K_OUT: Mutex<BTreeMap<String, std::sync::mpsc::Sender<Vec<u8>>>> = Mutex::new(BTreeMap::new());
+/// Each open NGT-1 input's channel to its port, with the generation that opened it (so a stopping
+/// input never removes the channel of the one that replaced it).
+static N2K_OUT: Mutex<BTreeMap<String, (u64, std::sync::mpsc::Sender<Vec<u8>>)>> = Mutex::new(BTreeMap::new());
 
 /// What has gone out on each NGT-1 input for the autopilot: the leg (and when), the marks'
 /// numbers, and when the route information last went.
@@ -315,7 +317,7 @@ fn n2k_answer_requests(source_id: &str, translator: &mut n2k::Translator) {
     }
     let leg =
         N2K_NAV.lock().unwrap_or_else(|e| e.into_inner()).get(source_id).and_then(|s| s.leg.clone()).filter(|(_, at)| at.elapsed() < Duration::from_secs(3));
-    let tx = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(source_id).cloned();
+    let tx = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(source_id).map(|(_, tx)| tx.clone());
     if let (Some((nav, _)), Some(tx)) = (leg, tx) {
         let _ = n2k_autopilot_send(&tx, source_id, &nav, asked.contains(&129_285));
     }
@@ -328,7 +330,7 @@ fn n2k_answer_requests(source_id: &str, translator: &mut n2k::Translator) {
 #[tauri::command]
 pub fn autopilot_send(source_id: String, talker: Option<String>, nav: marine_nmea::autopilot::AutopilotNav) -> Result<usize, String> {
     // an NMEA 2000 input: 129283, 129284 and 129285 through the NGT-1
-    if let Some(tx) = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(&source_id).cloned() {
+    if let Some(tx) = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(&source_id).map(|(_, tx)| tx.clone()) {
         return n2k_autopilot_send(&tx, &source_id, &nav, false);
     }
     let talker = talker.filter(|t| t.len() == 2 && t.bytes().all(|c| c.is_ascii_uppercase())).unwrap_or_else(|| "GP".into());
@@ -347,7 +349,7 @@ pub fn autopilot_send(source_id: String, talker: Option<String>, nav: marine_nme
 /// once. NMEA 0183 has no such message: sending simply stops. The number sent (0 or 1).
 #[tauri::command]
 pub fn autopilot_stop(source_id: String) -> Result<usize, String> {
-    let Some(tx) = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(&source_id).cloned() else { return Ok(0) };
+    let Some(tx) = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(&source_id).map(|(_, tx)| tx.clone()) else { return Ok(0) };
     let mut all = N2K_NAV.lock().unwrap_or_else(|e| e.into_inner());
     let state = all.entry(source_id).or_default();
     if state.leg.take().is_none() {
@@ -1534,9 +1536,25 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
         // bytes for the NGT-1 (ISO requests), written between reads
         let (to_ngt, for_port) = std::sync::mpsc::channel::<Vec<u8>>();
         // the autopilot output on NMEA 2000 sends through it too
-        N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).insert(source.id.clone(), to_ngt.clone());
+        N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).insert(source.id.clone(), (generation, to_ngt.clone()));
         let worker_port = port_name.clone();
+        // diagnostics: with TWEEDPLOT_NGT1_TRACE set, every byte both ways goes to a text file in
+        // the logs' n2k folder, with the time since the port opened ("<" from the NGT-1, ">" to it)
+        let trace_path = std::env::var_os("TWEEDPLOT_NGT1_TRACE")
+            .map(|_| crate::n2kcap::capture_dir(app).join(format!("ngt1-trace-{}.txt", chrono::Local::now().format("%Y%m%d-%H%M%S"))));
         let worker = tokio::task::spawn_blocking(move || {
+            let opened = Instant::now();
+            let mut trace = trace_path.and_then(|path| {
+                let _ = std::fs::create_dir_all(path.parent()?);
+                std::fs::File::create(path).ok().map(std::io::BufWriter::new)
+            });
+            let mut note = |dir: char, bytes: &[u8]| {
+                if let Some(t) = trace.as_mut() {
+                    let hex: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
+                    let _ = writeln!(t, "{:.3} {dir} {}", opened.elapsed().as_secs_f64(), hex.join(" "));
+                    let _ = t.flush();
+                }
+            };
             let mut port = match serialport::new(&worker_port, BAUD).timeout(Duration::from_millis(100)).open() {
                 Ok(port) => port,
                 Err(error) => {
@@ -1546,6 +1564,7 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                 }
             };
             // the NGT-1 passes only its default list of PGNs until told to pass them all
+            note('>', &n2k::actisense::rx_all_command());
             if let Err(error) = port.write_all(&n2k::actisense::rx_all_command()) {
                 let _ = tx.send(SerialMessage::Failed(format!("Could not set up the NGT-1 on {worker_port}: {error}")));
                 return;
@@ -1554,6 +1573,7 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
             let mut buf = [0u8; 4096];
             while !worker_cancelled.load(Ordering::Relaxed) {
                 while let Ok(bytes) = for_port.try_recv() {
+                    note('>', &bytes);
                     if let Err(error) = port.write_all(&bytes) {
                         let _ = tx.send(SerialMessage::Failed(format!("Write failed on {worker_port}: {error}")));
                         return;
@@ -1562,6 +1582,7 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                 match port.read(&mut buf) {
                     Ok(0) => {}
                     Ok(n) => {
+                        note('<', &buf[..n]);
                         if tx.send(SerialMessage::Data(buf[..n].to_vec())).is_err() {
                             break;
                         }
@@ -1668,8 +1689,13 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
             }
         }
         cancelled.store(true, Ordering::Relaxed);
-        N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).remove(&source.id);
-        N2K_NAV.lock().unwrap_or_else(|e| e.into_inner()).remove(&source.id);
+        {
+            let mut out = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner());
+            if out.get(&source.id).is_some_and(|(g, _)| *g == generation) {
+                out.remove(&source.id);
+                N2K_NAV.lock().unwrap_or_else(|e| e.into_inner()).remove(&source.id);
+            }
+        }
         if let Err(error) = worker.await {
             update_status(app, &source.id, generation, Some("error"), Some(format!("Serial reader failed: {error}")), false, None);
         }
