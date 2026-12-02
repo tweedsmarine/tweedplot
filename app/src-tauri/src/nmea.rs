@@ -1600,8 +1600,9 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
         let mut framer = Framer::default();
         let mut translator = n2k::Translator::new();
         // the PGNs TweedPlot sends, added to the NGT-1's transmit list if they aren't in it
+        // (not followed by another operating mode command: on Morgane's NGT-1 that put the
+        // transmit list back as it was, and the autopilot PGNs stopped going out)
         let mut txlist = n2k::txlist::TxList::new(&n2k::txlist::SENT_PGNS);
-        let mut txlist_done = false;
         let started = Instant::now();
         let mut summary_at = Instant::now();
         let mut messages = Vec::new();
@@ -1665,11 +1666,6 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                             ask(&mut translator);
                             for bytes in txlist.tick(mono) {
                                 let _ = to_ngt.send(bytes);
-                            }
-                            if txlist.done() && !txlist_done {
-                                // receive all again, in case changing the lists changed it
-                                txlist_done = true;
-                                let _ = to_ngt.send(n2k::actisense::rx_all_command());
                             }
                             n2k_answer_requests(&source.id, &mut translator);
                             n2k_settings(app, source, &mut translator);
