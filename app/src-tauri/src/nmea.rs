@@ -288,7 +288,12 @@ fn n2k_autopilot_send(
     force_route: bool,
 ) -> Result<usize, String> {
     let mut all = N2K_NAV.lock().unwrap_or_else(|e| e.into_inner());
-    let state = all.entry(source_id.to_owned()).or_default();
+    // TWEEDPLOT_N2K_LEGS=restart numbers every leg 0 → 1, as the first (for trying displays)
+    let state = all.entry(source_id.to_owned()).or_insert_with(|| {
+        let mut numbers = n2k::nav::LegNumbers::default();
+        numbers.restart = std::env::var("TWEEDPLOT_N2K_LEGS").is_ok_and(|v| v == "restart");
+        N2kNav { numbers, ..Default::default() }
+    });
     let (origin, dest, new) = state.numbers.numbers(nav);
     let sid = state.numbers.sid();
     let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
@@ -297,7 +302,7 @@ fn n2k_autopilot_send(
         n2k::actisense::send_command(n2k::nav::PRIO_NAV, 129_284, 255, &n2k::nav::navigation_data(sid, nav, origin, dest, now)),
     ];
     if new || force_route || state.route_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
-        frames.push(n2k::actisense::send_command(n2k::nav::PRIO_ROUTE, 129_285, 255, &n2k::nav::route_information(nav, origin, dest)));
+        frames.push(n2k::actisense::send_command(n2k::nav::PRIO_ROUTE, 129_285, 255, &n2k::nav::route_information(nav, origin, dest, state.numbers.route())));
         state.route_at = Some(Instant::now());
     }
     state.leg = Some((nav.clone(), Instant::now()));
@@ -1645,6 +1650,8 @@ async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64
                                 continue;
                             }
                             if let Some(bem) = n2k::txlist::bem_of(m) {
+                                // the NGT-1 itself is on the bus too: not asked who it is
+                                translator.gateway = Some(bem.serial & 0x1F_FFFF);
                                 for bytes in txlist.on_bem(&bem, mono) {
                                     let _ = to_ngt.send(bytes);
                                 }

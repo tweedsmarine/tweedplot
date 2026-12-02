@@ -351,6 +351,9 @@ pub struct Translator {
     /// A device that hasn't given its identity (address claim) is used after this many seconds,
     /// by its address; until then its data waits, so its key doesn't change under a choice.
     pub hold: f64,
+    /// The gateway's own unique number (its serial number, as it answers its commands): it is on
+    /// the bus too, and isn't asked for its product information.
+    pub gateway: Option<u32>,
     /// Changes of device in use (kind, from, to: labels), for the source-changed alarm.
     switches: Vec<(Kind, String, String)>,
     /// PGNs another device asked everyone for (ISO request to 255) that TweedPlot can send.
@@ -505,6 +508,7 @@ impl Default for Translator {
             heard: BTreeMap::new(),
             choices: BTreeMap::new(),
             failover: true,
+            gateway: None,
             hold: 5.0,
             switches: Vec::new(),
             requested: BTreeSet::new(),
@@ -671,7 +675,9 @@ impl Translator {
             return Vec::new();
         }
         let mut out = Vec::new();
-        for d in self.devices.values().filter(|d| d.model.is_none() && mono - d.last < STALE) {
+        let gateway = self.gateway;
+        let ours = |d: &Device| gateway.is_some() && d.identity.map(|i| i & 0x1F_FFFF) == gateway;
+        for d in self.devices.values().filter(|d| d.model.is_none() && mono - d.last < STALE && !ours(d)) {
             let (times, at) = self.asked.get(&d.src).copied().unwrap_or((0, f64::NEG_INFINITY));
             if times < 3 && mono - at >= 60.0 && out.len() < 4 {
                 self.asked.insert(d.src, (times + 1, mono));

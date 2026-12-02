@@ -12,9 +12,12 @@
 //!    0xFFFFFFFE ("the PGN's default"), no priority byte (the PGN's default priority), as canboat
 //!    sends it. The answer's error code is 0 when the PGN was added, −996 when it was already in
 //!    the list; anything else is a refusal.
-//! 2. Only if a PGN was added: Activate PGN Enable Lists (0x4B), so the new list is used now,
-//!    then Commit To EEPROM (0x01), so the NGT-1 keeps it when powered off. Nothing is written to
-//!    the NGT-1's memory when every PGN was already there, so connecting doesn't wear it.
+//! 2. Only if a PGN was added: Activate PGN Enable Lists (0x4B), so the new list is used now.
+//!
+//! Not saved (Commit To EEPROM, 0x01): on Morgane's NGT-1 a saved list was gone at the next
+//! connection, after the operating mode command, so saving only wore its memory. The list is
+//! put right on every connection instead. And no operating mode command may follow: it puts the
+//! transmit list back (the autopilot PGNs stopped going out).
 
 use crate::actisense::{frame, Bst, NGT_MSG_RECEIVED, NGT_MSG_SEND};
 
@@ -92,7 +95,6 @@ enum Step {
     Idle,
     Enabling(usize),
     Activating,
-    Saving,
     Done,
 }
 
@@ -106,12 +108,11 @@ pub struct TxList {
     asked_at: f64,
     retried: bool,
     activated: Option<Result<(), i32>>,
-    saved: Option<Result<(), i32>>,
 }
 
 impl TxList {
     pub fn new(pgns: &[u32]) -> Self {
-        Self { pgns: pgns.to_vec(), results: vec![None; pgns.len()], step: Step::Idle, asked_at: 0.0, retried: false, activated: None, saved: None }
+        Self { pgns: pgns.to_vec(), results: vec![None; pgns.len()], step: Step::Idle, asked_at: 0.0, retried: false, activated: None }
     }
 
     pub fn start(&mut self, mono: f64) -> Vec<Vec<u8>> {
@@ -127,7 +128,6 @@ impl TxList {
         match self.step {
             Step::Enabling(i) => Some((BEM_TX_PGN_ENABLE, tx_pgn_enable(self.pgns[i]))),
             Step::Activating => Some((BEM_ACTIVATE_LISTS, activate_lists())),
-            Step::Saving => Some((BEM_COMMIT_EEPROM, commit_eeprom())),
             Step::Idle | Step::Done => None,
         }
     }
@@ -163,15 +163,6 @@ impl TxList {
             }
             Step::Activating => {
                 self.activated = Some(ok);
-                // keep the list in the NGT-1's memory only once it is in use
-                if ok.is_ok() {
-                    self.go(Step::Saving, mono)
-                } else {
-                    self.go(Step::Done, mono)
-                }
-            }
-            Step::Saving => {
-                self.saved = Some(ok);
                 self.go(Step::Done, mono)
             }
             Step::Idle | Step::Done => Vec::new(),
@@ -212,7 +203,7 @@ impl TxList {
         };
         match self.step {
             Step::Idle => None,
-            Step::Enabling(_) | Step::Activating | Step::Saving => Some("Checking the NGT-1's transmit list…".into()),
+            Step::Enabling(_) | Step::Activating => Some("Checking the NGT-1's transmit list…".into()),
             Step::Done => {
                 let mut parts = Vec::new();
                 let added = list(&|o| *o == Outcome::Added);
@@ -233,14 +224,10 @@ impl TxList {
                     parts.push("The NGT-1's transmit list has what TweedPlot sends.".to_string());
                 }
                 if !added.is_empty() {
-                    parts.push(match (self.activated, self.saved) {
-                        (Some(Ok(())), Some(Ok(()))) => format!("Added {added} to the NGT-1's transmit list, and saved it in the NGT-1."),
-                        (Some(Ok(())), Some(Err(e))) => {
-                            format!("Added {added} to the NGT-1's transmit list for now; it didn't save the list ({}), so it is added again next time.", why(e))
-                        }
-                        (Some(Ok(())), None) => format!("Added {added} to the NGT-1's transmit list for now."),
-                        (Some(Err(e)), _) => format!("The NGT-1 took {added} but didn't start using its new transmit list ({}).", why(e)),
-                        (None, _) => format!("Added {added} to the NGT-1's transmit list."),
+                    parts.push(match self.activated {
+                        Some(Ok(())) => format!("Added {added} to the NGT-1's transmit list."),
+                        Some(Err(e)) => format!("The NGT-1 took {added} but didn't start using its new transmit list ({}).", why(e)),
+                        None => format!("Added {added} to the NGT-1's transmit list."),
                     });
                 }
                 if !refused.is_empty() {
@@ -313,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn added_ones_are_activated_then_saved() {
+    fn added_ones_are_activated_not_saved() {
         let mut t = TxList::new(&SENT_PGNS);
         t.start(0.0);
         t.on_bem(&answer(BEM_TX_PGN_ENABLE, ALREADY_ENABLED), 0.1);
@@ -322,10 +309,9 @@ mod tests {
         // an answer to something else is ignored
         assert!(t.on_bem(&answer(BEM_OPERATING_MODE, 0), 0.35).is_empty());
         assert_eq!(t.on_bem(&answer(BEM_TX_PGN_ENABLE, 0), 0.4), vec![activate_lists()]);
-        assert_eq!(t.on_bem(&answer(BEM_ACTIVATE_LISTS, 0), 0.5), vec![commit_eeprom()]);
-        assert!(t.on_bem(&answer(BEM_COMMIT_EEPROM, 0), 0.6).is_empty());
+        assert!(t.on_bem(&answer(BEM_ACTIVATE_LISTS, 0), 0.5).is_empty());
         assert!(t.done());
-        assert_eq!(t.note().unwrap(), "Added 129283, 129284, 129285 to the NGT-1's transmit list, and saved it in the NGT-1.");
+        assert_eq!(t.note().unwrap(), "Added 129283, 129284, 129285 to the NGT-1's transmit list.");
     }
 
     #[test]

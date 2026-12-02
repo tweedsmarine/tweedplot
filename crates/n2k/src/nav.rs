@@ -78,12 +78,15 @@ pub fn navigation_data(sid: u8, nav: &AutopilotNav, origin_no: u32, dest_no: u32
 
 /// 129285 route/waypoint information: the leg's two marks (numbers, names, positions), from the
 /// origin; forward; route name "TweedPlot".
-pub fn route_information(nav: &AutopilotNav, origin_no: u32, dest_no: u32) -> Vec<u8> {
+/// `route`: the route's ID, new for each leg, so a display that keeps route information by
+/// route takes the new leg's marks (the RD-33 on Morgane went on asking for 129285 after the
+/// first leg while the ID stayed the same).
+pub fn route_information(nav: &AutopilotNav, origin_no: u32, dest_no: u32, route: u16) -> Vec<u8> {
     let mut d = Vec::new();
     d.extend_from_slice(&(origin_no as u16).to_le_bytes()); // start RPS: the first item's number
     d.extend_from_slice(&2u16.to_le_bytes());
     d.extend_from_slice(&0u16.to_le_bytes()); // database
-    d.extend_from_slice(&0u16.to_le_bytes()); // route
+    d.extend_from_slice(&route.to_le_bytes());
     d.push(0b1110_0000); // direction forward, no supplementary data, reserved bits 1
     d.extend(lau("TweedPlot"));
     d.push(0xFF);
@@ -104,6 +107,9 @@ pub struct LegNumbers {
     last: Option<(String, i64, i64)>,
     origin: u32,
     sid: u8,
+    route: u16,
+    /// Number every leg 0 → 1, as the first (the route ID still changes): for trying displays.
+    pub restart: bool,
 }
 
 impl LegNumbers {
@@ -114,10 +120,19 @@ impl LegNumbers {
         if new {
             if self.last.is_some() {
                 self.origin = (self.origin + 1) % 60_000;
+                self.route = (self.route + 1) % 60_000;
             }
             self.last = Some(key);
         }
+        if self.restart {
+            return (0, 1, new);
+        }
         (self.origin, self.origin + 1, new)
+    }
+
+    /// The route ID of this leg.
+    pub fn route(&self) -> u16 {
+        self.route
     }
 
     /// The next sequence ID (0–252), the same for the messages of one moment.
@@ -130,6 +145,7 @@ impl LegNumbers {
     pub fn stop(&mut self) {
         self.last = None;
         self.origin = (self.origin + 2) % 60_000;
+        self.route = (self.route + 1) % 60_000;
     }
 }
 
@@ -203,8 +219,8 @@ mod tests {
 
     #[test]
     fn route_information_lists_the_two_marks() {
-        let d = route_information(&nav(), 4, 5);
-        assert_eq!(&d[0..8], &[4, 0, 2, 0, 0, 0, 0, 0]);
+        let d = route_information(&nav(), 4, 5, 3);
+        assert_eq!(&d[0..8], &[4, 0, 2, 0, 0, 0, 3, 0]);
         assert_eq!(d[8], 0b1110_0000);
         // route name "TweedPlot", then a reserved byte
         assert_eq!(&d[9..11], &[11, 1]);
@@ -232,7 +248,14 @@ mod tests {
         next.dest_id = "Wellington".into();
         next.dest_lat = -41.3;
         assert_eq!(ln.numbers(&next), (1, 2, true));
+        assert_eq!(ln.route(), 1);
         ln.stop();
         assert!(ln.numbers(&next).2);
+        assert_eq!(ln.route(), 2);
+        // every leg numbered as the first, the route still new
+        let mut ln = LegNumbers { restart: true, ..Default::default() };
+        ln.numbers(&nav());
+        assert_eq!(ln.numbers(&next), (0, 1, true));
+        assert_eq!(ln.route(), 1);
     }
 }
