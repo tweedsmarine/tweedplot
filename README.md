@@ -14,9 +14,9 @@ It began as a tool for racing skippers who wanted routing, weather and instrumen
 >
 > **Mac and Linux testers wanted.** The macOS and Linux builds have had no reports from testers yet. If you can run TweedPlot on either, please tell us how it went.
 
-## A bridge-style screen
+## A New Look - designed for accessibility
 
-The screen follows the [OpenBridge](https://www.openbridge.no) design guidelines used on ship's bridges: a top bar with the menu, the views, the alerts, **Event** and **MOB**; a toolbar down the chart; a panel on the left for planning and weather work; and a data panel you can arrange yourself. Four views (Navigation, Planning, Environment and Instruments) each keep their own layout, and the day, dusk and night colours (including the IHO night palette) keep your night vision.
+The look follows the [OpenBridge](https://www.openbridge.no) design guidelines used on ship's bridges: a top bar with the menu, the views, the alerts, **Event** and **MOB**; a toolbar down the chart; a panel on the left for planning and weather work; and a data panel you can arrange yourself. Four views (Navigation, Planning, Environment and Instruments) each keep their own layout, and the day, dusk and night colours (including the IHO night palette) keep your night vision.
 
 ## What it does now
 
