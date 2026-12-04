@@ -820,7 +820,9 @@ map.on("load", () => {
   activity.setupActivityLog();
   activity.setupSystemInfo().catch(() => {});
   setupWindowState();
-  aisApi = setupAis(map, { alarms, ui, getOwnMmsi: () => boat.get().mmsi, getOwn: () => ({ pos: lastBoat, cog: live ? vessel?.cog : null, sog: live ? vessel?.sog : 0, live: live && signalKActive() }) });
+  aisApi = setupAis(map, { alarms, ui, getOwnMmsi: () => boat.get().mmsi, getOwn: () => ({ pos: lastBoat, cog: live ? vessel?.cog : null, sog: live ? vessel?.sog : 0, live: live && signalKActive() }),
+    // showing a target: Follow off, or the next fix takes the chart back to the boat
+    centreOn: (ll, zoom) => { setFollow(false); map.easeTo({ center: ll, ...(zoom == null ? {} : { zoom }), duration: 400 }); } });
   setupReplay({ onProgress: ({ at, start }) => { positionWatch.replayProgress(at, start); depthWatch.progress(at, start); }, onState: (on) => {
     replayOn = on;
     positionWatch.reset();
@@ -996,9 +998,12 @@ function feed() {
   const wp = pos && nav ? waypointData(pos, vessel.sog, vessel.cog, nav.from, [nav.next.lon, nav.next.lat]) : null;
   const pts = routing?.activePoints();
   const target = pts ? targetAt(pts, boatTime()) : null;
-  const v = live ? vessel : { ...vessel, lat: pos?.[1], lon: pos?.[0] };
+  // paused (planning): only the position the boat was put at. The instruments' last readings are
+  // cleared rather than kept and shown stale, and the placed position isn't a failing GPS
+  const v = live ? vessel : pos ? { lat: pos[1], lon: pos[0] } : {};
   const positionAge = positionWatch.age();
-  inst.update({ v, dataAt: live ? lastFeed : 0, positionAt: live && positionAge != null ? Date.now() - positionAge : null,
+  inst.update({ v, paused: !live, dataAt: live ? lastFeed : 0,
+    positionAt: live ? (positionAge != null ? Date.now() - positionAge : null) : pos ? Date.now() : null,
     depthAge: (field) => live ? depthWatch.age(field) : null, nav, navigating: !!activeNav(), wp, target, safetyDepth: settings.safetyDepth, replay: replaying() });
   // the route's next mark changed (or the route's start moved): redraw the laylines
   const key = nav ? `${nav.next.lon},${nav.next.lat},${nav.from}` : "";

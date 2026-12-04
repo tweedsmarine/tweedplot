@@ -43,7 +43,7 @@ export function setupWeatherPanel(map, weather, sidePanel, ui) {
         <label><input type="checkbox" data-seabed="data-nz-show"> NIWA bathymetry (shared; not for navigation)</label>
         <label><input type="checkbox" data-seabed="lv-etopo"> Detailed depths (shared; not for navigation)</label>
         <label><input type="checkbox" data-seabed="lv-wdepth"> World depths (shared; not for navigation)</label>
-        <div class="wx-note">Manage seabed data in Chart → Get data. Shared layers also affect other views.</div>
+        <div class="wx-note">Manage seabed data in Chart › Get data. Shared layers also affect other views.</div>
       </details>
     </div>
     <div id="wxp-show" class="wxp-chooser"></div>

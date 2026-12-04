@@ -49,7 +49,7 @@ Start from the deepest point of the boat and add allowances for everything that 
 
 Set the result as TweedPlot's **safety contour** and **safety depth** (the IHO recommends the same value for both). Where the chart has no contour at that depth, the next deeper one is drawn bold. The routing will not go shallower, and the chart shades the water inside the safety contour darker so it stands out. With four depth shades, the **shallow contour** (usually the draft) and the **deep contour** (often twice the draft) split the water further. **Chart › Safety › Work out from the draft** does the sum for you from the draft, squat, under-keel clearance and any tide you count on.
 
-![Chart › Safety north of French Pass: safety depth and safety contour 5 m, four depth shades with the shallow water pattern and contour labels](img/33-chart-safety.jpg)
+![Chart › Safety at French Pass: four depth shades with contours at 2, 5 and 10 m, a safety depth of 5 m, the shallow water pattern and contour labels, and the note that with a 2 m draft the 5 m safety contour leaves 3.0 m under the keel at chart datum](img/33-chart-safety.jpg)
 
 **Clearing distances**
 
@@ -93,7 +93,7 @@ When wind and stream oppose each other, waves grow steeper and closer together, 
 
 - Tide heights and curves: tide stations (Weather and tides › Tides).
 - Ocean currents: GRIBs with currents (for example from an ocean model) can be used in routing with **Use GRIB currents**.
-- Tidal streams show only where the charts have tidal diamonds (Weather and tides › Tides › Tidal streams), and routing doesn't use them yet: plan stream-critical passages from the diamonds, the tide tables and the cruising guide, and give them extra time.
+- Tidal streams show only where the charts have tidal diamonds (Weather and tides › Tides › Tidal streams), and routing doesn't use them: plan stream-critical passages from the diamonds, the tide tables and the cruising guide, and give them extra time.
 
 ## Building the route
 
@@ -109,7 +109,7 @@ The route is planned in **Route › Plan**. In the Planning view it sits in the 
 
 The route you are navigating can't be changed: press **Stop navigating**, change it, then **Start navigating** again. While it is navigated the editing buttons are greyed out and a note says why.
 
-![Planning a trip from Nelson to The Anchorage in Torrent Bay: Weather routing › Run with Start time set to Route's departure (Sunday 12:00), and Route › Plan in the panel on the left with the planning speed, the start off Nelson and The Anchorage set to As close as possible. The mussel farms on the way are barrier zones](img/35-route-plan.jpg)
+![Planning a trip from Nelson to The Anchorage in Torrent Bay: Weather routing › Run with Start time set to Route's departure (Sunday 12:00), and Route › Plan in the panel on the left with the departure, the planning speed, the start off Nelson and The Anchorage. The mussel farms on the way are barrier zones](img/35-route-plan.jpg)
 
 **Good waypoints**
 
@@ -127,7 +127,7 @@ For a power boat or a cruise the route you draw is usually the route you take: s
 
 Press **Ruler**, click along the passage, double-click to finish, then right-click › **Save ruler as route**. The points become library marks and the route opens in Route › Plan, ready to name, adjust and save.
 
-![A ruler from Current Basin through French Pass to Admiralty Bay (6.22 NM) with each leg's course and distance, beside the demo route being navigated, and the right-click menu with Save ruler as route, Show ruler as great circle and Delete ruler at the foot](img/34-ruler-route.jpg)
+![A ruler through French Pass towards Admiralty Bay (4.57 NM) with each leg's course and distance, beside the demo route being navigated, and the right-click menu with Save ruler as route, Show ruler as great circle, Delete ruler and Delete all rulers at the foot](img/34-ruler-route.jpg)
 
 **Rounding choices**
 
@@ -168,7 +168,7 @@ The common guide is the *rule of thirds*: a third of the fuel to get there, a th
 A window is a period when wind and sea stay inside your limits for the whole trip, return included, with margin either side for delay. To find one in TweedPlot:
 
 1. Download a GRIB for the area (wind, gusts and waves; a wave GRIB as well if the wind GRIB has none).
-2. Close the drawers and use the time slider with the forecast at the cursor in the data panel (Planning view): scrub through the trip at the places that matter (the exposed headland, the bar, the fishing spot).
+2. In the Planning view, use the chart time slider with **Readout** on (**Q**), which shows the forecast at the cursor: scrub through the trip at the places that matter (the exposed headland, the bar, the fishing spot).
 3. Right-click › **Meteogram here** at the most exposed point: when does the wind ease, when does it build again, do the models agree? Add the plots you need with **Plots ▾** (waves are on by default; rain or air temperature if they matter) and drag along the graph to read the values.
 4. Load a second model, or a newer run, and compare. If they disagree about the timing of a front, your window is the time both agree is safe.
 5. For a sailing boat, run routings at several start times and compare them (Weather routing › Routings › Compare table).
@@ -206,12 +206,12 @@ On the day, look again: the latest forecast, a fresh GRIB, the actual conditions
 2. **Set margins.** Chart › Safety: safety depth = draft 1.9 m + 1 m = 3 m; safety contour 5 m. In Weather routing › Limits and barriers, turn on Route round dangers and Route round marine farms (there are farms in the bay).
 3. **Sketch the route.** Ruler from the harbour entrance across the bay to the anchorage, double-click, right-click › Save ruler as route. In Route › Plan name it "Nelson to Torrent Bay", then right-click the anchorage mark on the chart › **As close as possible**.
 4. **Mark the bolt holes.** Add points of interest for one or two sheltered bays you could reach if the wind turns onshore, with notes on which winds they suit.
-5. **Choose the day and time.** Close the drawers, scrub the time slider and watch the forecast at the cursor in the data panel at mid-bay: you want 8–18 kn from a reaching angle, not a building sea breeze on the nose for the last hours. A meteogram at the anchorage shows whether the night will stay settled.
+5. **Choose the day and time.** Close the drawers, scrub the chart time slider and watch the forecast in the **Readout** (**Q**) with the cursor at mid-bay: you want 8–18 kn from a reaching angle, not a building sea breeze on the nose for the last hours. A meteogram at the anchorage shows whether the night will stay settled.
 6. **Route it.** Settings › Vessel › Performance (polar): your polar, with Polar efficiency 85 %. Set **Departure** in Route › Plan to the time you mean to leave, then Weather routing › Run › Compute (its start time is the route's departure). Then With each GRIB if you have two models: if both give a similar route and ETA, the plan is robust.
 7. **Check the anchorage.** Click the tide station nearest the anchorage for the evening's low water; the depth where you plan to anchor must still be enough at low tide.
 8. **Go, and monitor.** Record the track; in live mode watch XTE and TTG. If the breeze builds onshore, the bolt holes are on the chart.
 
-![Nelson to Torrent Bay: the routing from off Nelson to The Anchorage (As close as possible), round the mussel farms, and Weather on route beside the chart (Plots beside) with the wind, gusts and waves the boat meets on the way, inspected at 15:00: 14.6 NM along, 5.6 kn gusting 11 at 52° to the wind, 0.4 m of sea](img/05-tasman-cruise.jpg)
+![Nelson to Torrent Bay: the routing from off Nelson to The Anchorage (As close as possible), round the mussel farms, and Weather on route beside the chart (Plots beside) with the wind, gusts and waves the boat meets on the way, inspected at Sunday 15:00: 15.9 NM along, 7.2 kn gusting 12 at 116° to the wind, 0.5 m of sea](img/05-tasman-cruise.jpg)
 
 ## Worked example: a fishing trip in a trailer boat
 
@@ -226,7 +226,7 @@ On the day, look again: the latest forecast, a fresh GRIB, the actual conditions
 7. **Tell someone.** Log a trip report or tell someone ashore your plan and return time.
 8. **On the water.** In live mode the instruments show distance and time to the spot; the wind arrows on the boat show how the breeze is changing. If it freshens beyond your limit, head home early: the return is usually the rough leg.
 
-![A meteogram at a spot off Separation Point with two ECMWF IFS runs, 24 Nov 18Z (blue) and 27 Nov 06Z (red): wind speed with gusts dashed and arrows for where the wind goes, then rain. The newer run starts later; both have a quiet spell under 10 kn before the wind builds past 20 kn, and that spell is the window](img/06-fishing-meteogram.jpg)
+![A meteogram at a spot off Separation Point with two ECMWF IFS runs, 29 Nov 12Z (blue) and 3 Dec 18Z (red): wind speed with gusts dashed and arrows for where the wind goes, then the waves. The newer run is shorter and agrees with the older one at about 20–25 kn into Sunday; the older run has a spell under 10 kn earlier on, and that kind of spell is the window to look for](img/06-fishing-meteogram.jpg)
 
 ## Worked example: a coastal race
 
@@ -241,7 +241,7 @@ On the day, look again: the latest forecast, a fresh GRIB, the actual conditions
 7. **Night and safety.** Note the bolt holes, the times you'll pass the headlands, and the forecast at each.
 8. **In the race.** Re-route from the boat at each new forecast: while you navigate the course, Weather routing › Run › **Compute** starts from the boat, now, through the marks still to round, and follow the fleet in Targets and fleets › YB race if the race is on YB tracking: Route on a rival shows what the router would have them do.
 
-![A Coastal Classic course from Auckland to Russell: Little Barrier left to port with a 2 NM clearance ring, and two saved routings with ECMWF IFS for starts at 18:00 (blue) and 20:00 (green) on Saturday. At the chart time, Sunday 08:00, each boat's position is marked: the earlier start is well past Little Barrier, the later one just rounding it, with the isochrones of the active routing](img/07-race.jpg)
+![A Coastal Classic course from Auckland to Russell: Little Barrier left to port with a 2 NM clearance ring, and two saved routings with ECMWF IFS for starts at 18:00 (blue) and 20:00 (green) on Saturday. At the chart time, Sunday 08:00, each boat's position is marked: both are past Cape Brett, the earlier start a few miles ahead, with the isochrones of the active routing](img/07-race.jpg)
 
 ## Making a power polar
 

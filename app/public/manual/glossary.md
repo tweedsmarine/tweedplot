@@ -27,6 +27,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Cell permit | The key, bought from a chart supplier, that unlocks one encrypted ENC cell for one system until its expiry date |
 | Chart datum | The level charted depths are measured from, close to the lowest tide |
 | Chlorophyll-a | The green pigment of plankton, measured from satellites; it shows where the sea is productive |
+| Civil twilight | The time between sunset and the sun reaching 6° below the horizon (and the same before sunrise): the horizon and the brightest stars and planets are visible |
 | Class A, class B, class B+ | The kinds of AIS transponder: class A on ships (most power, most often), class B on small craft, and B+ (SOTDMA) between the two |
 | Clearing bearing | A bearing line from a mark that you steer not more or not less than, to keep clear of a danger; labelled in true and magnetic |
 | COG, SOG | Course and speed over the ground (from GPS) |
@@ -106,8 +107,10 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | MMSI | Maritime Mobile Service Identity: the nine-digit number that identifies a vessel's radio and AIS |
 | MOB | Man overboard |
 | Monitor window | A second TweedPlot window for another screen, showing any view |
+| Moon phase, age | How much of the moon is lit (new, crescent, first quarter, gibbous, full, last quarter) and the days since the last new moon. The phase sets springs and neaps |
 | Multibeam | A sonar that measures a swath of depths across the track, used for hydrographic surveys |
 | MUR | A daily analysis of sea surface temperature from all the satellites, at about 1 km, from NASA |
+| Nautical twilight | The time while the sun is between 6° and 12° below the horizon: the horizon fades from view by its end; star sights are taken in the twilight between this and civil twilight |
 | NDBC, METAR | NOAA's National Data Buoy Center, the source of buoy observations; the standard airport weather report |
 | NIWA | New Zealand's National Institute of Water and Atmospheric Research; publishes the 250 m bathymetry of the region |
 | NMEA 0183 | The long-standing serial standard for marine instrument data (sentences such as $GPRMC) |
@@ -155,7 +158,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Snood | The short line carrying one hook on a longline |
 | Soak | How long fishing gear was in the water between the shot and the haul |
 | Springs, neaps | The tides of greatest range (around new and full moon) and of least range (around the quarters); streams run fastest at springs |
-| Standard display | The Standard display category with light sectors, names and soundings: the chart to come back to, one press away (**Standard** at the top of the data panel) |
+| Standard display | The Standard display category with light sectors, names and soundings: the chart to come back to, one press away (**Std** beside the chart detail in the top bar) |
 | Standard port | A port with its own full tide predictions |
 | Statistical area | A numbered area used for reporting where fish were caught |
 | Status line | The top line of the data panel: the view, live or paused, the chart's orientation and motion, and the scale |

@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { setupTidalStreams } from "./tidalstreams.js";
 import { hoverCursor } from "./hover.js";
+import { sunDay, moonDay, moonPhase, moonAge, principalPhases, moonSvg, sunAltitude, SUN_H } from "./sunmoon.js";
 
 const KEY = "racenav.tides";
 const DAY = 86400;
@@ -30,6 +31,7 @@ function dayStart(t, tz) {
 }
 const hhmm = (t, tz) => new Intl.DateTimeFormat("en-NZ", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(t * 1000));
 const dateLabel = (t, tz) => new Intl.DateTimeFormat("en-NZ", { timeZone: tz, weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(t * 1000));
+const shortDate = (t, tz) => new Intl.DateTimeFormat("en-NZ", { timeZone: tz, weekday: "short", day: "numeric", month: "short" }).format(new Date(t * 1000));
 const zoneLabel = (t, tz) => (new Intl.DateTimeFormat("en-NZ", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date(t * 1000)).find((p) => p.type === "timeZoneName")?.value ?? "");
 
 export function setupTides(map, { before, getTime, onTime }) {
@@ -44,10 +46,12 @@ export function setupTides(map, { before, getTime, onTime }) {
   const icon = ["concat", "tide:", ["get", "kind"]];
   map.addLayer({ id: "tide-daily", type: "symbol", source: "tides", minzoom: 5, filter: ["==", ["get", "kind"], "daily"],
     layout: { "icon-image": icon, "icon-allow-overlap": true, "icon-ignore-placement": true } }, before);
-  map.addLayer({ id: "tide-sec", type: "symbol", source: "tides", minzoom: 8, filter: ["!=", ["get", "kind"], "daily"],
+  // the secondary ports from z10 (about 1:400,000 in NZ): further out they crowded the chart
+  map.addLayer({ id: "tide-sec", type: "symbol", source: "tides", minzoom: 10, filter: ["!=", ["get", "kind"], "daily"],
     layout: { "icon-image": icon, "icon-allow-overlap": true, "icon-ignore-placement": true } }, "tide-daily");
   // the tide gauge (SN.1/Circ.243's optional water level part): a bar beside the diamond
-  map.addLayer({ id: "tide-gauge", type: "symbol", source: "tides", minzoom: 8, filter: ["has", "g"],
+  map.addLayer({ id: "tide-gauge", type: "symbol", source: "tides", minzoom: 8,
+    filter: ["all", ["has", "g"], ["any", ["==", ["get", "kind"], "daily"], [">=", ["zoom"], 10]]], // with its diamond
     layout: { "icon-image": ["get", "g"], "icon-anchor": "left", "icon-offset": [11, 0], "icon-allow-overlap": true, "icon-ignore-placement": true } }, before);
   map.addLayer({ id: "tide-names", type: "symbol", source: "tides", minzoom: 10,
     layout: { "icon-image": ["concat", "txt:t:", ["get", "name"]], "icon-anchor": "left", "icon-offset": [23, 0], "icon-allow-overlap": false } }, before);
@@ -152,18 +156,23 @@ export function setupTides(map, { before, getTime, onTime }) {
     let r;
     try { r = await invoke("tides_curve", { id, t0: Math.floor(d0), t1: Math.floor(d1) }); } catch (e) { r = { error: String(e) }; }
     const shown = (current = { id, day: d0, tz, lngLat });
+    const ll = f ? f.geometry.coordinates : Array.isArray(lngLat) ? lngLat : [lngLat.lng, lngLat.lat];
+    const lat = ll[1], lng = ll[0];
     const el = document.createElement("div");
     el.className = "tide-pop";
     el.innerHTML = `<div class="wx-note method"></div>
       <div class="nav"><button data-d="-1" title="Day before">◀</button><span class="day"></span><button data-d="1" title="Day after">▶</button><button data-d="0" title="The planning time">Now</button></div>
-      <div class="svg"></div><table class="ext"></table><div class="wx-note src">LINZ tide predictions. Not official tide tables; not for navigation.</div>`;
+      <div class="svg"></div><table class="ext"></table>
+      <h4>Sun and moon</h4><table class="sm"></table>
+      <div class="wx-note src">LINZ tide predictions. Not official tide tables; not for navigation. Sun and moon calculated by TweedPlot, to about a minute.</div>`;
+    sunMoonTable(el.querySelector(".sm"), d0, d1, lat, lng, tz);
     el.querySelector(".method").textContent = r.error ?? `${r.method}${r.approx ? " (LINZ: data approximate)" : ""}${note ? `. ${note}` : ""}`;
     el.querySelector(".day").textContent = `${dateLabel(d0 + 3600, tz)} (${zoneLabel(d0 + 12 * 3600, tz)})`;
     for (const b of el.querySelectorAll("button")) {
       b.onclick = () => { const k = Number(b.dataset.d); show(id, lngLat, k === 0 ? undefined : dayStart(d0 + k * DAY + 3 * 3600, tz)); };
     }
     if (!r.error) {
-      el.querySelector(".svg").innerHTML = curveSvg(r, d0, d1, t, tz);
+      el.querySelector(".svg").innerHTML = curveSvg(r, d0, d1, t, tz, (u) => sunAltitude(u, lat, lng));
       const tbl = el.querySelector(".ext");
       const ex = (r.extremes || []).filter((e) => e.t >= d0 && e.t < d1);
       for (const e of ex) {
@@ -186,7 +195,7 @@ export function setupTides(map, { before, getTime, onTime }) {
           : r.years?.includes(y) ? "No tides for this day." : `No LINZ tables for ${y}: download them in Weather and tides › Tides.`;
       }
     }
-    infoBox(map, "tide", { width: 370, height: 420 }).open(el, { title: r.name ?? id, at: lngLat, onClose: () => { if (current === shown) current = null; } });
+    infoBox(map, "tide", { width: 370, height: 560 }).open(el, { title: r.name ?? id, at: lngLat, onClose: () => { if (current === shown) current = null; } });
   }
   for (const l of ["tide-daily", "tide-sec"]) {
     map.on("click", l, (e) => {
@@ -214,8 +223,59 @@ export function setupTides(map, { before, getTime, onTime }) {
   return { reload: load };
 }
 
+/** Sun and moon rows for the day [d0, d1) at a station. */
+function sunMoonTable(tbl, d0, d1, lat, lng, tz) {
+  const row = (label, text, html) => {
+    const tr = tbl.insertRow();
+    tr.insertCell().textContent = label;
+    const c = tr.insertCell();
+    if (html) c.innerHTML = html; else c.textContent = text;
+    return tr;
+  };
+  const at = (u) => (u == null ? "—" : hhmm(u, tz));
+  // a twilight is two spans, morning and evening: from the deeper altitude (`deep`) to the
+  // shallower one (`shallow`) before sunrise, and back again after sunset
+  const twilight = (deep, shallow) => {
+    const spans = [[deep.rise, shallow.rise], [shallow.set, deep.set]]
+      .filter(([a, b]) => a != null || b != null)
+      .map(([a, b]) => `${at(a)}–${at(b)}`);
+    return spans.length ? spans.join(", ") : "none";
+  };
+  const s = sunDay(d0, d1, lat, lng);
+  if (s.always) row("Sun", s.always === "up" ? "Above the horizon all day" : "Below the horizon all day");
+  else {
+    row("Sunrise", at(s.rise));
+    row("Sunset", at(s.set));
+    const hm = Math.round(s.dayLength / 60);
+    row("Daylight", `${Math.floor(hm / 60)} h ${String(hm % 60).padStart(2, "0")} min`);
+  }
+  row("Civil twilight", twilight(s.civil, s)).title = "Morning: from the sun 6° below the horizon to sunrise. Evening: from sunset to 6° below. Horizon and bright stars visible";
+  row("Nautical twilight", twilight(s.nautical, s.civil)).title = "Morning: from the sun 12° below the horizon to 6° below. Evening: the reverse. The horizon fades by its dark end (star sights are taken towards the civil twilight end)";
+  const m = moonDay(d0, d1, lat, lng);
+  if (m.always) row("Moon", m.always === "up" ? "Above the horizon all day" : "Below the horizon all day");
+  else {
+    // in the order they happen; a day can have no rise or no set
+    const ev = [["Moonrise", m.rise], ["Moonset", m.set]].sort((a, b) => (a[1] ?? Infinity) - (b[1] ?? Infinity));
+    for (const [k, u] of ev) row(k, u == null ? `No ${k.toLowerCase()} this day` : at(u));
+  }
+  // the phase at local midday, or the principal phase if it falls on this day
+  const ph = moonPhase((d0 + d1) / 2);
+  const today = principalPhases(d0, d1)[0];
+  const age = moonAge((d0 + d1) / 2);
+  const name = today ? `${today.name} at ${hhmm(today.t, tz)}` : ph.name;
+  // the phase in a row of its own, across the card and centred
+  const mc = tbl.insertRow().insertCell();
+  mc.colSpan = 2;
+  mc.className = "moon-ph";
+  mc.innerHTML = `${moonSvg(ph, lat < 0)}<div></div>`;
+  mc.querySelector("div").textContent = `${name}, ${Math.round(ph.lit * 100)}% lit${age != null ? `, ${age.toFixed(1)} days old` : ""}`;
+  // the next new and full moons: spring tides follow them by a day or two
+  const next = principalPhases(d1, d1 + 31 * 86400).filter((p) => p.e === 0 || p.e === 180).slice(0, 2);
+  for (const p of next) row(`Next ${p.name.toLowerCase()}`, `${shortDate(p.t, tz)} ${hhmm(p.t, tz)}`);
+}
+
 /** SVG of the day's curve: heights, highs and lows, mean levels, and the planning time. */
-function curveSvg(r, d0, d1, now, tz) {
+function curveSvg(r, d0, d1, now, tz, sunAlt) {
   const W = 320, H = 150, L = 30, R = 8, T = 12, B = 22;
   const pts = (r.curve || []).filter((p) => p[0] >= d0 && p[0] <= d1);
   const ex = (r.extremes || []).filter((e) => e.t >= d0 && e.t <= d1 && e.h != null);
@@ -227,6 +287,18 @@ function curveSvg(r, d0, d1, now, tz) {
   const x = (t) => L + ((t - d0) / (d1 - d0)) * (W - L - R);
   const y = (h) => T + (1 - (h - lo) / (hi - lo)) * (H - T - B);
   let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Tide curve">`;
+  // night and twilight behind the curve: dark below civil twilight, lighter from there to sunrise and sunset
+  if (sunAlt) {
+    const STEP = 300, band = (u) => { const a = sunAlt(u); return a > SUN_H.rise ? "" : a > SUN_H.civil ? "twi" : "night"; };
+    let a = d0, k = band(d0 + STEP / 2);
+    for (let u = d0 + STEP; u <= d1; u += STEP) {
+      const k2 = u < d1 ? band(u + STEP / 2) : null;
+      if (k2 !== k) {
+        if (k) s += `<rect x="${x(a).toFixed(1)}" y="${T}" width="${(x(Math.min(u, d1)) - x(a)).toFixed(1)}" height="${H - T - B}" class="${k}"/>`;
+        a = u; k = k2;
+      }
+    }
+  }
   // grid: every 3 hours, every metre
   for (let k = 0; k <= 24; k += 3) {
     const t = d0 + k * 3600;
@@ -249,16 +321,30 @@ function curveSvg(r, d0, d1, now, tz) {
     s += `<text x="${x(e.t)}" y="${y(e.h) + (above ? -6 : 13)}" class="lbl" text-anchor="middle">${hhmm(e.t, tz)} ${e.h.toFixed(1)}</text>`;
   }
   if (now >= d0 && now <= d1) {
-    const p = pts.reduce((a, b) => (Math.abs(b[0] - now) < Math.abs(a[0] - now) ? b : a), pts[0]);
     s += `<line x1="${x(now)}" x2="${x(now)}" y1="${T}" y2="${H - B}" class="now"/>`;
-    if (p && Math.abs(p[0] - now) <= 600) {
-      const i = pts.indexOf(p);
-      const rising = pts[Math.min(i + 1, pts.length - 1)][1] >= pts[Math.max(i - 1, 0)][1];
-      s += `<circle cx="${x(now)}" cy="${y(p[1])}" r="4" class="nowpt"/>`;
-      s += `<text x="${Math.min(x(now) + 6, W - 70)}" y="${T + 10}" class="nowlbl">${hhmm(now, tz)} ${p[1].toFixed(1)} m ${rising ? "↑" : "↓"}</text>`;
+    const at = heightAt(pts, now);
+    if (at) {
+      s += `<circle cx="${x(now)}" cy="${y(at.h)}" r="4" class="nowpt"/>`;
+      s += `<text x="${Math.min(x(now) + 6, W - 70)}" y="${T + 10}" class="nowlbl">${hhmm(now, tz)} ${at.h.toFixed(1)} m ${at.rising ? "↑" : "↓"}</text>`;
     }
   }
   return `${s}</svg>`;
+}
+
+/** Height at time t on a curve of [t, h] points, interpolated between the points either side
+ *  (the curve's points can be half an hour or more apart), and whether the tide is rising.
+ *  Null outside the curve, except within 10 minutes of its first or last point. */
+export function heightAt(pts, t) {
+  if (!pts.length) return null;
+  const i = pts.findIndex((p) => p[0] >= t);
+  if (i > 0) {
+    const [t0, h0] = pts[i - 1], [t1, h1] = pts[i];
+    return { h: t1 === t0 ? h1 : h0 + ((h1 - h0) * (t - t0)) / (t1 - t0), rising: h1 >= h0 };
+  }
+  const e = i === 0 ? 0 : pts.length - 1; // before the first point, or after the last
+  if (Math.abs(pts[e][0] - t) > 600 || pts.length < 2) return null;
+  const a = pts[Math.max(e - 1, 0)], b = pts[Math.min(e + 1, pts.length - 1)];
+  return { h: pts[e][1], rising: e === 0 ? pts[1][1] >= pts[0][1] : b[1] >= a[1] };
 }
 
 /** Station marker, after IMO SN.1/Circ.243 (ECDIS symbols, "tidal and water level

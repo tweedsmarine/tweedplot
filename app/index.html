@@ -740,7 +740,7 @@
           <div class="wx-row"><label class="grow" for="s63-inst" title="This computer's installation code: send it to TweedsMarine for an activation code">Installation code</label>
             <button id="s63-inst-copy" title="Copy the installation code, to send to TweedsMarine">Copy</button></div>
           <div class="wx-row"><input id="s63-inst" class="mono grow" readonly spellcheck="false" /></div>
-          <div class="wx-row"><label for="s63-act" title="The activation code from TweedsMarine (starts TPA2-)">Activation code</label>
+          <div class="wx-row"><label for="s63-act" title="Step 1: the activation code from TweedsMarine (starts TPA2-)">1 · Activation code</label>
             <input id="s63-act" class="mono grow" spellcheck="false" autocomplete="off" placeholder="TPA2-…" />
             <button id="s63-act-btn" title="Activate TweedPlot for encrypted charts on this computer">Activate</button></div>
           <div class="wx-row"><span id="s63-act-note" class="grow wx-note"></span><button id="s63-deact" title="Remove this computer's activation and give the seat back (you get a release code for TweedsMarine)" hidden>Remove</button></div>
@@ -756,9 +756,9 @@
             <button id="s63-up-copy" title="Copy the user permit, to send to your chart supplier">Copy</button></div>
           <div class="wx-row"><span class="grow wx-note">SA key: <span id="s63-key">—</span></span>
             <button id="s63-key-btn" title="Install the Scheme Administrator's certificate (IHO.CRT) or public key (IHO.PUB) from the IHO website or your data supplier">Install key…</button><input id="s63-key-file" type="file" accept=".crt,.CRT,.pub,.PUB" hidden /></div>
-          <div class="wx-row"><span class="grow wx-note">Cell permits (PERMIT.TXT from your chart supplier)</span>
+          <div class="wx-row"><span id="s63-permit-note" class="grow wx-note">2 · Cell permits (PERMIT.TXT from your chart supplier)</span>
             <button id="s63-permits" title="Install the cell permits in a PERMIT.TXT">Install permits…</button><input id="s63-permit-file" type="file" accept=".txt,.TXT" hidden /></div>
-          <div class="wx-row"><span class="grow wx-note">Exchange set (base or update, CD, DVD or download)</span>
+          <div class="wx-row"><span id="s63-import-note" class="grow wx-note">3 · Exchange set (base or update, CD, DVD or download)</span>
             <button id="s63-import" title="Import an exchange set: choose its folder (the one with ENC_ROOT in it) or the medium with several">Import exchange set…</button></div>
           <ul id="s63-report"></ul>
           <details id="s63-permit-details"><summary id="s63-permit-sum">Cell permits</summary><div id="s63-permit-list"></div></details>
@@ -962,7 +962,7 @@
       <button id="clear-track" aria-label="Clear the track trail" title="Clear the trail behind the boat">
         <svg viewBox="0 0 24 24"><path d="M3 18c3-1 4-5 7-6s5 1 7-1" stroke-dasharray="2.2 2.2"/><path d="M15 15l6 6M21 15l-6 6"/></svg></button>
       <button id="shot-btn" aria-label="Screenshot" title="Screenshot: save a picture of this window, for your records or to send for support (Ctrl+Shift+S). Right-click for the folder"><svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.2"/></svg></button>
-      <button id="view-btn" class="tb-group" aria-label="View" title="View: choose Navigation, Planning or Instruments, and whether the chart shows (F2, F3, F4)">
+      <button id="view-btn" class="tb-group" aria-label="View" title="View: choose Navigation, Planning, Environment or Instruments, and whether the chart shows (F2, F3, F6, F4)">
         <svg viewBox="0 0 24 24"></svg></button>
       <button id="work-btn" aria-label="Show or hide the planning and weather controls" title="Left panel: show or hide the Planning or Environment controls" hidden>
         <svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M9 4.5v15M5.5 8H7M5.5 11H7M5.5 14H7"/></svg></button>
@@ -1209,7 +1209,7 @@
             <option value="bright">Bright</option><option value="day">Day</option><option value="dusk">Dusk</option><option value="iho-night">Night (IHO)</option><option value="night-red">Night (red)</option><option value="night-green">Night (green)</option></select></div>
         <div class="wx-row"><label class="grow" for="pal-dim">Brightness</label><input id="pal-dim" type="range" min="20" max="100" step="5" title="How bright the screen is drawn in dusk and night colours" /><span id="pal-dim-v" class="wx-note"></span></div>
         <div class="wx-row"><button id="pal-full" title="Fill the screen, hiding the window's title bar and the taskbar (F11 to switch back)">Full screen (F11)</button></div>
-        <div class="wx-note">The colours button in the toolbar steps through them (N). With dusk and night colours the window's title bar turns dark too; full screen hides it altogether. Turn the screen's own brightness down at night too.</div>
+        <div class="wx-note">The colours button in the top bar opens them, and N steps through them. With dusk and night colours the window's title bar turns dark too; full screen hides it altogether. Turn the screen's own brightness down at night too.</div>
                   <section id="ui-settings" class="ui-settings">
             <h3>Use</h3>
             <p class="settings-note">What the boat is mostly for. Fishing shows the shoot and haul buttons and the own soundings button in the toolbar. Each use has its own layout of the data panel, and the first choice also sets up the Instruments screen. Everything else is the same for every use.</p>

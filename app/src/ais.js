@@ -59,7 +59,8 @@ function category(t) {
   if (t == null) return ["Unknown", "#56636e"];
   if (t === 30) return ["Fishing", "#e8792e"];
   if (t === 36 || t === 37) return [t === 36 ? "Sailing" : "Pleasure craft", "#9b59b6"];
-  if (t === 31 || t === 32 || t === 52) return ["Tug / towing", "#1abc9c"];
+  if (t === 31 || t === 32) return ["Towing", "#1abc9c"];
+  if (t === 52) return ["Tug", "#1abc9c"];
   if (t >= 50 && t <= 59) return [{ 50: "Pilot", 51: "Search and rescue", 53: "Port tender", 54: "Anti-pollution", 55: "Law enforcement", 58: "Medical" }[t] ?? "Special craft", "#1abc9c"];
   if (t >= 40 && t <= 49) return ["High-speed craft", "#f1c40f"];
   if (t >= 60 && t <= 69) return ["Passenger", "#2e6fd8"];
@@ -220,7 +221,7 @@ export function addStatusIcons(map) {
   map.addImage("ais-lostx", g.getImageData(0, 0, c.width, c.height), { pixelRatio: R });
 }
 
-export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
+export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi, centreOn = (ll, zoom) => map.easeTo(zoom == null ? { center: ll } : { center: ll, zoom }) }) {
   let s = { ...DEFAULTS };
   try { Object.assign(s, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { /* storage unavailable */ }
   s.win = { ...DEFAULTS.win, ...(s.win || {}) };
@@ -516,7 +517,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
     const c = cpaTcpa(own, t);
     const rows = [];
     const add = (k, v) => { if (v != null && v !== "") rows.push(`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`); };
-    const kindName = { vessel: t.ship_type != null ? category(t.ship_type)[0] : "Vessel", aton: `Aid to navigation${t.virtual_aton ? " (virtual: nothing physical there)" : ""}`, aircraft: "SAR aircraft",
+    const kindName = { vessel: t.ship_type != null ? `${category(t.ship_type)[0]} (AIS type ${t.ship_type})` : "Vessel", aton: `Aid to navigation${t.virtual_aton ? " (virtual: nothing physical there)" : ""}`, aircraft: "SAR aircraft",
       base: "AIS base station", sart: "AIS-SART (survival craft transmitter)", mob: "MOB device (person in the water)", epirb: "EPIRB" }[t.kind];
     add("Type", kindName + (t.class ? ` · class ${t.class}` : ""));
     add("MMSI", String(t.mmsi).padStart(9, "0"));
@@ -639,7 +640,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
       const [cat] = t.kind === "vessel" ? category(t.ship_type) : [{ aton: "AtoN", aircraft: "SAR aircraft", base: "Base station", sart: "AIS-SART", mob: "MOB", epirb: "EPIRB" }[t.kind]];
       li.querySelector("small").textContent = [cat, t.sog != null ? `${t.sog.toFixed(1)} kn` : null, c ? `${c.range.toFixed(1)} NM` : null,
         c && c.tcpa > 0 ? `CPA ${c.cpa.toFixed(2)} NM in ${tcpaText(c.tcpa)}` : null, isLost(t) ? "lost" : null, netOnly(t) ? "internet" : null].filter(Boolean).join(" · ");
-      li.querySelector(".main").onclick = () => { map.easeTo({ center: [t.lon, t.lat], zoom: Math.max(map.getZoom(), 12) }); openPopup(t.mmsi); };
+      li.querySelector(".main").onclick = () => { centreOn([t.lon, t.lat], Math.max(map.getZoom(), 12)); openPopup(t.mmsi); };
       ul.append(li);
     }
   }
@@ -680,7 +681,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
         const c = own?.pos ? cpaTcpa(own, t) : null;
         const where = c ? ` · ${String(Math.round(bearing(own.pos, [t.lon, t.lat]))).padStart(3, "0")}°T ${c.range.toFixed(1)} NM` : "";
         const name = `${what} ${t.name ?? t.mmsi}`;
-        const show = () => { map.easeTo({ center: [t.lon, t.lat], zoom: Math.max(map.getZoom(), 12) }); openPopup(t.mmsi); };
+        const show = () => { centreOn([t.lon, t.lat], Math.max(map.getZoom(), 12)); openPopup(t.mmsi); };
         const pos = `${ddm(t.lat, "N", "S")} ${ddm(t.lon, "E", "W")}`;
         const forget = () => clearedDistress.set(id, heard ?? Date.now() / 1000);
         const ago = heard != null ? Math.round((Date.now() / 1000 - heard) / 60) : null;
@@ -717,7 +718,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
         const stage = Math.max(c.tcpa < s.tcpa / 4 ? 2 : c.tcpa < s.tcpa / 2 ? 1 : 0, c.cpa < s.cpa / 4 ? 2 : c.cpa < s.cpa / 2 ? 1 : 0);
         alarms.raise(id, { level: "alarm", stage, holdable: true, text: `COLLISION RISK ${t.name ?? t.mmsi}: CPA ${c.cpa.toFixed(2)} NM in ${Math.round(c.tcpa)} min`,
           detail: `${c.range.toFixed(2)} NM at ${String(Math.round(bearing(own.pos, [t.lon, t.lat]))).padStart(3, "0")}°T · ${t.sog?.toFixed(1) ?? "?"} kn ${t.cog != null ? Math.round(t.cog) + "°T" : ""}${(!shownInView() && !isDistress(t)) || !shown(t) ? " · target hidden by display settings" : ""} · click to show details`,
-          onClick: () => { map.easeTo({ center: [t.lon, t.lat] }); openPopup(t.mmsi); } });
+          onClick: () => { centreOn([t.lon, t.lat]); openPopup(t.mmsi); } });
         now.add(id);
       }
     }
@@ -958,7 +959,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
       const st = r.t.kind === "vessel" ? STATUS_SHORT[r.t.status] : null;
       tr.cells[1].textContent = r.type + (st && !r.type.toLowerCase().startsWith(st) ? ` · ${st}` : "");
       if (r.lost) tr.cells[8].title = "Not heard for a while: shown crossed through on the chart at its last position";
-      tr.onclick = () => { map.easeTo({ center: [r.t.lon, r.t.lat] }); openPopup(r.id); renderWin(); };
+      tr.onclick = () => { centreOn([r.t.lon, r.t.lat]); openPopup(r.id); renderWin(); };
       tb.append(tr);
     }
   }
@@ -1026,7 +1027,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
       li.querySelector(".of-col").onchange = (ev) => { e.colour = ev.target.value; saveFleet(); draw(); };
       li.querySelector("select").onchange = (ev) => { e.group = ev.target.value; saveFleet(); renderFleet(); draw(); };
       li.querySelector('[data-act="del"]').onclick = () => { fleet.entries = fleet.entries.filter((x) => x !== e); saveFleet(); renderFleet(); draw(); loadTracks(); };
-      li.querySelector(".main").onclick = () => { if (t?.lat != null) { map.easeTo({ center: [t.lon, t.lat], zoom: Math.max(map.getZoom(), 11) }); openPopup(m); } };
+      li.querySelector(".main").onclick = () => { if (t?.lat != null) { centreOn([t.lon, t.lat], Math.max(map.getZoom(), 11)); openPopup(m); } };
       ul.append(li);
     }
   }
@@ -1086,7 +1087,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi }) {
   function select(id) {
     const t = targets.get(id) ?? targets.get(Number(id)) ?? targets.get(String(id));
     if (!t) return;
-    map.easeTo({ center: [t.lon, t.lat] });
+    centreOn([t.lon, t.lat]);
     openPopup(t.mmsi);
   }
   return { targets, openPopup, closest, select,

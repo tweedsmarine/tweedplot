@@ -22,7 +22,7 @@ TweedPlot is a free, open-source chart plotter and passage planner for Windows. 
 ## What it runs on
 
 - Windows 10 or 11, Intel or ARM.
-- Reads live data from a Signal K server, or directly from NMEA 0183 over serial, TCP or UDP with its own multiplexer.
+- Reads live data from a Signal K server, directly from NMEA 0183 over serial, TCP or UDP with its own multiplexer, or from NMEA 2000 through an Actisense NGT-1.
 - No account, subscription or licence key.
 
 ---
@@ -83,14 +83,14 @@ TweedPlot is a free, open-source chart plotter and passage planner for Windows. 
 
 ### 4. Live navigation and instruments
 
-- **Live boat**: position, course and speed, heading and speed through the water, wind, depth and water temperature, from Signal K or direct NMEA.
+- **Live boat**: position, course and speed, heading and speed through the water, wind, depth and water temperature, from Signal K, direct NMEA 0183 or NMEA 2000.
 - **NMEA multiplexer**: several serial, TCP and UDP inputs at once, a preferred source for each data group, and automatic failover with an alarm.
 - **Follow mode with a look-ahead offset**: the chart follows the boat, and you can drag the boat to any place on the screen so more of the chart shows in the direction you are heading. It stays there until you move it.
 - **Instrument panels**: build as many as you like, in any arrangement, and keep a different layout per PC.
 - **Views**: Navigation, Planning and Instruments, each a different arrangement of the same screen.
 - **Monitor windows**: open extra TweedPlot windows for other screens, each with its own view and colours, sharing live data, alarms and the library.
 - **Colour palettes**: day, dusk, night red and night green.
-- **Touch friendly**: large controls, long-press menus and optional on-screen zoom buttons.
+- **Mouse and keyboard**: one compact control size throughout, hover help on every button, right-click menus, and optional on-screen zoom buttons for a mouse without a wheel.
 
 > **SCREENSHOT 12:** The Navigation view in night-red colours, with the boat offset towards the bottom of the screen and the course line and heading line drawn ahead. Shows the follow offset and night palette together.
 
@@ -109,7 +109,7 @@ TweedPlot is a free, open-source chart plotter and passage planner for Windows. 
 - **Collision**: AIS closest point of approach and time to it, plus AIS-SART, MOB device and EPIRB alerts.
 - **Closed areas**: an alarm when you enter an area closed to your fishing methods.
 - **Man overboard**: one press, no confirmation. It marks the position, shows time since, bearing and range back, and a large instrument panel readable from the helm.
-- **Drop mark**: one press to mark a position with the time, with no alarm.
+- **Event mark**: one press to mark a position with the time, with no alarm.
 
 > **SCREENSHOT 16:** The Alarms drawer open with one active alarm, and the red alarm banner across the top of the chart.
 
@@ -117,7 +117,7 @@ TweedPlot is a free, open-source chart plotter and passage planner for Windows. 
 
 ### 6. AIS and targets
 
-- **AIS targets** from Signal K and from the aisstream.io internet feed, merged by MMSI.
+- **AIS targets** from Signal K and from the aisstream.io and Open Waters internet feeds, merged by MMSI.
 - **CPA and TCPA**, vectors, names and status, a target list and distress kinds from the MMSI.
 - **Own fleet** and **YB race tracking**: follow a whole race fleet, replay it against the forecast, rank boats by distance to finish and start a routing from any boat's last position.
 
@@ -132,7 +132,7 @@ TweedPlot is a free, open-source chart plotter and passage planner for Windows. 
 - **Plain files in one folder**: copy the data folder to another PC to move or back up everything.
 - **Sharing**: libraries can be shared between PCs. **[check: describe the libshare feature as it is today]**
 
-> **SCREENSHOT 20:** The Library drawer listing marks, routes and tracks, with the group names MOB and Drops visible.
+> **SCREENSHOT 20:** The Library drawer listing marks, routes and tracks, with the group names MOB and Event marks visible.
 
 ### 8. Built-in manual
 

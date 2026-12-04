@@ -18,7 +18,7 @@ So the skill in weather routing lies less in pressing Compute and more in asking
 
 **Pressure systems**
 
-Wind blows roughly along the isobars, turning slightly in towards low pressure; the closer the isobars, the stronger the wind. In the Southern Hemisphere wind circulates clockwise round a low and anticlockwise round a high (the reverse in the Northern Hemisphere). Turn on Isobars in the data panel's Weather overlays to see the pattern behind the wind. Set the isobar interval beside the overlays; Auto widens it as you zoom out. Most routing decisions are about where a high or low will be when you get there: which side of a ridge has the wind, how far round a low you must go for a favourable shift.
+Wind blows roughly along the isobars, turning slightly in towards low pressure; the closer the isobars, the stronger the wind. In the Southern Hemisphere wind circulates clockwise round a low and anticlockwise round a high (the reverse in the Northern Hemisphere). Turn on **Isobars** under **Weather layers and filters › Overlays** to see the pattern behind the wind. Set the isobar interval beside the overlays; Auto widens it as you zoom out. Most routing decisions are about where a high or low will be when you get there: which side of a ridge has the wind, how far round a low you must go for a favourable shift.
 
 **Fronts and troughs**
 
@@ -77,9 +77,9 @@ No single GRIB tells you how much to trust it. Comparing several does. TweedPlot
 
 | Tool | Question it answers |
 | --- | --- |
-| **Compare GRIBs** › Each GRIB at the cursor (data panel) | What does each loaded GRIB say here and now? |
+| **Compare GRIBs** › Each GRIB at the cursor (in Weather layers and filters) | What does each loaded GRIB say here and now? |
 | **Meteogram** (right-click) | How does the wind at this point change over time in each GRIB, and do they agree on the timing of shifts and fronts? |
-| **Agreement displays** (Compare GRIBs › Shade where they disagree, in the data panel) | Where on the chart do the GRIBs disagree, and by how much? Is the forecast trending windier or lighter run to run? |
+| **Agreement displays** (Compare GRIBs › Shade where they disagree, in Weather layers and filters) | Where on the chart do the GRIBs disagree, and by how much? Is the forecast trending windier or lighter run to run? |
 | **Verify runs** | Over the past days, which model has forecast this area best? |
 
 **Rules of thumb**
@@ -161,7 +161,7 @@ The line on the chart is the least interesting part of a routing. Read the rest:
 
 A routing from one GRIB is one possible future. The point of routing several ways is to find the decisions that are good in most of them.
 
-**Several GRIBs** (Routing › **With each GRIB**)
+**Several GRIBs** (Weather routing › Run › **With each GRIB**)
 
 Load GFS, ECMWF and others, or the last few runs of one. If every routing goes the same way, the decision is easy. If they split (some go left of an island, some right), you have found the decision that matters, and the next question is when you have to make it. Often the routes stay together for the first hours: sail that part and decide later with a newer forecast.
 
@@ -175,7 +175,7 @@ When routings split between options, put a row of gates across the split (Weathe
 
 **Re-route as the forecast updates**
 
-Forecasts improve as the time gets closer. Re-route from the boat's position with each new run (Route › From boat), and watch for the decision points creeping closer. The aim is not to follow the newest routing blindly but to keep the boat where most good futures are still open.
+Forecasts improve as the time gets closer. Re-route from the boat's position with each new run (while the route is being navigated, Weather routing › Run › **Compute** starts from the boat), and watch for the decision points creeping closer. The aim is not to follow the newest routing blindly but to keep the boat where most good futures are still open.
 
 ## Racing, cruising and power boats
 

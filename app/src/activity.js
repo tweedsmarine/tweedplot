@@ -111,7 +111,7 @@ async function copy(text, btn) {
 function card(title) {
   const el = document.createElement("div");
   el.className = "act-card";
-  el.innerHTML = `<div class="act-head" title="Drag to move the cards; double-click to put them back"><b class="act-title"></b><span class="grow"></span><button class="act-close" title="Close">✕</button></div>
+  el.innerHTML = `<div class="act-head" title="Drag to move the cards; double-click to put them back"><b class="act-title"></b><span class="grow"></span><button class="act-close" title="Hide the card (a job carries on)">✕</button></div>
     <div class="act-step"></div><div class="act-bar" hidden><div></div></div>
     <div class="act-result" hidden></div>
     <details class="act-details" hidden><summary>Details</summary><ul></ul></details>
@@ -141,7 +141,23 @@ export function start(title, { cancel = null, params = "" } = {}) {
   const cancelBtn = el.querySelector(".act-cancel");
   if (cancel) {
     cancelBtn.hidden = false;
-    cancelBtn.onclick = () => { cancelBtn.disabled = true; cancelBtn.textContent = "Stopping…"; cancel(id); };
+    // Cancel asks twice: the first press arms it ("Stop it?") for five seconds, so a press that
+    // meant the card's ✕ (hide) doesn't throw away a long download
+    let armTimer = 0;
+    cancelBtn.onclick = () => {
+      clearTimeout(armTimer);
+      if (!cancelBtn.dataset.armed) {
+        cancelBtn.dataset.armed = "1";
+        cancelBtn.textContent = "Stop it?";
+        cancelBtn.classList.add("act-armed");
+        armTimer = setTimeout(() => { delete cancelBtn.dataset.armed; cancelBtn.textContent = "Cancel"; cancelBtn.classList.remove("act-armed"); }, 5000);
+        return;
+      }
+      cancelBtn.disabled = true;
+      cancelBtn.classList.remove("act-armed");
+      cancelBtn.textContent = "Stopping…";
+      cancel(id);
+    };
   }
   step.textContent = "Starting…";
   const at = Date.now();

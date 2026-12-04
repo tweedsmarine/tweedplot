@@ -240,11 +240,14 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     }
   });
 
+  // the baud rate has a default; a UDP input's send-to address is only for sending (empty: listen only)
+  const OPTIONAL_FIELDS = new Set(["baudRate", "sendTo"]);
   function syncTransportFields() {
     for (const row of sourceForm.querySelectorAll("[data-nmea-transport]")) {
       const active = row.dataset.nmeaTransport === sourceType.value;
       row.hidden = !active;
-      for (const input of row.querySelectorAll("input, select")) input.required = active && input.name !== "baudRate";
+      // all of the chosen type's fields must be filled in, except those that can be left empty
+      for (const input of row.querySelectorAll("input, select")) input.required = active && !OPTIONAL_FIELDS.has(input.name);
     }
   }
   sourceType.addEventListener("change", syncTransportFields);

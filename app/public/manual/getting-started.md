@@ -10,19 +10,20 @@ The chart has the middle of the screen. Nothing is drawn over it: everything els
 
 **The top bar**, from the left:
 
-- **☰** opens the menu: the views, the drawers ({icon:weather} Weather and tides, {icon:course} Route, {icon:routing} Weather routing, {icon:fleet} Targets and fleets, {icon:library} Library, {icon:chart} Chart, {icon:inst} Data panel and instruments, {icon:alarms} Alarms), then {icon:manual} Manual, {icon:settings} Settings and About TweedPlot. A drawer opens beside the chart; **Esc** closes it. The **?** in a drawer's title bar opens the manual at that drawer.
+- **☰** opens the menu: the views, the drawers ({icon:weather} Weather and tides, {icon:course} Route, {icon:routing} Weather routing, {icon:fleet} Targets and fleets, {icon:library} Library, {icon:chart} Chart, {icon:inst} Data panel and instruments, {icon:alarms} Alarms, {icon:search} Search), then {icon:manual} Manual, {icon:settings} Settings and About TweedPlot. A drawer opens beside the chart; **Esc** closes it. The **?** in a drawer's title bar opens the manual at that drawer.
 - **The views**: {icon:view-nav} Navigation, {icon:view-plan} Planning, {icon:view-env} Environment and {icon:view-inst} Instruments. Hover one for its name; the one in use is underlined.
 - **Chart detail**: **Base**, **Standard** or **All**, as on an ECDIS. **Std** appears beside it when you are not on Standard, and puts it back in one press.
-- **The alerts**: the alert button in the top bar, with the number of alarms and warnings in force. Click it for the list, where **ACK** stops the sound.
-- **MOB** and **Event** (an event mark at the boat), and the anchor button if you turn it on (Settings › Display). They are in the top bar in every view.
-- **The colours**: the sun button opens day, dusk and night colours, and the brightness.
+- **The alerts**: the bell, with the number of alarms and warnings in force. Click it for the list, where **ACK** stops the sound.
+- **The colours**: the palette button opens the bright, day, dusk and night colours, and the brightness.
+- **Event** (an event mark at the boat) and the anchor button, if you turn it on in Settings › Display › **Anchor button beside MOB and Event**.
+- **MOB**, on its own beside the clock. MOB, Event and the anchor are in the top bar in every view.
 - **The clock**: the time in UTC. Local time is in the data panel.
 
 **The toolbar** runs down the left edge of the chart. Each button has a short label under its icon:
 
 - **Status**: {icon:north} **North** (north up), the live data light, {icon:live} **LIVE** or **PAUSED**, {icon:follow} **FOLLOW** or **FREE**. The live data light reads **DATA** when data is arriving, **QUIET** when the link is up but nothing has come for ten seconds, and **NO LINK** when there is no connection: click it for the connection settings.
-- **Tools**: {icon:ruler} **Ruler**, {icon:ebl} **EBL** (bearing line and range ring), **Record** (own soundings), **Readout** (the weather at the cursor), {icon:targets} **Targets** (the AIS target list), **Clear** (the track behind the boat), {icon:screenshot} **Capture** (a screenshot, saved to TweedPlot-Screenshots on the Desktop unless you choose another folder). In Fishing use there are also **Shoot**, **Haul** and **Sndgs** (your soundings as a seabed).
-- **Display**: **View** (switch views, or show the views without the chart) and {icon:side} **Right** (show or hide the data panel: **O**).
+- **Tools**: {icon:ruler} **Ruler**, {icon:ebl} **EBL** (bearing line and range ring), {icon:voyage} **Record** (records the voyage), **Readout** (the weather at the cursor), {icon:targets} **Targets** (the AIS target list), **Clear** (the track behind the boat), {icon:screenshot} **Capture** (a screenshot, saved to TweedPlot-Screenshots on the Desktop unless you choose another folder). In the Fishing use there are also **Shoot** and **Haul** (gear going in and coming up), {icon:rec} **Sndg rec** (record your own soundings) and {icon:soundings} **Sndgs** (your soundings as a seabed).
+- **Display**: **View** (switch views, or show a view without the chart), **Left** (show or hide the left panel, in Planning and Environment) and {icon:side} **Right** (show or hide the data panel: **O**).
 
 Hover any button for what it does. When the window is too short for all of them, scroll the toolbar.
 
@@ -31,6 +32,8 @@ Hover any button for what it does. When the window is too short for all of them,
 - **The status line**: LIVE, PAUSED or REPLAY, north up or turned, how the chart moves, and the scale. **✎** changes what the panel shows; **⟩** hides it to one line under the chart (**O**).
 - **Own ship**: heading, course and speed over the ground, speed through the water, depth, position and time. A reading that has stopped arriving says **STALE**.
 - **Sections that suit the view**: highway, route, sea, wind, own soundings, targets and so on. Click a section's name to open or close it.
+
+**The left panel**, in Planning and Environment only: the controls for that work. In Planning, the route plan and the chart time; in Environment, **Explore** (chart time, the loaded GRIBs, weather layers and filters) and **Get data** (downloads). **⟨** hides it; **Left** on the toolbar brings it back.
 
 **On the chart**: right-click for most things (move the boat, start a route, new mark, drop anchor, go to, meteogram, ruler…), and click a light, buoy, AIS target or area for its details.
 
@@ -63,7 +66,7 @@ TweedPlot never goes on the internet without asking: every download starts from 
 
 Your own depth soundings build up into a seabed, as on Olex or TimeZero.
 
-- **Record**: the toolbar button with a dot (**D** in any use). The dot turns red and counts while it records. Click again to stop.
+- **Sndg rec** on the toolbar (Fishing use), or **D** in any use. It shows switched on and counts while it records. Click again to stop. To have the button in every use, tick Settings › Display › **Record soundings button in every use**.
 - **Chart › Get data › Own soundings**: **Add my tracks** (the depths logged along your tracks), **Import PBG / XYZ…** (TimeZero files), colours, depth range, contours.
 - **Show them**: Chart › Layers › **Own soundings**, or **Sndgs** on the toolbar (Fishing use).
 - They're reduced to chart datum with the LINZ tides, and stay on this computer.
@@ -114,7 +117,7 @@ Your own depth soundings build up into a seabed, as on Olex or TimeZero.
 | F1 | Manual |
 | ? | Every key |
 | F2  F3  F4  F6 | Navigation, Planning, Instruments, Environment view |
-| W  R  G  L  C  I  A  S | Open a drawer: Weather and tides, Route, Weather routing, Library, Chart, Data panel and instruments, Alarms, Settings |
+| W  R  G  L  C  I  A  X  S | Open a drawer: Weather and tides, Route, Weather routing, Library, Chart, Data panel and instruments, Alarms, Search, Settings |
 | O | Show or hide the data panel |
 | B  /  F | Centre on the boat / follow it |
 | Space | Live or paused |

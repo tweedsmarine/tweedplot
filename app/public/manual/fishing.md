@@ -26,7 +26,7 @@ How to use TweedPlot's sea and weather tools to decide where to fish. The **Refe
 
 HYCOM's server is slow, especially for many time steps: a day's data can take a minute or two. Ask for a short forecast, every 3 or 6 hours, to keep it quick. Nothing is downloaded until you press Download, and the size estimate is shown first.
 
-**Several sources of the same thing are fine.** Load MUR and Himawari together and the Weather panel's Show list offers both, with a drop-down to pick which file feeds each layer.
+**Several sources of the same thing are fine.** Load MUR and Himawari together and **Weather layers and filters** offers both, with a drop-down to pick which file feeds each layer.
 
 ## The weather layers and filters
 
@@ -34,8 +34,8 @@ The **Environment** view (**F6**) shows the weather, with the **Weather layers a
 
 - The **time slider** moves everything together. Today's analyses are shown for a few days after their date, so your slider's "now" works for all of them.
 - The **colour bar with its three pointers** is your *filter*. For whatever layer is shaded, drag the outer pointers to the lowest and highest values you want and nothing outside them is coloured. Drag the middle pointer to your **target**: the colours run from the low limit to the target over the cool half and from the target to the high limit over the warm half, so the water you are after is always the same colour in the middle and has its own bold contour. The track refits around the selected range when you release a pointer; push an outer pointer to an edge to make room to widen it. **Fit** restores the full grid range at chart time; it then follows the range as chart time changes. Manually set limits stay fixed. Click a pointer's number to type a value. Each layer keeps its own filter.
-- **At the cursor** lists every value in the loaded files at the cursor: sea temperature, temperature at depth, salinity, chlorophyll, sea surface height, current speed and set, with the wind, waves and pressure. The rows are fixed, so it does not jump about as you move.
-- **Show on the chart** picks what is shaded; **Overlays** adds wind barbs, wave direction, current arrows, isobars, temperature breaks and contours.
+- **Readout** in the toolbar (**Q**) lists the values in the loaded files at the cursor, in a small panel over the chart: sea temperature, temperature at depth, salinity, chlorophyll, sea surface height, current speed and set, with the wind, waves and pressure. You choose the rows, and they stay put, so it does not jump about as you move.
+- **Showing** picks **Weather**, **Ocean** or **Seabed**, and the chips under it the layer that is shaded; **Overlays** adds wind barbs, wave direction, current arrows, isobars, temperature breaks and contours.
 - **Presets** keep a set of choices: *Fishing* (sea temperature, current arrows, contours, temperature breaks), *Passage* and *Anchorage*. **Save…** keeps your own.
 
 ## Reading each layer
@@ -49,7 +49,7 @@ Many fish and the bait they eat gather where water masses meet. A **temperature 
 - Narrow the filter around the temperature you are looking for (a few degrees wide, with the target in the middle) so the colours spread out and the break stands out. A wide filter makes everything look similar.
 - A break that *moves* is as interesting as one that sits still. Step the slider through the days: breaks pushed against a coast or against an eddy often hold fish longer.
 - Compare MUR and Himawari. If they agree, trust the pattern. If Himawari is warmer in the afternoon on a calm day, that is the sun on the skin, not the water.
-- **Which product to trust where you fish:** Environment › Explore › Weather layers and filters › Compare GRIBs › **Sea temp v boat…** scores every sea temperature product (MUR, ACSPO, Geo-Polar, HYCOM, Copernicus) against the water temperature your boat logged along its tracks. See Reference › Sea temp v boat.
+- **Which product to trust where you fish:** Weather and tides › Advanced display and verification › **Sea temp v boat…** scores every sea temperature product (MUR, ACSPO, Geo-Polar, HYCOM, Copernicus) against the water temperature your boat logged along its tracks. See Reference › Sea temp v boat.
 
 ### Cold water at depth
 
@@ -77,7 +77,7 @@ Sea surface height (SSH) is how high the sea surface stands above its long-term 
 - A **red, rounded patch** is a high in the sea surface: a **warm-core eddy**. In the Southern Hemisphere it turns anticlockwise. It pushes warm water deeper, and its edge is a good place to look.
 - A **blue, rounded patch** is a low: a **cold-core eddy**, which pulls cold, nutrient-rich water up. Its rim and the water around it are often more productive.
 - **Currents run along the contours of the surface height.** In the Southern Hemisphere the higher water is on the *left* of the flow looking downstream; in the Northern Hemisphere it is on the right. A steep change in SSH between blue and red is a strong current.
-- Eddies drift slowly, so a pattern in SSH can be trusted for days ahead. Overlay SSH with sea temperature (switch between them in the Weather panel, or use the cursor readout) to see whether the eddy has a warm or cold core.
+- Eddies drift slowly, so a pattern in SSH can be trusted for days ahead. Overlay SSH with sea temperature (switch between them in **Weather layers and filters**, or use the cursor readout) to see whether the eddy has a warm or cold core.
 - Values are small. A change of 0.3 m across an eddy is strong. The model's resolution is about 9 km, so it cannot show small eddies.
 
 ### Currents
@@ -128,7 +128,7 @@ Fresher water is lighter and floats on saltier. Its edge is a **salinity front**
 
 **Afterwards**
 
-- Save the trip in the library. Your own soundings (Chart › Get data › Own soundings) build a seabed picture of your fishing grounds, coloured by depth, that you can show or hide with the seabed button.
+- Save the trip in the library. Your own soundings (Chart › Get data › Own soundings) build a seabed picture of your fishing grounds, coloured by depth, that you can show or hide with **Sndgs** on the toolbar (or Chart › Layers › Own soundings).
 - Come back and compare the chart's picture with where the fish were. This is how you learn what each layer means for *your* fishery.
 
 ## Worked examples

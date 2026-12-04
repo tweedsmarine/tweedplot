@@ -11,7 +11,7 @@ import { onSettled } from "./settle.js";
 import { hoverCursor } from "./hover.js";
 
 const MAGENTA = "#b5359a";
-const MINZOOM = 9;
+const MINZOOM = 10; // about 1:400,000 in NZ: further out the diamonds crowded the chart
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 /** Images: "tsd:<letter>" the chart's tidal diamond; "tsa" the predicted stream (pointing

@@ -84,7 +84,14 @@ export function createInfoBox(map, kind, { title = "", width = 340, height = 320
   // the corner handle (CSS resize) changes the size: keep it
   let sizing = null, dragging = false;
   // only a drag of the corner is the person's choice of size; a box that is short because its content is must not be remembered as short
-  el.addEventListener("pointerdown", (e) => { if (e.target.closest(".fw-rsz")) dragging = true; }, true);
+  // the max-height place() sets (the last dragged height) would stop the corner from making the box taller:
+  // lift it to the chart's height for the drag (this runs before floatResize reads it)
+  el.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest(".fw-rsz")) return;
+    dragging = true;
+    el.style.height = `${el.offsetHeight}px`; // no jump to the content's full height
+    el.style.maxHeight = `${Math.max(st.h, area().height - 16)}px`;
+  }, true);
   window.addEventListener("pointerup", () => { dragging = false; }, true);
   window.addEventListener("pointercancel", () => { dragging = false; }, true);
   new ResizeObserver(() => {

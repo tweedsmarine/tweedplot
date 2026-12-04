@@ -171,7 +171,11 @@ export function setupOwnStatus(el, { inst, skyEl = null }) {
     const ctx = inst.ctx();
     const hasPos = ctx.v?.lat != null && ctx.v?.lon != null;
     const stale = ctx.positionAt == null || Date.now() - ctx.positionAt > 10000;
-    const g = gnssState({ ...q, hasPos, stale });
+    // paused (planning): the boat is where it was put, not where a receiver says
+    const g = ctx.paused
+      ? { level: "none", parts: ["Plotting paused"], short: ["Paused · boat placed by hand"],
+          why: ["Plotting is paused (planning): the boat stays where you put it, and the readings are cleared until you go live again"] }
+      : gnssState({ ...q, hasPos, stale });
     const datumNote = q.datum ? "" : "\nDatum: WGS 84 assumed (the GPS doesn't report its datum, NMEA DTM)";
     const gTitle = (g.why.length ? g.why.join("\n") : "Position quality good") + datumNote;
     const now = Date.now();

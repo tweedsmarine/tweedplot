@@ -1,41 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" role="img" aria-label="The screen: the top bar across the window; below it the drawer, the toolbar, the chart and the data panel side by side, the dock under the chart, so nothing covers the chart" font-size="13">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" role="img" aria-label="The screen: the top bar across the window; below it the drawer, the left panel (Planning and Environment), the toolbar, the chart and the data panel side by side, the dock under the chart, so nothing covers the chart" font-size="13" xmlns:c2pa="http://c2pa.org/manifest">
 <text x="24" y="26" font-size="15" font-weight="600" fill="var(--cds-text-primary)">Nothing covers the chart: everything else sits round it</text>
 <g>
 <rect x="24" y="40" width="712" height="46" rx="6" fill="var(--cds-chart-reference-tint)" stroke="var(--cds-chart-axis)" stroke-width="1.25"/>
 <text x="36" y="59" font-weight="600" fill="var(--cds-text-primary)">Top bar</text>
 <text x="36" y="77" font-size="11" fill="var(--cds-text-primary)">☰ menu · views · Base / Standard / All · Std</text>
-<text x="724" y="59" text-anchor="end" font-size="11" fill="var(--cds-text-primary)">alerts · MOB · Drop · anchor · colours · UTC clock</text>
-<text x="724" y="77" text-anchor="end" font-size="11" fill="var(--cds-text-primary)">(MOB, Drop and the anchor in every view)</text>
+<text x="724" y="59" text-anchor="end" font-size="11" fill="var(--cds-text-primary)">alerts · colours · Event · anchor · MOB · UTC clock</text>
+<text x="724" y="77" text-anchor="end" font-size="11" fill="var(--cds-text-primary)">(MOB, Event and the anchor in every view)</text>
 </g>
 <g>
-<rect x="24" y="94" width="132" height="382" rx="6" fill="none" stroke="var(--cds-chart-axis)" stroke-width="1.25" stroke-dasharray="5 4"/>
-<text x="90" y="116" text-anchor="middle" font-weight="600" fill="var(--cds-text-primary)">Drawer</text>
-<text x="90" y="138" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">opened from ☰</text>
-<text x="90" y="154" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">or its key</text>
-<text x="90" y="178" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Weather and tides</text>
-<text x="90" y="194" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Route</text>
-<text x="90" y="210" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Weather routing</text>
-<text x="90" y="226" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Targets and fleets</text>
-<text x="90" y="242" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Library · Chart</text>
-<text x="90" y="258" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Data panel and</text>
-<text x="90" y="274" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">instruments · Alarms</text>
-<text x="90" y="306" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">when open:</text>
-<text x="90" y="322" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">the chart narrows</text>
+<rect x="24" y="94" width="112" height="382" rx="6" fill="none" stroke="var(--cds-chart-axis)" stroke-width="1.25" stroke-dasharray="5 4"/>
+<text x="80" y="116" text-anchor="middle" font-weight="600" fill="var(--cds-text-primary)">Drawer</text>
+<text x="80" y="138" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">opened from ☰</text>
+<text x="80" y="154" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">or its key</text>
+<text x="80" y="178" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Weather and tides</text>
+<text x="80" y="194" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Route</text>
+<text x="80" y="210" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Weather routing</text>
+<text x="80" y="226" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Targets and fleets</text>
+<text x="80" y="242" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Library · Chart</text>
+<text x="80" y="258" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Data panel and</text>
+<text x="80" y="274" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">instruments</text>
+<text x="80" y="290" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Alarms · Search</text>
+<text x="80" y="322" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">when open:</text>
+<text x="80" y="338" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">the chart narrows</text>
 </g>
 <g>
-<rect x="162" y="94" width="40" height="382" rx="6" fill="var(--cds-chart-reference-tint)" stroke="var(--cds-chart-axis)" stroke-width="1.25"/>
-<text x="182" y="285" text-anchor="middle" font-weight="600" fill="var(--cds-text-primary)" transform="rotate(-90 182 285)">Toolbar</text>
+<rect x="142" y="94" width="112" height="382" rx="6" fill="none" stroke="var(--cds-chart-axis)" stroke-width="1.25" stroke-dasharray="5 4"/>
+<text x="198" y="116" text-anchor="middle" font-weight="600" fill="var(--cds-text-primary)">Left panel</text>
+<text x="198" y="138" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Planning and</text>
+<text x="198" y="154" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Environment only</text>
+<text x="198" y="178" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Planning:</text>
+<text x="198" y="194" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">chart time,</text>
+<text x="198" y="210" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">the route plan</text>
+<text x="198" y="234" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Environment:</text>
+<text x="198" y="250" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Explore · Get data</text>
+<text x="198" y="266" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">weather layers</text>
+<text x="198" y="282" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">and filters</text>
+<text x="198" y="322" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">⟨ hides it;</text>
+<text x="198" y="338" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Left shows it</text>
 </g>
 <g>
-<rect x="208" y="94" width="350" height="290" rx="6" fill="none" stroke="var(--cds-chart-axis)" stroke-width="1.25"/>
-<text x="383" y="230" text-anchor="middle" font-size="15" font-weight="600" fill="var(--cds-text-primary)">Chart</text>
-<text x="383" y="252" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">right-click for the chart menu</text>
-<text x="383" y="268" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">info windows and cards come and go</text>
+<rect x="260" y="94" width="36" height="382" rx="6" fill="var(--cds-chart-reference-tint)" stroke="var(--cds-chart-axis)" stroke-width="1.25"/>
+<text x="278" y="285" text-anchor="middle" font-weight="600" fill="var(--cds-text-primary)" transform="rotate(-90 278 285)">Toolbar</text>
 </g>
 <g>
-<rect x="208" y="390" width="350" height="86" rx="6" fill="none" stroke="var(--cds-chart-axis)" stroke-width="1.25" stroke-dasharray="5 4"/>
-<text x="383" y="426" text-anchor="middle" font-weight="600" fill="var(--cds-text-primary)">Dock</text>
-<text x="383" y="446" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">weather on route, meteogram, gates… (when open)</text>
+<rect x="302" y="94" width="256" height="290" rx="6" fill="none" stroke="var(--cds-chart-axis)" stroke-width="1.25"/>
+<text x="430" y="230" text-anchor="middle" font-size="15" font-weight="600" fill="var(--cds-text-primary)">Chart</text>
+<text x="430" y="252" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">right-click for the chart menu</text>
+<text x="430" y="268" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">info windows and cards come and go</text>
+</g>
+<g>
+<rect x="302" y="390" width="256" height="86" rx="6" fill="none" stroke="var(--cds-chart-axis)" stroke-width="1.25" stroke-dasharray="5 4"/>
+<text x="430" y="426" text-anchor="middle" font-weight="600" fill="var(--cds-text-primary)">Dock</text>
+<text x="430" y="446" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">weather on route, meteogram,</text>
+<text x="430" y="462" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">gates… (when open)</text>
 </g>
 <g>
 <rect x="564" y="94" width="172" height="382" rx="6" fill="var(--cds-chart-reference-tint)" stroke="var(--cds-chart-axis)" stroke-width="1.25"/>
@@ -45,13 +62,11 @@
 <text x="650" y="182" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">HDG COG SOG STW</text>
 <text x="650" y="198" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">depth, position</text>
 <text x="650" y="214" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">local and UTC time</text>
-<text x="650" y="242" text-anchor="middle" font-size="11" font-weight="600" fill="var(--cds-text-primary)">Sections for the view</text>
-<text x="650" y="258" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">and Use (✎)</text>
-<text x="650" y="274" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Highway, route, sea,</text>
-<text x="650" y="290" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">wind, targets…</text>
-<text x="650" y="306" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Planning: the plan,</text>
-<text x="650" y="322" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">forecast at the cursor</text>
-<text x="650" y="438" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Cursor readout</text>
-<text x="650" y="458" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Alerts line</text>
+<text x="650" y="234" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">position quality and inputs</text>
+<text x="650" y="262" text-anchor="middle" font-size="11" font-weight="600" fill="var(--cds-text-primary)">Sections for the view</text>
+<text x="650" y="278" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">and Use (✎)</text>
+<text x="650" y="294" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Highway, route, sea,</text>
+<text x="650" y="310" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">wind, targets…</text>
+<text x="650" y="458" text-anchor="middle" font-size="11" fill="var(--cds-text-primary)">Cursor readout</text>
 </g>
-</svg>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo2NjJlZGRmMi04NzQ4LTRjMjYtOTk0OS0yZjIwNDI3NGZiY2YAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaK1Jpr6401qCYEbHvo5YTugAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDowYjlhNzZhZi1iZThhLTRkODItYTFjZC04MDA5OTUxZmE1ZmRscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNov6EoPym1XCLCEnFBhywmKgAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggY9F7rglvgGPio8PExc32OyYuL9gEygm9Sc9ulrwwVwWkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaAlEpWGYi+vg5g3hWkPyJ3MAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIBYYTkRXZfM7rgDMFnShlAftmLlBzTgRBQ1BXPxBeu9QZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GRvoZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjY2MmVkZGYyLTg3NDgtNGMyNi05OTQ5LTJmMjA0Mjc0ZmJjZi9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmJhMzEyYWQ5LTFiZmItNDhlMy1hMzNkLWVhNmYwM2MxOTc1N3JjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCBj0XuuCW+AY+Kjw8TFzfY7Ji4v2ATKCb1Jz26WvDBXBaJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFgggwmNyeEcXGsHCmql5z8eeTJL4JHXl3X7NkO2dINNl7aiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggeGItUbNLHY6YCyobvQzy5MlOZQ5yQvhw5tg5QG+/N/F0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQKC/PbuBGngk3v+Ie6yKZpuZ/cu4v4AwQOomiMaEWqsWxEBdhkVnEUT98AZNrqOwaarsHwTS2zj7v5sJd5V1Y3o=</c2pa:manifest></metadata></svg>

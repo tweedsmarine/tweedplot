@@ -597,6 +597,21 @@ html[data-view="nmea"] #nmea-monitor-window .nmea-variable-grid { grid-template-
 .tide-pop table.ext { border-collapse: collapse; margin: 4px 0; }
 .tide-pop table.ext td { padding: 1px 10px 1px 0; }
 .tide-pop .nav button { flex: none; width: auto; }
+.tide-pop svg .night { fill: color-mix(in srgb, var(--element-neutral-color) 16%, transparent); }
+.tide-pop svg .twi { fill: color-mix(in srgb, var(--element-neutral-color) 7%, transparent); }
+.tide-pop h4 { margin-top: 6px; }
+.tide-pop table.sm { border-collapse: collapse; margin: 2px 0 4px; }
+.tide-pop table.sm td { padding: 1px 10px 1px 0; vertical-align: top; }
+.tide-pop table.sm td:first-child { color: var(--quiet); white-space: nowrap; width: 1%; }
+.tide-pop table.sm { width: 100%; }
+.tide-pop table.sm tr td.moon-ph { text-align: center; padding: 6px 0 4px; color: inherit; white-space: normal; width: auto; }
+.tide-pop .moon-disc { flex: none; }
+/* fixed size: the rule above that stretches the tide curve to the window's width must not stretch the moon */
+.info-box .tide-pop svg.moon-disc { width: 72px; height: 72px; display: block; margin: 0 auto 4px; }
+.tide-pop .moon-disc .dark { fill: color-mix(in srgb, var(--element-neutral-color) 55%, transparent); }
+.tide-pop .moon-disc .lit { fill: #f3efd8; }
+html:is([data-palette="dusk"], [data-palette="iho-night"], [data-palette^="night"]) .tide-pop .moon-disc .lit { fill: var(--ink); }
+.tide-pop .moon-disc .rim { fill: none; stroke: var(--element-neutral-color); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 
 /* tracks list */
 #lib-tracks li .swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
@@ -1291,6 +1306,7 @@ html.no-map #zoom-btns { display: none; }
 .act-details ul { margin: 4px 0 0 0; padding-left: 18px; max-height: 160px; overflow: auto; font-size: 12px; }
 .act-buttons { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
 .act-buttons button { flex: none; width: auto; padding: 3px 10px; font-size: 12px; }
+.act-buttons button.act-armed { color: var(--tp-warning-ink); font-weight: 600; } /* Cancel asked once: "Stop it?" */
 .act-buttons:not(:has(button:not([hidden]))) { display: none; }
 .act-log { max-height: 260px; overflow: auto; font-size: 11px; white-space: pre-wrap; background: rgba(0,0,0,.04); border-radius: 4px; padding: 6px; }
 .sys-info { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; font-size: 12px; }

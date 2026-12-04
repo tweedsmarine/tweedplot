@@ -687,6 +687,22 @@ impl ChartStore {
         let topo = z >= band_minzoom(0) && self.has_topo50();
         let res = coast::res_for_zoom(z, coast::LAND_DETAIL.load(std::sync::atomic::Ordering::Relaxed));
         let mut wcoast = Layer::new("wcoast");
+        // the world coastline is only for where no chart is drawn: cut out the coverage of
+        // the charts shown at this zoom, or its coarse line shows through them. From
+        // WORLD_CUT_ZOOM, as for the world land: further out a tile would merge and cut against
+        // hundreds of cells, and the coarseness doesn't show
+        let chart_cover = if z < WORLD_CUT_ZOOM {
+            None
+        } else {
+            let mut v: Vec<u8> = bands.iter().filter(|t| t.kind == Kind::DepthArea && t.band > 0).map(|t| t.band).collect();
+            v.sort();
+            v.dedup();
+            if v.is_empty() {
+                None
+            } else {
+                self.cover_in(&v, bbox)
+            }
+        };
         let mut world_land: Vec<Vec<[i32; 2]>> = Vec::new();
         let mut lakes: Vec<Vec<[i32; 2]>> = Vec::new();
         let mut lake_islands: Vec<Vec<[i32; 2]>> = Vec::new();
@@ -708,8 +724,17 @@ impl ChartStore {
                             _ => world_land.extend(r),
                         }
                     }
-                } else if let Some(tg) = tp.lines(&g) {
-                    wcoast.add(&tg, &[]);
+                } else {
+                    let g = match &chart_cover {
+                        None => g,
+                        Some(c) => match features::cut_outside(&g, c) {
+                            Some(g) => g,
+                            None => return,
+                        },
+                    };
+                    if let Some(tg) = tp.lines(&g) {
+                        wcoast.add(&tg, &[]);
+                    }
                 }
             });
         }
