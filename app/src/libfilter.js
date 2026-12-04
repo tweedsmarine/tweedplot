@@ -169,7 +169,7 @@ const isOn = (key) => (key === "months" ? state.months?.length > 0 : key === "da
 
 export function render() {
   if (!bar) return;
-  bar.innerHTML = `<span class="lf-head" title="These filters apply to every tab and to the chart. Routes and barriers aren't filtered by date">Whole library</span>`;
+  bar.innerHTML = `<span class="lf-head" title="These filters apply to every tab and to the chart. Routes and barriers aren't filtered by date">Whole library filters</span>`;
   const sv = document.createElement("button");
   sv.className = "ll-chip ll-saved-chip";
   sv.title = "Saved filters: use one (in every tab at once), or save the filters set now with a name";

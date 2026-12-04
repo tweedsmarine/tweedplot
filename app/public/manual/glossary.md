@@ -9,7 +9,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Air draft | The height of the boat's highest point above the waterline, for bridges and overhead cables |
 | AIS | Automatic Identification System: ships and some buoys broadcast their identity, position, course and speed by VHF radio |
 | AIS-SART, EPIRB-AIS, MOB device | Distress transmitters that show on AIS: a search and rescue transmitter, an emergency position-indicating radio beacon with AIS, and a personal man-overboard beacon |
-| Alerts | The box at the bottom of the data panel where alarms, warnings and cautions appear |
+| Alerts | The alarms, warnings and cautions in force: counted on the alert button in the top bar, which opens their list |
 | Analysis | A model's best estimate of the weather at the start of a run, built from observations |
 | Apparent wind (AWA, AWS) | The wind felt on the moving boat: true wind combined with the boat's own motion |
 | Arrival radius | How close counts as reaching a mark |
@@ -27,23 +27,27 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Cell permit | The key, bought from a chart supplier, that unlocks one encrypted ENC cell for one system until its expiry date |
 | Chart datum | The level charted depths are measured from, close to the lowest tide |
 | Chlorophyll-a | The green pigment of plankton, measured from satellites; it shows where the sea is productive |
+| Civil twilight | The time between sunset and the sun reaching 6° below the horizon (and the same before sunrise): the horizon and the brightest stars and planets are visible |
 | Class A, class B, class B+ | The kinds of AIS transponder: class A on ships (most power, most often), class B on small craft, and B+ (SOTDMA) between the two |
 | Clearing bearing | A bearing line from a mark that you steer not more or not less than, to keep clear of a danger; labelled in true and magnetic |
 | COG, SOG | Course and speed over the ground (from GPS) |
 | Contiguous zone | The belt from 12 to 24 NM off the baseline where a state can enforce customs, immigration and similar laws |
 | Course vector | The line ahead of a target or the boat showing where it will be after a set time at its present course and speed over the ground |
 | CPA, TCPA | Closest point of approach: how close another vessel will pass if neither alters; time to CPA: how long until then |
+| CSP | Commence search point: where a search pattern starts, when it doesn't start at the datum |
 | CSV | A text table with values separated by commas or semicolons (polar files) |
 | CTS | Course to steer: the heading that brings the boat back to, and along, the leg |
 | Damping | Averaging a reading over a few seconds to steady it |
-| Data panel | The column of readings beside the chart: status, own ship, the readings for the view, the cursor and the alerts |
+| Data panel | The column of readings beside the chart: status, own ship, the readings for the view and the cursor |
+| Datum (search) | The most probable position of what is being searched for, moved on for its drift since it was there |
 | Day shape | A black ball, cone, cylinder or diamond hoisted by day to show a vessel's status (at anchor, not under command, fishing...); TweedPlot shows the matching shape beside an AIS target |
+| Deep contour | With four depth shades, the depth beyond which water is drawn white: often about twice the draft |
 | Depth package | A file (.tpdepth) of LINZ survey depths prepared by Tweedsmarine for one region or the whole country |
 | DGPS, RTK | More accurate kinds of satellite fix: differential GPS (corrected, about a metre) and real-time kinematic (centimetres) |
 | Display base | The part of the chart an ECDIS never lets you remove: coastline, the safety contour, dangers, and the scale and north arrow |
 | Display category | How much of the chart an ECDIS shows: Base (the minimum, never reduced), Standard, or All |
 | Dock | The wide panel under the chart for tables and graphs |
-| Drawer | The panel that opens beside the rail when you click one of its icons |
+| Drawer | The panel that opens at the left of the chart when you choose it from ☰ in the top bar |
 | EBL, VRM | Electronic bearing line and variable range marker: a bearing line and a range ring from the boat (or another point), as on a radar |
 | ECDIS | Electronic Chart Display and Information System: the type-approved chart system ships carry in place of paper charts. TweedPlot follows its conventions but is not one |
 | ECMWF | European Centre for Medium-Range Weather Forecasts; its main model is the IFS |
@@ -54,6 +58,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Ensemble | Many runs of one model from slightly different starts; their spread shows the forecast's uncertainty |
 | ETA, TTG | Estimated time of arrival; time to go |
 | ETOPO | NOAA's world relief model, used for depth shading away from New Zealand |
+| Event mark | A mark at the boat's position, stamped with the time, from the **Event** button (or **E**): an ECDIS's event mark (IMO SN.1/Circ.243: a square with a diagonal). Saved in the Library group "Event marks". Not the fishing log's events |
 | Exchange set | The folder (ENC_ROOT and its catalogue) in which ENC cells and their updates are delivered |
 | Failover | Changing automatically to another source of data when the one in use goes quiet |
 | Fetch | The distance of open water the wind blows over, which limits wave growth |
@@ -94,6 +99,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Light sector | The arc over which a light shows one colour, or is hidden |
 | LINZ | Land Information New Zealand, the national hydrographic authority and source of the open chart data |
 | Live NMEA data | The monitor under Settings › Diagnostics that shows raw NMEA 0183 sentences as they arrive; it can also be opened in a separate window from Settings › Connections |
+| Look-ahead zone | The water the boat will cover in the next few minutes on its predicted track, checked against the chart for the safety contour, land, dangers and charted areas; an ECDIS calls it the safety frame or anti-grounding cone |
 | Lost target | An AIS target not heard for a while, shown crossed through at its last known position |
 | Magnetic variation (VAR) | The angle between true and magnetic north, east positive; from the World Magnetic Model or the chart's charted value |
 | Mātaitai | A customary fishing reserve set up for tangata whenua, closed to commercial fishing |
@@ -101,8 +107,10 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | MMSI | Maritime Mobile Service Identity: the nine-digit number that identifies a vessel's radio and AIS |
 | MOB | Man overboard |
 | Monitor window | A second TweedPlot window for another screen, showing any view |
+| Moon phase, age | How much of the moon is lit (new, crescent, first quarter, gibbous, full, last quarter) and the days since the last new moon. The phase sets springs and neaps |
 | Multibeam | A sonar that measures a swath of depths across the track, used for hydrographic surveys |
 | MUR | A daily analysis of sea surface temperature from all the satellites, at about 1 km, from NASA |
+| Nautical twilight | The time while the sun is between 6° and 12° below the horizon: the horizon fades from view by its end; star sights are taken in the twilight between this and civil twilight |
 | NDBC, METAR | NOAA's National Data Buoy Center, the source of buoy observations; the standard airport weather report |
 | NIWA | New Zealand's National Institute of Water and Atmospheric Research; publishes the 250 m bathymetry of the region |
 | NMEA 0183 | The long-standing serial standard for marine instrument data (sentences such as $GPRMC) |
@@ -118,7 +126,6 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Polar | A table of boat speed against true wind angle and speed |
 | Prohibition, restriction | In MPI's rules: a prohibition closes an area to a fishing method (or all fishing); a restriction only limits it |
 | Protected library (.tplib) | A library file locked with a passphrase, for sharing marks and tracks |
-| Rail | The column of icons down the left edge of the window; each opens a drawer |
 | Range rings | Circles at set distances round the boat or a mark |
 | Rate of turn | How fast a ship is turning, in degrees a minute, sent by class A AIS |
 | Relative motion (RM), true motion (TM) | RM: the boat stays put on the screen and the chart moves under it (Follow on). TM: the chart stays put and the boat moves across it |
@@ -132,7 +139,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | S-52, S-57, S-63 | IHO standards: how charts are drawn on screen; the official vector chart format; and its encryption and licensing scheme |
 | SA key | The IHO Scheme Administrator's key, which proves that encrypted chart cells come from an approved data server |
 | Safety contour | The depth contour drawn bold, separating water too shallow for the boat |
-| Safety depth | The least depth the boat will route through: draft plus margins |
+| Safety depth | The depth that decides whether a spot sounding is drawn bold (as deep or shallower) or grey; in TweedPlot also the least depth the boat will route through and the shallow alarm's depth. Usually the same as the safety contour |
 | Sag ratio | When shooting a longline, the boat's speed over the line shooter's speed: below 1 the line goes out slack and fishes deeper |
 | Saildocs | A free service that emails GRIB files in reply to a request email |
 | Scale band | The range of scales a chart is made for: overview, general, coastal, approach, harbour, berthing |
@@ -140,8 +147,10 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Scope | The length of chain or rode let out when anchored |
 | Sea ice concentration | How much of the sea is covered by ice, in per cent (ice charts use tenths). From a satellite's microwave radiometer it is an average over a cell a few kilometres across: it does not show icebergs or growlers |
 | Sea surface height | The height of the sea surface above its long-term mean, with the tide left out; its slopes show eddies and currents |
+| Search pattern | A standard way of covering water to find something (IAMSAR): expanding square, sector, parallel sweep, creeping line, trackline |
 | Seat | One of the (up to three) computers on a vessel covered by its encrypted-chart licence |
 | Secondary port | A place whose tides are worked out from a standard port's by time and height differences |
+| Shallow contour | With four depth shades, the depth below which water is drawn darkest blue: usually the draft |
 | Signal K | An open standard and server that collects boat instrument data and shares it with apps |
 | Slack water | The short period around the turn of the tide when the stream is weakest |
 | Sleeping target | An AIS target that is slow or far away, drawn small or hidden to keep the chart clear |
@@ -149,7 +158,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Snood | The short line carrying one hook on a longline |
 | Soak | How long fishing gear was in the water between the shot and the haul |
 | Springs, neaps | The tides of greatest range (around new and full moon) and of least range (around the quarters); streams run fastest at springs |
-| Standard display | The Standard display category with light sectors, names and soundings: the chart to come back to, one press away (**Standard** at the top of the data panel) |
+| Standard display | The Standard display category with light sectors, names and soundings: the chart to come back to, one press away (**Std** beside the chart detail in the top bar) |
 | Standard port | A port with its own full tide predictions |
 | Statistical area | A numbered area used for reporting where fish were caught |
 | Status line | The top line of the data panel: the view, live or paused, the chart's orientation and motion, and the scale |
@@ -160,8 +169,10 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | Territorial sea | The sea within 12 NM of the baseline, part of the country |
 | TimeZero | A commercial chart plotter program; TweedPlot imports its marks, routes, tracks and personal bathymetry |
 | Toolbar | The strip of buttons down the chart's left edge |
+| Top bar | The bar across the top of the window: ☰ (the drawers), the views, the clock, the alerts, Event and MOB |
 | Topo50 | LINZ's 1:50,000 topographic map series, the source of the detailed coastline and the sheet layout of the high-resolution depths |
 | Tp | Peak wave period: the period of the most energetic waves |
+| Track spacing | In a search pattern, the distance between legs: how far either side the object would be seen, halved in poor conditions |
 | Transducer depth | How far below the waterline the depth sounder's transducer is; added to its reading to give the depth of water |
 | Trend line | The thin line under a reading in the data panel showing its last three hours |
 | Trip | A period at sea in the library; the marks and tracks made in that time belong to it |
@@ -171,7 +182,7 @@ Terms and abbreviations used in TweedPlot and in this manual.
 | UTC, Z | Coordinated Universal Time; weather model times are given in UTC ("12Z") |
 | View | An arrangement of the screen: Navigation, Planning or Instruments |
 | VMC, VMG | Speed made good towards the mark (course), or directly upwind or downwind |
-| Watchdog | The time after which a silenced alarm sounds again if its cause still lasts |
+| Watchdog | The time after which an acknowledged alarm sounds again if its cause still lasts |
 | Waypoint | A position on a route; in TweedPlot, a mark used as one |
 | WMM | World Magnetic Model (WMM2025): the standard model of the Earth's magnetic field, used for variation anywhere |
 | XTE | Cross-track error: how far the boat is off the line between marks |

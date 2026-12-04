@@ -14,6 +14,11 @@
 //!
 //! Within a stream, a fix whose UTC time goes backwards is dropped: that is another receiver, a
 //! second or so behind, that happens to format its sentences the same way.
+//!
+//! A sentence that says which device sent it (an NMEA 0183 v4 TAG block's source, as TweedPlot's
+//! NMEA 2000 input puts on each GPS receiver's sentences) needs no fingerprint: its stream is that
+//! source. Its VTG goes with it exactly, and its other sentences (GSA, GSV, ZDA …) are left out
+//! too while another receiver is in use, so the satellites and DOPs are those of the one in use.
 
 use crate::Sentence;
 use serde::Serialize;
@@ -39,6 +44,8 @@ struct Stream {
     /// Since when this stream has been better than the one in use (auto mode).
     better_since: Option<f64>,
     backwards: u64,
+    /// The TAG block source, when the stream is one.
+    source: Option<String>,
 }
 
 impl Stream {
@@ -76,6 +83,9 @@ pub struct StreamSummary {
     pub lon: Option<f64>,
     /// Fixes dropped because their time went backwards.
     pub backwards: u64,
+    /// The device's TAG block source ("N2K36"), when the stream is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// What [`FixStreams::accept`] decided about a sentence.
@@ -130,6 +140,18 @@ fn rank_from_mode(m: &str) -> Option<u8> {
         'N' | 'V' | 'S' | 'M' => 0,
         _ => return None,
     })
+}
+
+/// A TAG block source in words, for TweedPlot's NMEA 2000 input's keys: "N2K@36" is "NMEA 2000
+/// address 36", "N2K-0F0D4A7B" "NMEA 2000 device 0F0D4A7B" (the page shows the device's name).
+pub fn source_name(source: &str) -> String {
+    if let Some(address) = source.strip_prefix("N2K@") {
+        format!("NMEA 2000 address {address}")
+    } else if let Some(id) = source.strip_prefix("N2K-") {
+        format!("NMEA 2000 device {id}")
+    } else {
+        source.to_owned()
+    }
 }
 
 pub fn quality_name(rank: Option<u8>) -> &'static str {
@@ -218,13 +240,11 @@ impl FixStreams {
         self.streams.iter().find(|s| s.key == key).map_or_else(
             || key.to_owned(),
             |s| {
-                format!(
-                    "GPS {} ({}, {} decimals{})",
-                    s.letter,
-                    s.talker,
-                    s.lat_decimals,
-                    if s.quality.is_some() { format!(", {}", quality_name(s.quality)) } else { String::new() }
-                )
+                let what = match &s.source {
+                    Some(source) => source_name(source),
+                    None => format!("{}, {} decimals", s.talker, s.lat_decimals),
+                };
+                format!("GPS {} ({what}{})", s.letter, if s.quality.is_some() { format!(", {}", quality_name(s.quality)) } else { String::new() })
             },
         )
     }
@@ -232,13 +252,20 @@ impl FixStreams {
     /// Decide about one sentence heard at `now` (seconds, any steady clock).
     pub fn accept(&mut self, s: &Sentence, now: f64) -> Verdict {
         self.last = None;
+        if let Some(source) = s.source.as_deref().filter(|_| fix_of(s).is_none()) {
+            // a tagged sentence that isn't a fix (VTG, GSA, GSV …): its receiver's
+            return self.accept_tagged(source);
+        }
         if s.formatter == "VTG" {
             return self.accept_vtg(s, now);
         }
         let Some((time, lat, ns, lon, ew, rank, hdop, sats)) = fix_of(s) else {
             return Verdict::Use;
         };
-        let key = format!("{}-{}-{}", s.talker, decimals(lat), decimals(time));
+        let key = match &s.source {
+            Some(source) => source.clone(),
+            None => format!("{}-{}-{}", s.talker, decimals(lat), decimals(time)),
+        };
         self.streams.retain(|st| now - st.last_seen <= Self::FORGET_AFTER);
         let index = match self.streams.iter().position(|st| st.key == key) {
             Some(i) => i,
@@ -261,6 +288,7 @@ impl FixStreams {
                     lon: None,
                     better_since: None,
                     backwards: 0,
+                    source: s.source.clone(),
                 });
                 self.streams.len() - 1
             }
@@ -299,6 +327,19 @@ impl FixStreams {
             Verdict::Use
         } else {
             Verdict::Ignore
+        }
+    }
+
+    /// A tagged sentence that isn't a fix: used unless its receiver is known and another is in use.
+    fn accept_tagged(&mut self, source: &str) -> Verdict {
+        let Some(st) = self.streams.iter().find(|st| st.key == source) else {
+            self.last = None;
+            return Verdict::Use;
+        };
+        self.last = Some(st.letter);
+        match self.in_use.as_deref() {
+            Some(key) if key != source => Verdict::Ignore,
+            _ => Verdict::Use,
         }
     }
 
@@ -403,6 +444,7 @@ impl FixStreams {
                 lat: st.lat,
                 lon: st.lon,
                 backwards: st.backwards,
+                source: st.source.clone(),
             })
             .collect()
     }
@@ -533,5 +575,39 @@ mod tests {
             assert_eq!(fs.accept(s, i as f64), Verdict::Use, "{}", s.raw);
         }
         assert_eq!(fs.count(), 1);
+    }
+
+    /// Two NMEA 2000 receivers formatted identically, told apart by their TAG block source.
+    #[test]
+    fn tagged_receivers_are_their_own_streams() {
+        let tagged = |source: &str, body: &str| {
+            let tag = format!("s:{source}");
+            let t = tag.bytes().fold(0u8, |a, b| a ^ b);
+            let sum = body.bytes().fold(0u8, |a, b| a ^ b);
+            crate::parse_sentence(format!("\\{tag}*{t:02X}\\${body}*{sum:02X}").as_bytes(), 1024).unwrap()
+        };
+        let mut fs = FixStreams::default();
+        // the masthead receiver, autonomous; the deck one with SBAS (DGPS): the deck one is used
+        let mast = |t: &str| tagged("N2K@36", &format!("GPGGA,{t},4115.822000,S,17316.806000,E,1,09,,12.0,M,,M,,"));
+        let deck = |t: &str| tagged("N2K-0F0D4A7B", &format!("GPGGA,{t},4115.823000,S,17316.806000,E,2,10,,3.0,M,,M,,"));
+        fs.accept(&mast("024611.00"), 0.0);
+        assert_eq!(fs.accept(&deck("024611.00"), 0.1), Verdict::Use);
+        assert_eq!(fs.accept(&mast("024612.00"), 1.0), Verdict::Ignore);
+        assert_eq!(fs.in_use(), Some("N2K-0F0D4A7B"));
+        assert_eq!(fs.count(), 2);
+        // the masthead receiver's VTG and satellites are left out, the deck one's used
+        assert_eq!(fs.accept(&tagged("N2K@36", "GPVTG,90.0,T,,M,0.10,N,0.19,K,A"), 1.1), Verdict::Ignore);
+        assert_eq!(fs.accept(&tagged("N2K-0F0D4A7B", "GPVTG,90.0,T,,M,0.10,N,0.19,K,D"), 1.1), Verdict::Use);
+        assert_eq!(fs.accept(&tagged("N2K@36", "GPGSV,1,1,01,05,40,120,45"), 1.2), Verdict::Ignore);
+        assert_eq!(fs.accept(&tagged("N2K-0F0D4A7B", "GPGSA,A,3,05,,,,,,,,,,,,,0.8,"), 1.2), Verdict::Use);
+        // a receiver not heard with a fix yet: its sentences are used
+        assert_eq!(fs.accept(&tagged("N2K@40", "GPGSV,1,1,01,05,40,120,45"), 1.3), Verdict::Use);
+        assert_eq!(fs.label("N2K-0F0D4A7B"), "GPS B (NMEA 2000 device 0F0D4A7B, DGPS)");
+        assert_eq!(fs.label("N2K@36"), "GPS A (NMEA 2000 address 36, GPS)");
+        assert_eq!(fs.summary(1.3).iter().map(|s| s.source.clone()).collect::<Vec<_>>(), vec![Some("N2K@36".into()), Some("N2K-0F0D4A7B".into())]);
+        // pinned to the masthead one
+        fs.set_pinned(Some("N2K@36".into()));
+        assert_eq!(fs.accept(&mast("024613.00"), 2.0), Verdict::Use);
+        assert_eq!(fs.accept(&deck("024613.00"), 2.1), Verdict::Ignore);
     }
 }

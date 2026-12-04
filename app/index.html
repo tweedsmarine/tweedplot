@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" data-obc-theme="day">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -30,6 +30,7 @@
       <button data-pane="chart" title="Chart: layers (what's shown), safety, display, getting chart data"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span>Chart</span></button>
       <button data-pane="inst" title="Instruments: the data panel beside the chart, the Instruments view, monitor windows and history"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13l4-4"/><path d="M12 5v2M5 13h2M17 13h2"/></svg><span>Instr.</span></button>
       <button data-pane="alarms" title="Alarms: depth, clearance, navigation, anchor watch, AIS collision and distress, closed areas"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Alarms</span></button>
+      <button data-pane="search" title="Search: search patterns for a person, craft or lost fishing gear (expanding square, sector, parallel sweep, creeping line, trackline)"><svg viewBox="0 0 24 24"><path d="M12 12h2v-3h-5v6h8v-9h-11v12h14"/></svg><span>Search</span></button>
       <button id="manual-btn" class="rail-action" title="User manual (F1)"><svg viewBox="0 0 24 24"><path d="M4 5.5C6.5 4.5 9.5 4.5 12 6c2.5-1.5 5.5-1.5 8-.5v13c-2.5-1-5.5-1-8 .5-2.5-1.5-5.5-1.5-8-.5z"/><path d="M12 6v13.5"/></svg><span>Manual</span></button>
       <button id="settings-btn" class="rail-action" data-pane="settings" title="Settings: vessel and data setup" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M19.14 12.94a7.5 7.5 0 0 0 .06-.94c0-.32-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.3 7.3 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54a7.3 7.3 0 0 0-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.54 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.5 7.5 0 0 0-.06.94c0 .32.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.49.39 1.04.71 1.63.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54a7.3 7.3 0 0 0 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58z"/><circle cx="12" cy="12" r="3.25"/></svg><span>Settings</span></button>
     </nav>
@@ -140,6 +141,8 @@
               <option value="coast">Coastline only (wind over land shows)</option>
             </select></div>
           <div class="wx-row"><label class="grow" for="wx-opacity">Shading strength</label><input id="wx-opacity" type="range" min="0.1" max="0.9" step="0.05" /><span id="wx-opacity-v" class="val"></span></div>
+          <label class="wx-row" title="Shade smoothly between the grid points instead of in the GRIB's own cells (off: each cell one colour, as the data is)"><input id="wx-blend" type="checkbox" /> Blend between grid points</label>
+          <label class="wx-row" title="The older way of drawing the shading, as many small shapes: slower, kept for comparing for now"><input id="wx-cellmode" type="checkbox" /> Draw as grid cells (older, slower)</label>
           <div class="wx-row"><button id="wx-verify" title="Score earlier runs against a later run's hour 0 (opens the Verify dock)">Verify runs…</button><button id="wx-sst-verify" title="Score each sea temperature product against the boat's own water temperature along its tracks">Sea temp v boat…</button></div>
         </details>
       </section>
@@ -152,7 +155,7 @@
           <button id="nav-next" title="Next mark">▶</button>
         </div>
         <div class="wx-row"><button id="nav-go" class="grow" title="Navigate this route: its next mark, cross-track error and marks ahead show in the Navigation view, with the highway and the arrival and off-track alarms. It stays navigated while you open or plan another route">Start navigating</button></div>
-        <div class="wx-row"><label class="grow" title="Send the leg being navigated to the autopilot each second (NMEA 0183 RMB, APB, XTE, BOD, BWC), for its Track or Nav mode. Off each time TweedPlot starts"><input id="ap-send" type="checkbox" /> Send to the autopilot</label></div>
+        <div class="wx-row"><label class="grow" title="Send the leg being navigated to the autopilot each second (NMEA 0183 RMB, APB, XTE, BOD, BWC, AAM, or NMEA 2000 129283, 129284, 129285), for its Track or Nav mode. Off each time TweedPlot starts"><input id="ap-send" type="checkbox" /> Send to the autopilot</label></div>
         <div id="ap-note" class="wx-note"></div>
         <div id="nav-apart" hidden>
           <div class="wx-note">The route being navigated is not the one below. It is drawn heavier in magenta; the route below is orange.</div>
@@ -173,7 +176,8 @@
           <button id="rt-add" title="Click on the chart to add marks in order; click a library mark to reuse it">Add marks</button>
           <button id="rt-undo" title="Remove the last mark">Undo</button>
         </div>
-        <div id="rt-locked" class="wx-note warn" hidden>Being navigated: this route can't be changed. Press Stop navigating, change it, then Start navigating again.</div>
+        <div id="rt-locked" class="wx-note warn rt-lock" hidden><b>Route active:</b> it can't be changed while it's being navigated. <button type="button" id="rt-stop-edit" class="inline-act" title="Stop navigating this route so it can be edited here">Stop navigating</button> to edit it.</div>
+        <div id="rt-paused" class="wx-note rt-lock" hidden><b>Navigation stopped:</b> edit the route, then <button type="button" id="rt-resume" class="inline-act" title="Navigate this route again">Start navigating</button> <span id="rt-resume-to"></span></div>
         <div class="wx-row dep-row"><label class="grow" for="rt-dep-mode" title="When the route leaves: used by Weather on route and by weather routing">Departure</label>
           <select id="rt-dep-mode"><option value="now">Now</option><option value="fixed">Set a time</option></select>
           <input id="rt-dep-time" type="datetime-local" title="Departure, local time of this PC" hidden /></div>
@@ -392,7 +396,7 @@
               <button type="button" data-act="pos-centre" title="The middle of the chart on screen">Chart centre</button>
               <button type="button" data-act="pos-pick" title="Click the chart where the mark goes (Esc stops); click again to put it somewhere else">Pick on chart</button></div>
             <div class="wx-row"><label class="grow">Notes</label><input name="notes" type="text" /></div>
-            <div class="wx-row"><label class="grow" title="Routings keep at least this far off the mark (NM), unless it is on their course. Empty or 0: not a barrier.">Barrier radius (NM)</label><input name="barrier" type="number" min="0" max="50" step="0.05" placeholder="none" /></div>
+            <div class="wx-row"><label class="grow" title="Routings keep at least this far off the mark (NM), unless it is on their course. Empty or 0: not a barrier.">Barrier radius (NM)</label><input name="barrier" type="number" min="0" max="50" step="any" placeholder="none" /></div>
             <div id="mark-made" class="wx-note"></div>
             <div class="wx-row"><button type="submit" class="on">Save mark</button><button type="button" data-act="cancel">Cancel</button><span class="grow"></span>
               <button type="button" data-act="start" title="Make this mark the start of the route being edited">Route start</button>
@@ -407,8 +411,8 @@
         </div>
         <div class="tab" data-tab="tracks" hidden>
           <div class="wx-row">
-            <button id="trk-rec" title="Record the boat's track from Signal K (kept while the app runs, also when plotting is paused)">Record</button>
-            <button id="trk-new" title="Finish the current log and start a new track">New log</button>
+            <button id="trk-rec" title="Record the voyage, as the Record button in the chart tools does (its track is one of what it records; right-click Record for the rest)">Record</button>
+            <button id="trk-new" title="Finish this voyage and record a new one">New voyage</button>
             <span id="trk-rec-info" class="grow wx-note"></span>
           </div>
           <div class="wx-row">
@@ -580,21 +584,7 @@
           </div>
           <div id="img-list" class="img-list"></div>
           </div>
-          <div id="img-wait" class="img-wait" hidden></div>
-          <div class="wx-row"><button id="img-import" type="button" title="Add charts and pictures from this computer, as files or a whole folder: KAP raster charts, GeoTIFFs, MBTiles, and PNG or JPEG pictures (with a world file they are placed; without, you calibrate them). Copied into TweedPlot's images folder, or used where they are (charts already installed for another program, or on an external drive)">Import…</button><button id="img-s2-toggle" type="button" title="Find a Sentinel-2 satellite image of the area on the screen (free, from Earth Search on AWS; uses the internet)">Satellite image…</button></div>
-          <div id="img-s2" class="img-s2" hidden>
-            <div id="img-s2-area" class="wx-note"></div>
-            <div class="wx-row"><label for="img-s2-from">From</label> <input id="img-s2-from" type="date" /> <label for="img-s2-to">to</label> <input id="img-s2-to" type="date" /></div>
-            <div class="wx-row"><label class="grow" for="img-s2-cloud" title="Cloud cover of the whole scene (a 110 km tile): a scene with cloud elsewhere can still be clear over your area, so look at the previews">Cloud at most</label>
-              <select id="img-s2-cloud"><option value="5">5%</option><option value="10">10%</option><option value="20" selected>20%</option><option value="50">50%</option><option value="100">Any</option></select>
-              <button id="img-s2-search" type="button">Search</button></div>
-            <div class="wx-row"><label class="grow" for="img-s2-size" title="The largest image kept, in pixels each way. A larger area is kept at a coarser resolution (20 m, 40 m…) so the file stays this size">Largest image</label>
-              <select id="img-s2-size"><option value="2048">2048 px (20 km at 10 m)</option><option value="4096" selected>4096 px (40 km at 10 m)</option><option value="8192">8192 px (80 km, large file)</option></select></div>
-            <div id="img-s2-status" class="wx-note"></div>
-            <div id="img-s2-results" class="img-s2-results"></div>
-            <div class="wx-row" id="img-s2-prog" hidden><progress id="img-s2-bar" class="grow" max="1" value="0"></progress><button id="img-s2-stop" type="button">Stop</button></div>
-            <div class="wx-note">The area is the chart on the screen: zoom to it first. Sentinel-2 true colour, 10 m pixels, from Earth Search on AWS (Element 84). Copernicus licence: free to use, credited on the chart.</div>
-          </div>
+          <div class="wx-row"><span class="grow wx-note">Show, hide, order and fade the images here; add them in Get data.</span><button type="button" data-go="chart|Get data|img-import" title="Import charts and pictures, or download a satellite image: Chart › Get data">Get images…</button></div>
           <div class="wx-note">Images are not surveyed: a satellite image or raster chart is only as good as its georeferencing. Check it against your GPS and your depth sounder.</div>
         </div>
         <div class="ly-group"><h4>Online maps</h4>
@@ -617,11 +607,21 @@
         </div>
         </div>
         <h3>Safety</h3>
-        <div class="wx-row"><label class="grow" for="set-safety-depth">Safety depth (m)</label><input id="set-safety-depth" type="number" min="0" step="0.5" /></div>
-        <div class="wx-row"><label class="grow" for="set-safety-contour">Safety contour (m)</label><input id="set-safety-contour" type="number" min="0" step="1" /></div>
-        <div class="wx-row checks"><label title="S-52 mariner option. Off: the isolated danger symbol only for dangers in water at least as deep as the safety contour (outside the safe water you'd otherwise expect). On: also for dangers in water from 0 m to the safety contour, which fills harbours and coasts with the symbol"><input id="set-shallow-dangers" type="checkbox" /> Isolated dangers in shallow water</label></div>
-        <div class="wx-row"><label class="grow" for="set-shades" title="Four shades: drying, shallower than the shallow contour (Settings), than the safety contour, than the deep contour, and deeper. Two shades (S-52): shallower or deeper than the safety contour">Depth shades</label>
+        <div class="wx-row"><label class="grow" for="set-shades" title="Four shades (S-52 mariner option): drying, then shallower than the shallow contour, than the safety contour, than the deep contour, and deeper. Two shades (the S-52 default): shallower or deeper than the safety contour">Depth shades</label>
           <select id="set-shades"><option value="4">Four</option><option value="2">Two</option></select></div>
+        <div class="wx-row"><label class="grow" for="set-shallow" title="Four shades only. Water shallower than this is drawn in the darkest blue (S-52 DEPVS); from here to the safety contour a lighter blue (DEPMS). Usually the vessel's draft: water you can't float in at chart datum">Shallow contour (m)</label><input id="set-shallow" type="number" min="0" step="0.5" /></div>
+        <div class="wx-row"><label class="grow" for="set-safety-contour" title="The boundary between safe and unsafe water, drawn bold, with the shallow-water shades on one side and the safe-water shades on the other. Where the chart has no contour at this depth, the next deeper one is used (as the IMO ECDIS performance standard asks). Set it to the vessel's safety draft: draft plus squat plus under-keel clearance, less any height of tide you choose to count on">Safety contour (m)</label><input id="set-safety-contour" type="number" min="0" step="0.5" /></div>
+        <div class="wx-row"><label class="grow" for="set-deep" title="Four shades only. From the safety contour to here a light blue (S-52 DEPMD), deeper than this white (DEPDW). Often about twice the draft, or wherever depth stops mattering to you">Deep contour (m)</label><input id="set-deep" type="number" min="0" step="1" /></div>
+        <div class="wx-row"><label class="grow" for="set-safety-depth" title="Spot soundings at or shallower than this are drawn bold black, deeper ones grey (S-52). It also sets the depth alarm and what routing keeps out of. The IHO recommends the same value as the safety contour">Safety depth (m)</label><input id="set-safety-depth" type="number" min="0" step="0.5" /></div>
+        <details class="sub" id="safe-calc">
+          <summary>Work out from the draft</summary>
+          <div class="wx-row"><label class="grow" for="sc-squat" title="The extra depth the hull draws when under way in shallow water: grows with the square of speed (Settings › Vessel holds the draft)">Squat (m)</label><input id="sc-squat" type="number" min="0" step="0.1" /></div>
+          <div class="wx-row"><label class="grow" for="sc-ukc" title="The clearance you want under the keel at all times: for swell, chart error and the bottom you can't see">Under-keel clearance (m)</label><input id="sc-ukc" type="number" min="0" step="0.1" /></div>
+          <div class="wx-row"><label class="grow" for="sc-tide" title="Charted depths are to chart datum (about the lowest tide). A height of tide you can count on for the passage adds water, so it lowers the depth the safety contour must have. Leave at 0 to stay on chart datum">Height of tide counted on (m)</label><input id="sc-tide" type="number" min="0" step="0.1" /></div>
+          <div id="sc-out" class="wx-note"></div>
+          <div class="wx-row"><span class="grow"></span><button id="sc-use" title="Set the four depths above to these">Use these</button></div>
+        </details>
+        <div class="wx-row checks"><label title="S-52 mariner option. Off: the isolated danger symbol only for dangers in water at least as deep as the safety contour (outside the safe water you'd otherwise expect). On: also for dangers in water from 0 m to the safety contour, which fills harbours and coasts with the symbol"><input id="set-shallow-dangers" type="checkbox" /> Isolated dangers in shallow water</label></div>
         <div class="wx-row checks"><label title="S-52 shallow water pattern: a grid of small diamonds over water shallower than the safety contour, for screens or light where the depth shades are hard to tell apart"><input id="set-shallow-pattern" type="checkbox" /> Shallow water pattern</label><label title="S-52 contour labels: each depth contour's depth written along it (with the other contours, in All)"><input id="set-contour-labels" type="checkbox" /> Contour labels</label></div>
                 <div id="safe-note" class="wx-note"></div>
         <h3>Chart display</h3>
@@ -654,7 +654,8 @@
           <div id="data-etopo-plan" class="wx-note"></div>
           <div class="data-item"><span class="dot" id="data-hr-dot"></span><span class="grow"><b>High-resolution depths</b> (LINZ coastal, 1 m): <span id="data-hr-state">—</span></span>
             </div>
-          <div class="wx-row"><span id="data-hr-plan" class="grow wx-note"></span>
+          <div id="data-hr-plan" class="wx-note"></div>
+          <div class="wx-row"><span class="grow"></span>
             <button id="data-hr" title="Download LINZ's coastal elevation tiles (aerial laser surveys, to about 25 m depth) for the area shown on the chart">Get for chart view</button>
             <button id="data-hr-del" title="Delete all the downloaded high-resolution depths">✕ All</button></div>
           <div class="data-item"><span class="dot" id="sd-dot"></span><span class="grow"><b>Survey depths</b> (LINZ multibeam and lidar, 1–50 m): <span id="sd-state">—</span></span></div>
@@ -668,7 +669,7 @@
             <button id="data-nz-del" hidden title="Delete the imported NIWA bathymetry">✕</button></div>
           <div class="data-item"><span class="dot" id="pb-dot"></span><span class="grow"><b>Own soundings</b> (your soundings as a seabed): <span id="pb-state">—</span></span>
             <button id="pb-zoom" hidden title="Turn the own soundings on and zoom to where nearly all of them are">Show</button></div>
-          <div class="wx-row checks"><label title="Add depths to own soundings as they come in from the depth source selected in Settings (Signal K, NMEA 0183, or NMEA 2000 through Signal K): about one a second, checked as tracks are, added a minute at a time. Depth below the transducer plus the transducer depth set in Settings › Vessel"><input id="pb-live" type="checkbox" /> Add soundings live</label>
+          <div class="wx-row checks"><label title="Add depths to own soundings as they come in from the depth source selected in Settings (Signal K, NMEA 0183 or NMEA 2000): about one a second, checked as tracks are, added a minute at a time. Depth below the transducer plus the transducer depth set in Settings › Vessel"><input id="pb-live" type="checkbox" /> Add soundings live</label>
             <label title="Take none above this speed (aerated water, planing): 0 for no limit">up to <input id="pb-live-sog" type="number" min="0" max="60" step="1" style="width:4em" /> kn</label></div>
           <div id="pb-live-state" class="wx-note"></div>
           <div class="wx-row"><button id="pb-tracks" title="Add the depths logged along the library's tracks (tracks added before are skipped). Spikes (lost bottom, fish, wake) are left out">Add my tracks</button>
@@ -691,6 +692,23 @@
             <input id="pb-fill-m" type="range" min="0" max="9" step="1" /><span id="pb-fill-v" class="val"></span></div>
           <ul id="pb-sources" class="data-sets"></ul>
           <div class="wx-row"><span id="pb-note" class="grow wx-note">Your own soundings, reduced to chart datum: each track says what its depths are measured below (the transducer, surface or keel), and the tide comes from LINZ (tables, and harmonic constituents for any year). TimeZero's are already reduced. More than 30 km from a LINZ port they stay below the surface. Kept on this computer only. Not for navigation.</span></div>
+          <div class="data-item"><span class="dot" id="data-img-dot"></span><span class="grow"><b>Satellite images and raster charts</b>: <span id="data-img-state">—</span></span></div>
+          <div class="wx-row"><span class="grow"></span><button id="img-import" type="button" title="Add charts and pictures from this computer, as files or a whole folder: KAP raster charts, GeoTIFFs, MBTiles, and PNG or JPEG pictures (with a world file they are placed; without, you calibrate them). Copied into TweedPlot's images folder, or used where they are (charts already installed for another program, or on an external drive)">Import…</button><button id="img-s2-toggle" type="button" title="Find a Sentinel-2 satellite image of the area on the screen (free, from Earth Search on AWS; uses the internet)">Satellite image…</button></div>
+          <div id="img-wait" class="img-wait" hidden></div>
+          <div id="img-s2" class="img-s2" hidden>
+            <div class="wx-note">Shown and hidden in Chart › Layers › Images.</div>
+            <div id="img-s2-area" class="wx-note"></div>
+            <div class="wx-row"><label for="img-s2-from">From</label> <input id="img-s2-from" type="date" /> <label for="img-s2-to">to</label> <input id="img-s2-to" type="date" /></div>
+            <div class="wx-row"><label class="grow" for="img-s2-cloud" title="Cloud cover of the whole scene (a 110 km tile): a scene with cloud elsewhere can still be clear over your area, so look at the previews">Cloud at most</label>
+              <select id="img-s2-cloud"><option value="5">5%</option><option value="10">10%</option><option value="20" selected>20%</option><option value="50">50%</option><option value="100">Any</option></select>
+              <button id="img-s2-search" type="button">Search</button></div>
+            <div class="wx-row"><label class="grow" for="img-s2-size" title="The largest image kept, in pixels each way. A larger area is kept at a coarser resolution (20 m, 40 m…) so the file stays this size">Largest image</label>
+              <select id="img-s2-size"><option value="2048">2048 px (20 km at 10 m)</option><option value="4096" selected>4096 px (40 km at 10 m)</option><option value="8192">8192 px (80 km, large file)</option></select></div>
+            <div id="img-s2-status" class="wx-note"></div>
+            <div id="img-s2-results" class="img-s2-results"></div>
+            <div class="wx-row" id="img-s2-prog" hidden><progress id="img-s2-bar" class="grow" max="1" value="0"></progress><button id="img-s2-stop" type="button">Stop</button></div>
+            <div class="wx-note">The area is the chart on the screen: zoom to it first. Sentinel-2 true colour, 10 m pixels, from Earth Search on AWS (Element 84). Copernicus licence: free to use, credited on the chart.</div>
+          </div>
           <div class="data-item"><span class="dot" id="data-mb-dot"></span><span class="grow"><b>Maritime boundaries</b> (LINZ): <span id="data-mb-state">—</span></span>
             <button id="data-mb" title="Download the territorial sea, contiguous zone and EEZ limits from LINZ (under 1 MB)">Download</button></div>
           <div class="data-item"><span class="dot" id="data-mpi-dot"></span><span class="grow"><b>Fishing rules</b> (MPI): <span id="data-mpi-state">—</span></span>
@@ -722,7 +740,7 @@
           <div class="wx-row"><label class="grow" for="s63-inst" title="This computer's installation code: send it to TweedsMarine for an activation code">Installation code</label>
             <button id="s63-inst-copy" title="Copy the installation code, to send to TweedsMarine">Copy</button></div>
           <div class="wx-row"><input id="s63-inst" class="mono grow" readonly spellcheck="false" /></div>
-          <div class="wx-row"><label for="s63-act" title="The activation code from TweedsMarine (starts TPA2-)">Activation code</label>
+          <div class="wx-row"><label for="s63-act" title="Step 1: the activation code from TweedsMarine (starts TPA2-)">1 · Activation code</label>
             <input id="s63-act" class="mono grow" spellcheck="false" autocomplete="off" placeholder="TPA2-…" />
             <button id="s63-act-btn" title="Activate TweedPlot for encrypted charts on this computer">Activate</button></div>
           <div class="wx-row"><span id="s63-act-note" class="grow wx-note"></span><button id="s63-deact" title="Remove this computer's activation and give the seat back (you get a release code for TweedsMarine)" hidden>Remove</button></div>
@@ -738,9 +756,9 @@
             <button id="s63-up-copy" title="Copy the user permit, to send to your chart supplier">Copy</button></div>
           <div class="wx-row"><span class="grow wx-note">SA key: <span id="s63-key">—</span></span>
             <button id="s63-key-btn" title="Install the Scheme Administrator's certificate (IHO.CRT) or public key (IHO.PUB) from the IHO website or your data supplier">Install key…</button><input id="s63-key-file" type="file" accept=".crt,.CRT,.pub,.PUB" hidden /></div>
-          <div class="wx-row"><span class="grow wx-note">Cell permits (PERMIT.TXT from your chart supplier)</span>
+          <div class="wx-row"><span id="s63-permit-note" class="grow wx-note">2 · Cell permits (PERMIT.TXT from your chart supplier)</span>
             <button id="s63-permits" title="Install the cell permits in a PERMIT.TXT">Install permits…</button><input id="s63-permit-file" type="file" accept=".txt,.TXT" hidden /></div>
-          <div class="wx-row"><span class="grow wx-note">Exchange set (base or update, CD, DVD or download)</span>
+          <div class="wx-row"><span id="s63-import-note" class="grow wx-note">3 · Exchange set (base or update, CD, DVD or download)</span>
             <button id="s63-import" title="Import an exchange set: choose its folder (the one with ENC_ROOT in it) or the medium with several">Import exchange set…</button></div>
           <ul id="s63-report"></ul>
           <details id="s63-permit-details"><summary id="s63-permit-sum">Cell permits</summary><div id="s63-permit-list"></div></details>
@@ -763,18 +781,18 @@
         <div class="wx-note">Sourced from Land Information New Zealand, Crown Copyright Reserved. Changes during the year come in the fortnightly Notices to Mariners (<a href="#" id="pub-site">linz.govt.nz</a>). Not a replacement for the nautical publications required by Maritime Rules Part 25.</div>
       </section>
 
-      <section class="pane" data-pane="inst" data-title="Instruments">
+      <section class="pane" data-pane="inst" data-title="Data panel and instruments">
         <h3>Data panel</h3>
         <div class="wx-row"><button id="sp-edit-btn" title="Add, move and remove the readings in the data panel beside the chart">Edit the data panel</button><button id="sp-reset-btn" title="Back to the starting layout for this view and Use">Reset this layout</button></div>
         <div class="wx-row"><label class="grow" title="Which side of the chart the data panel is on">Side</label><select id="sp-side"><option value="right">Right</option><option value="left">Left</option></select></div>
-        <div class="wx-row"><label class="grow" for="sp-width">Panel width</label><select id="sp-width"><option value="narrow">Narrow</option><option value="normal">Normal</option><option value="wide">Wide</option></select></div>
+        <div class="wx-row"><label class="grow" for="sp-width">Panel width</label><select id="sp-width"><option value="slim">Slim</option><option value="narrow">Narrow</option><option value="normal">Normal</option><option value="wide">Wide</option></select></div>
         <div class="wx-note">The data panel sits beside the chart (on narrow screens it opens over the chart). HDG, COG, SOG, STW, depth, position and the time are always at its top, and the alerts at its bottom; what is in between has its own layout for each view (Navigation, Planning) and each Use (Cruising, Fishing, Racing). Choose a panel width above or drag its inner edge. <b>O</b> (or the panel button in the toolbar) hides it to a single line under the chart.</div>
         <h3>Instruments view</h3>
         <div class="wx-row"><button id="it-add" title="Add a reading to the Instruments view">Add an instrument</button><button id="it-head" title="Add a heading that names a group of instruments (Engine, Wind…); click it to rename it">Add a heading</button><button id="it-reset" title="Back to the default Instruments screen">Reset Instruments screen</button><button id="inst-lock" title="Stop the Instruments screen being changed by accident">Lock layout</button></div>
         <div class="wx-note">The Instruments view is one screen of single readings. Drag a tile to move it (under another tile it lines up with that tile's column), drag its corner to size it, click it to change the reading.</div>
         <div class="wx-row"><select id="mon-new-view" title="What the new window shows"></select><button id="mon-new" title="Open another window for another screen (drag it there, then Full screen). Open as many as you like.">New monitor window</button></div>
         <ul id="mon-list" class="list"></ul>
-        <div class="wx-note">A monitor window is another copy of TweedPlot for another screen. It can show any view, and keeps its own colours (day, dusk or night), view and position, so each screen can suit where it is. Alarms show in every window and can be silenced in any; MOB, Drop and the anchor watch work from any window. Monitor windows reopen where you left them when TweedPlot starts.</div>
+        <div class="wx-note">A monitor window is another copy of TweedPlot for another screen. It can show any view, and keeps its own colours (day, dusk or night), view and position, so each screen can suit where it is. Alarms show in every window and can be silenced in any; MOB, Event and the anchor watch work from any window. Monitor windows reopen where you left them when TweedPlot starts.</div>
         <h3>History</h3>
         <div class="wx-row"><label class="grow" title="How long the history of each reading is kept (wind, pressure, temperatures, speeds, depth)">Keep history for</label><select id="hist-keep"></select><button id="hist-clear" title="Forget the history recorded so far">Clear</button></div>
         <div id="hist-info" class="wx-note"></div>
@@ -785,8 +803,14 @@
         <ul id="al-active" class="list al-active"></ul>
         <h3>Depth and clearance</h3>
         <div class="wx-row"><label class="grow"><input id="al-shallow" type="checkbox" /> Shallow water below (m)</label><input id="al-shallow-m" type="number" min="0" step="0.5" title="Empty: the safety depth (Chart › Safety)" /></div>
-        <div class="wx-row"><label class="grow" title="Water shallower than the safety contour (or land) on the boat's course over ground within the time chosen, from the chart's depth areas (as an ECDIS warns of crossing the safety contour)"><input id="al-contour" type="checkbox" /> Safety contour ahead within</label>
-          <select id="al-contour-min"><option value="3">3 min</option><option value="6">6 min</option><option value="10">10 min</option><option value="15">15 min</option></select></div>
+        <div class="wx-row"><label class="grow" title="The look-ahead zone (an ECDIS's safety frame or anti-grounding cone): the water the boat will cover in the next few minutes on its predicted track (course over ground, curved by the rate of turn), checked every 3 s against the charts. Alarm for water shallower than the safety contour, land, and rocks, wrecks and obstructions with less water; a warning for marine farms; a caution for charted areas ahead (below)"><input id="al-contour" type="checkbox" /> Look-ahead: safety contour, land and dangers</label>
+          <select id="al-look-shape" title="Cone: widening ahead, for the more uncertain water further on. Frame: an even width all the way, like a corridor"><option value="cone">Cone</option><option value="frame">Frame</option></select></div>
+        <div class="wx-row checks"><label title="Worked out from the boat's length (Settings › Vessel): longer boats look further ahead in time; the distance is that time at the speed over ground"><input id="al-look-auto" type="checkbox" /> Size from the boat</label><label title="Charted areas the zone enters (restricted, caution, traffic separation, precautionary, anchorage, military practice, offshore production…): a caution, without sound. Not for an area you are already in"><input id="al-look-areas" type="checkbox" /> Areas ahead</label><label title="Draw the zone on the chart (it is checked either way)"><input id="al-look-show" type="checkbox" /> Show on the chart</label></div>
+        <div class="wx-row"><label class="grow" for="al-look-min">Minutes ahead</label><input id="al-look-min" type="number" min="1" max="30" step="1" /></div>
+        <div class="wx-row"><label class="grow" for="al-look-dist" title="The zone reaches at least this far, at low speed too">Least distance ahead (m)</label><input id="al-look-dist" type="number" min="50" step="50" /></div>
+        <div class="wx-row"><label class="grow" for="al-look-width" title="Each side of the track at the boat (the position's uncertainty is added)">Width each side (m)</label><input id="al-look-width" type="number" min="5" step="5" /></div>
+        <div class="wx-row"><label class="grow" for="al-look-angle" title="How fast the cone widens, each side of the track">Cone angle each side (°)</label><input id="al-look-angle" type="number" min="0" max="45" step="1" /></div>
+        <div id="al-look-note" class="wx-note"></div>
         <div class="wx-row"><label class="grow" title="Bridges, overhead cables and pipelines on the chart ahead of the boat with less clearance than the air draft plus the margin"><input id="al-air" type="checkbox" /> Air draft, margin (m)</label><input id="al-air-margin" type="number" min="0" step="0.5" /></div>
         <div id="al-air-note" class="wx-note"></div>
         <h3>Navigation</h3>
@@ -814,7 +838,82 @@
         <div class="wx-row"><label class="grow" for="al-snd-alarm" title="The sound of red alarms (shallow water, collision risk, MOB…)">Alarm sound</label><select id="al-snd-alarm"></select><button id="al-snd-alarm-test" title="Play it">▶</button></div>
         <div class="wx-row"><label class="grow" for="al-snd-warn" title="The sound of amber warnings (approaching a mark, a closed area ahead, position lost…)">Warning sound</label><select id="al-snd-warn"></select><button id="al-snd-warn-test" title="Play it">▶</button></div>
         <div class="wx-row"><label class="grow" for="al-snd-anchor" title="The sound of the anchor alarm, different from the others so it's known at once in the night">Anchor alarm sound</label><select id="al-snd-anchor"></select><button id="al-snd-anchor-test" title="Play it">▶</button></div>
-        <div class="wx-note">Alarms (red) sound until silenced; warnings (amber) chime. Every alarm shows in the alerts at the bottom of the data panel (on the line under the chart when the panel is hidden) in every window, and can be silenced from any of them. Silencing stops the sound; the alarm then waits in the list below until its cause ends. A collision alarm sounds again if it gets worse (TCPA or CPA at half, then a quarter, of your limit). They work from live data (or a replay), not while planning.</div>
+        <div class="wx-note">Alarms (red) sound until silenced; warnings (amber) chime. Every alarm shows in the alerts in the top bar, in every window, and can be silenced from any of them. Silencing stops the sound; the alarm then waits in the list below until its cause ends. A collision alarm sounds again if it gets worse (TCPA or CPA at half, then a quarter, of your limit). They work from live data (or a replay), not while planning.</div>
+      </section>
+      <section class="pane" data-pane="search" data-title="Search">
+        <h3 class="pinned">Search</h3>
+        <div id="sr-summary" class="sr-summary"></div>
+        <div class="wx-row">
+          <button id="sr-go" class="grow" title="Navigate the pattern: its legs become the route navigated (the next mark, cross-track error, the highway, and the autopilot if Route › Send to the autopilot is on)">Start search</button>
+          <button id="sr-save" title="Save the pattern as it is now over the ground in the Library as a route, to export as GPX for another vessel">Save as route</button>
+        </div>
+        <div id="sr-held" class="wx-note warn" hidden><b>Search paused:</b> its legs are no longer navigated (stopped in Route, or TweedPlot was closed). <button type="button" id="sr-resume" class="inline-act" title="Navigate the rest of the pattern, moved on with the drift since">Carry on searching</button> or <button type="button" id="sr-end" class="inline-act">End it</button>.</div>
+        <div id="sr-status" class="wx-note"></div>
+        <div class="wx-row checks"><label title="The water swept: half a track spacing each side of the boat's track since the search started, moved on with the drift. Gaps show where the legs didn't cover"><input id="sr-swept" type="checkbox" /> Shade the water searched</label></div>
+        <div class="wx-row"><button id="sr-swept-clear" title="Start the shading again">Clear the shading</button><button id="sr-clear" title="Take the pattern off the chart (stops the search if it is running)">Clear the pattern</button></div>
+        <h3>Pattern</h3>
+        <div class="wx-row">
+          <select id="sr-type" class="grow" aria-label="Pattern" title="The search pattern">
+            <option value="SS">Expanding square (SS)</option>
+            <option value="VS">Sector (VS)</option>
+            <option value="PS">Parallel sweep (PS)</option>
+            <option value="CS">Creeping line (CS)</option>
+            <option value="TSR">Trackline, return (TSR)</option>
+            <option value="TSN">Trackline, non-return (TSN)</option>
+            <option value="GL">Lost gear line (across the line)</option>
+          </select></div>
+        <div id="sr-why" class="wx-note"></div>
+        <div class="wx-row" id="sr-anchor-row" hidden><label class="grow" for="sr-anchor" title="Whether the position you set is the middle of the area (the datum, the most probable position) or where the search starts (the commence search point, as a coordinator may give it)">The position set is</label>
+          <select id="sr-anchor"><option value="start">The start (CSP)</option><option value="middle">The middle of the area</option></select></div>
+        <div class="wx-row"><span class="grow"><b id="sr-datum-lbl">Datum</b> <span id="sr-datum-from" class="wx-note"></span></span></div>
+        <div class="wx-row"><label class="grow" for="sr-lat" title="Type a position given to you (a MOB or a reported sighting): 41 05.20 S, 41°05.2'S or -41.0867">Latitude</label><input id="sr-lat" type="text" autocomplete="off" placeholder="41 05.20 S" /></div>
+        <div class="wx-row"><label class="grow" for="sr-lon" title="173 20.10 E, 173°20.1'E or 173.335">Longitude</label><input id="sr-lon" type="text" autocomplete="off" placeholder="173 20.10 E" /></div>
+        <div class="wx-row">
+          <button id="sr-at-boat" title="The datum where the boat is now">Boat</button>
+          <button id="sr-at-chart" title="Click the chart to put the datum there (or right-click the chart › Search pattern here)">On the chart</button>
+          <button id="sr-at-mob" title="The man-overboard position, at the time of the MOB" hidden>MOB</button>
+        </div>
+        <div class="wx-row"><label class="grow" for="sr-datum-time" title="When the object was at that position: the drift is reckoned from then, so a position given to you some time ago is moved on to where the water has taken it. A MOB: the time of the MOB">Time it was there</label><input id="sr-datum-time" type="datetime-local" /></div>
+        <div id="sr-pos-note" class="wx-note"></div>
+        <div class="wx-row"><label class="grow" for="sr-course" id="sr-course-lbl">First leg (°T)</label><input id="sr-course" type="number" min="0" max="359" step="any" /></div>
+        <div class="wx-row checks"><label id="sr-course-auto-row" title="The first leg (expanding square, sector) or the legs (parallel sweep) run the way the drift goes, as IAMSAR advises. Off: the course you set"><input id="sr-course-auto" type="checkbox" /> Along the drift</label></div>
+        <div class="wx-row"><label class="grow" for="sr-turn">First turn</label><select id="sr-turn"><option value="1">To starboard</option><option value="-1">To port</option></select></div>
+        <div class="wx-row sr-p sr-ss sr-vs"><label class="grow" for="sr-radius" title="Expanding square: out to this far from the datum. Sector: each leg's length">Radius (NM)</label><input id="sr-radius" type="number" min="0.05" step="any" /></div>
+        <div class="wx-row checks sr-p sr-vs"><label title="A second sector turned 30°, covering the gaps between the first one's legs"><input id="sr-second" type="checkbox" /> Second pass, turned 30°</label></div>
+        <div class="wx-row sr-p sr-ps sr-cs sr-gl sr-tsr sr-tsn"><label class="grow" for="sr-length" id="sr-length-lbl">Length (NM)</label><input id="sr-length" type="number" min="0.05" step="any" /></div>
+        <div class="wx-row sr-p sr-ps sr-cs sr-gl"><label class="grow" for="sr-width" id="sr-width-lbl">Width (NM)</label><input id="sr-width" type="number" min="0.05" step="any" /></div>
+        <div class="wx-row"><label class="grow" for="sr-speed" title="Speed through the water while searching: it times the legs and the drift">Search speed (kn)</label><input id="sr-speed" type="number" min="0.5" max="40" step="any" /></div>
+        <h3>Track spacing</h3>
+        <div class="wx-row">
+          <select id="sr-preset" class="grow" aria-label="Searching for" title="What is being searched for: it sets the track spacing (the distance between legs)">
+            <option value="piw">Person in the water (0.1 NM)</option>
+            <option value="small">Small craft or object under 5 m (0.5 NM)</option>
+            <option value="large">Larger craft over 5 m (1 NM)</option>
+            <option value="sonar">Sonar swath</option>
+            <option value="own">My own spacing</option>
+          </select></div>
+        <div class="wx-row checks sr-sight"><label title="Halves the spacing: the object is seen over a shorter distance"><input id="sr-poor" type="checkbox" /> Poor visibility or a rough sea</label></div>
+        <div class="wx-row sr-own"><label class="grow" for="sr-own" title="The distance between legs, for example as given by the coordinator">Track spacing (NM)</label><input id="sr-own" type="number" min="0.005" step="any" /></div>
+        <div class="wx-row sr-sonar"><label class="grow" for="sr-swath" title="The width the sonar sees across the track, both sides together">Swath width (m)</label><input id="sr-swath" type="number" min="5" step="any" /></div>
+        <div class="wx-row sr-sonar"><label class="grow" for="sr-overlap" title="How much each leg overlaps the one before">Overlap (%)</label><input id="sr-overlap" type="number" min="0" max="90" step="any" /></div>
+        <div id="sr-spacing" class="wx-note"></div>
+        <h3>Drift</h3>
+        <div class="wx-row">
+          <select id="sr-drift" class="grow" aria-label="Drift from" title="Where the drift comes from">
+            <option value="auto">Best available</option>
+            <option value="live">The boat's set and drift (live)</option>
+            <option value="forecast">Forecast current at the datum</option>
+            <option value="marker">A marker dropped at the datum</option>
+            <option value="manual">Set it myself</option>
+            <option value="none">None: fixed over the seabed</option>
+          </select></div>
+        <div class="wx-row sr-man"><label class="grow" for="sr-set" title="The way the object drifts (°T): current, plus leeway for something the wind blows">Set (°T)</label><input id="sr-set" type="number" min="0" max="359" step="any" /></div>
+        <div class="wx-row sr-man"><label class="grow" for="sr-rate">Drift (kn)</label><input id="sr-rate" type="number" min="0" max="10" step="any" /></div>
+        <div class="wx-row sr-mk">
+          <button id="sr-mk-drop" class="grow" title="Press as the marker (a dan buoy, smoke float, lifebuoy) goes in at the datum: the boat's position and the time">Marker dropped</button>
+          <button id="sr-mk-found" class="grow" title="Press when alongside the marker again: the drift is worked out from where it went and how long it took">At the marker now</button>
+        </div>
+        <div id="sr-drift-note" class="wx-note"></div>
       </section>
     </aside>
 
@@ -829,13 +928,13 @@
     </div>
     <button id="anchor-btn" aria-label="Drop anchor" title="Drop anchor at the bow and watch it (then drag the anchor to where it lies)">
       <svg viewBox="0 0 34 24"><path class="arr-dn" d="M5 4v15M1.5 15.5 5 19l3.5-3.5"/><path class="arr-up" d="M5 20V5M1.5 8.5 5 5l3.5 3.5"/><circle cx="22" cy="5" r="2"/><path d="M22 7v13M18 10h8M15 14a7 7 0 0 0 14 0"/></svg></button>
-    <button id="drop-btn" title="Drop a mark at the boat's position now, stamped with the time (no alarm)">Drop</button>
+    <button id="drop-btn" title="Event mark: a mark at the boat's position now, stamped with the time (no alarm). E"><svg class="evt-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17"/><path d="M3.5 20.5L20.5 3.5"/></svg><span>Event</span></button>
     <div id="inst-views" role="group" aria-label="Go to another view">
       <button type="button" data-view-select="nav" title="Navigation view (F2)">Navigation</button>
       <button type="button" data-view-select="plan" title="Planning view (F3)">Planning</button>
       <button type="button" data-view-select="env" title="Environment view (F6)">Environment</button>
     </div>
-    <button id="mob-btn" title="Man overboard: mark the boat's position now, with bearing, distance and time from it until cleared">MOB</button>
+    <button id="mob-btn" title="Man overboard: mark the boat's position now, with bearing, distance and time from it until cleared"><span class="mob-ic-slot"></span><span>MOB</span></button>
     <div id="zoom-btns" aria-label="Zoom">
       <button id="zoom-out" aria-label="Zoom out" title="Zoom out">&minus;</button>
       <button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
@@ -855,6 +954,7 @@
         <svg viewBox="0 0 24 24"><circle cx="9" cy="15" r="6.5"/><path d="M9 15L21 3" stroke-dasharray="3 2"/><circle cx="9" cy="15" r="1.3" class="fill"/></svg></button>
       <button id="shoot-btn" class="tb-fish" aria-label="Shoot" title="Shoot (right-click to choose net, line or pots)"><svg viewBox="0 0 24 24"><path d="M3 8c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0"/><path d="M12 11v10M8 17l4 4 4-4"/></svg><span class="tb-gear"></span></button>
       <button id="haul-btn" class="tb-fish" aria-label="Haul" title="Haul (right-click to choose net, line or pots)"><svg viewBox="0 0 24 24"><path d="M3 8c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0"/><path d="M12 21V11M8 15l4-4 4 4"/></svg><span class="tb-gear"></span></button>
+      <button id="voy-btn" aria-label="Record the voyage" aria-pressed="false" title="Record the voyage. Right-click for the voyage and what is recorded"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle class="rec-dot fill" cx="12" cy="12" r="4.5"/></svg></button>
       <button id="pb-rec" aria-label="Record soundings" title="Record own soundings from the depth sounder (D)"><svg viewBox="0 0 24 24"><path d="M2 6c2.5 1.5 5 1.5 7.5 0s5-1.5 7.5 0"/><path d="M8 9v6M8 18v.5"/><path d="M4 21h8"/><circle class="rec-dot fill" cx="18" cy="16" r="4"/></svg><span class="tb-count"></span></button>
       <button id="pb-tb" class="tb-fish" aria-label="Own soundings" title="Own soundings: show or hide your soundings as a seabed in this view, with the depth range card (on in Planning, off in Navigation to begin with)"><svg viewBox="0 0 24 24"><path d="M2 7c2.5 1.5 5 1.5 7.5 0s5-1.5 7.5 0 3.5 1.5 5 0"/><path d="M2 20l4-5 3 2 4-6 3 3 3-4 3 2v8z" class="fill" opacity=".55"/></svg></button>
       <button id="readout-btn" aria-label="Readout" aria-pressed="false" title="Readout: what the loaded GRIBs say at the cursor, in a small panel over the chart (Q; Shift+Q pins it where the cursor is)"><svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></button>
@@ -862,12 +962,12 @@
       <button id="clear-track" aria-label="Clear the track trail" title="Clear the trail behind the boat">
         <svg viewBox="0 0 24 24"><path d="M3 18c3-1 4-5 7-6s5 1 7-1" stroke-dasharray="2.2 2.2"/><path d="M15 15l6 6M21 15l-6 6"/></svg></button>
       <button id="shot-btn" aria-label="Screenshot" title="Screenshot: save a picture of this window, for your records or to send for support (Ctrl+Shift+S). Right-click for the folder"><svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.2"/></svg></button>
-      <button id="view-btn" class="tb-group" aria-label="View" title="View: choose Navigation, Planning or Instruments, and whether the chart shows (F2, F3, F4)">
+      <button id="view-btn" class="tb-group" aria-label="View" title="View: choose Navigation, Planning, Environment or Instruments, and whether the chart shows (F2, F3, F6, F4)">
         <svg viewBox="0 0 24 24"></svg></button>
+      <button id="work-btn" aria-label="Show or hide the planning and weather controls" title="Left panel: show or hide the Planning or Environment controls" hidden>
+        <svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M9 4.5v15M5.5 8H7M5.5 11H7M5.5 14H7"/></svg></button>
       <button id="side-btn" aria-label="Show or hide the data panel" title="Right panel: show or hide the data panel (O)">
         <svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M15 4.5v15M17 8h1.5M17 11h1.5M17 14h1.5"/></svg></button>
-      <button id="tools-btn" aria-label="Show or hide the rail and drawers" title="Left panels: show or hide the rail and drawers in this view (P)">
-        <svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M9 4.5v15"/></svg></button>
       <button id="palette-btn" aria-label="Day or night colours" title="Colours: day (click for dusk, night (IHO), night red, night green)">
         <svg viewBox="0 0 24 24"><path class="sun" d="M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/><path class="moon" d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg></button>
     </div>
@@ -877,7 +977,7 @@
     <aside id="side" aria-label="Data panel" hidden>
       <div class="sp-grip" title="Drag for a narrow, normal or wide panel"></div>
       <header class="sp-head"><span class="sp-status"></span><button class="sp-edit" title="Edit the panel: add, move and remove readings">✎</button><button class="sp-hide" title="Hide the panel to a line under the chart (O)">⟩</button></header>
-      <!-- MOB, Drop and the anchor at the top in every view with the panel (sidepanel.js moves them here) -->
+      <!-- MOB, Event and the anchor at the top in every view with the panel (sidepanel.js moves them here) -->
       <div class="sp-actions"></div>
       <!-- the views as icons, and the chart detail on the same row -->
       <div class="sp-viewbar">
@@ -894,7 +994,10 @@
       </div>
       <div class="sp-disp-note"></div>
       <div class="sp-own"></div>
+      <div class="sp-ownstat" aria-label="Position quality and inputs"></div>
+      <details class="sp-sky" hidden><summary>Satellites <span class="sky-sum"></span></summary><div class="sky-body"><obc-gnss-skyplot class="sky-plot"></obc-gnss-skyplot><div class="sky-snr" aria-label="Signal strength of each satellite"></div></div></details>
       <div class="sp-mob" hidden></div>
+      <div class="sp-search" hidden></div>
       <div class="sp-env-tabs" hidden role="group" aria-label="Environment workspace">
         <button type="button" data-env-tab="explore" aria-pressed="true">Explore</button>
         <button type="button" data-env-tab="data" aria-pressed="false">Get data</button>
@@ -936,9 +1039,17 @@
       <div class="sp-env-data" hidden></div>
       <div class="sp-body"></div>
       <div class="sp-cursor" title="The cursor: position, depth and bearing and range from the boat"></div>
-      <div class="sp-alerts"><div class="sp-noalert">No active alerts</div></div>
     </aside>
-    <div id="side-strip" hidden><span class="ss-disp" title="Chart display category (O shows the panel and its Base / Standard / All buttons)"></span><div class="ss-rows"></div><div class="ss-cursor"></div><div class="ss-alerts"></div><div class="ss-actions"></div><button class="ss-show" title="Show the data panel (O)">⟨ Panel</button></div>
+    <!-- Planning and Environment: their controls (the route plan, chart time, weather layers, getting
+         data) in a panel on the left, between the menu's drawers and the chart tools, which it pushes
+         inwards. The data panel on the right stays as it is in every view (sidepanel.js). -->
+    <aside id="work" aria-label="Planning and weather controls" hidden>
+      <header class="wk-head"><span class="wk-title"></span><button type="button" class="wk-hide" title="Hide these controls (Left, in the chart tools, brings them back)">⟨</button></header>
+      <div class="wk-top"></div>
+      <div class="wk-secs"></div>
+      <div class="sp-grip wk-grip" title="Drag for a narrow, normal or wide panel"></div>
+    </aside>
+    <div id="side-strip" hidden><span class="ss-disp" title="Chart display category (O shows the panel and its Base / Standard / All buttons)"></span><div class="ss-rows"></div><div class="ss-cursor"></div><div class="ss-actions"></div><button class="ss-show" title="Show the data panel (O)">⟨ Panel</button></div>
     <div id="tile-menu" class="ctx" hidden></div>
     <div id="cmp-menu" class="ctx checks" hidden></div>
 
@@ -951,6 +1062,11 @@
 
     <div id="ctx" class="ctx" hidden>
       <button data-act="open-lib" hidden title="Open it in the Library drawer (double-click it on the chart does the same)">Edit in the library</button>
+      <div class="ctx-head sr-item" hidden>Search pattern</div>
+      <button data-act="sr-open" class="sr-item" hidden title="Open the Search drawer">Show in the Search drawer</button>
+      <button data-act="sr-stop" class="sr-item" hidden title="Stop navigating the pattern; it stays on the chart to change and start again">Stop search</button>
+      <button data-act="sr-clear" class="sr-item" hidden title="Take the pattern, its datum and the shading off the chart">Clear search pattern</button>
+      <hr class="sr-item" hidden />
       <div class="ctx-head rnd-item" hidden>How to reach the mark</div>
       <button data-act="reach" data-v="" class="rnd-item" hidden>Pass through</button>
       <button data-act="reach" data-v="port" class="rnd-item" hidden>Leave to port</button>
@@ -975,6 +1091,7 @@
       <button data-act="anc-weigh" hidden>Weigh anchor</button>
       <button data-act="goto">Go to here</button>
       <button data-act="goto-clear" hidden>Cancel go to</button>
+      <button data-act="search-here" title="Lay out a search pattern from here (Search drawer)">Search pattern here</button>
       <button data-act="rose-add">Magnetic variation diagram here</button>
       <button data-act="rose-del" hidden>Remove variation diagram</button>
       <button data-act="lay-toggle">Laylines</button>
@@ -1037,25 +1154,33 @@
             </div>
             <h3>Vessel dimensions <small>metres</small></h3>
             <div class="settings-grid">
-              <label>Draft<input name="draftM" type="number" min="0" max="200" step="0.01" /></label>
-              <label>Length overall<input name="lengthM" type="number" min="0" max="1000" step="0.1" /></label>
-              <label>Breadth<input name="breadthM" type="number" min="0" max="200" step="0.1" /></label>
-              <label>Air draft<input name="airDraftM" type="number" min="0" max="300" step="0.1" /></label>
-              <label title="How far below the waterline the sounder's transducer is. Added to the depth below the transducer for own soundings, so they are depths below the surface">Transducer depth<input name="transducerDepthM" type="number" min="0" max="50" step="0.1" placeholder="for own soundings" /></label>
+              <label>Draft<input name="draftM" type="number" min="0" max="200" step="any" /></label>
+              <label>Length overall<input name="lengthM" type="number" min="0" max="1000" step="any" /></label>
+              <label>Breadth<input name="breadthM" type="number" min="0" max="200" step="any" /></label>
+              <label>Air draft<input name="airDraftM" type="number" min="0" max="300" step="any" /></label>
+              <label title="How far below the waterline the sounder's transducer is. Added to the depth below the transducer for own soundings, so they are depths below the surface">Transducer depth<input name="transducerDepthM" type="number" min="0" max="50" step="any" placeholder="for own soundings" /></label>
+            </div>
+            <h3>Rudder <small>degrees from amidships</small></h3>
+            <p class="settings-note">The rudder's hard stops, each side (often about 35°, not always the same both sides), set the ends of the rudder instrument. The autopilot's soft limits (often about 5° inside the stops) are read from the autopilot's own settings: between a soft limit and its stop the instrument shows a caution arc.</p>
+            <div class="settings-grid">
+              <label title="How far the rudder can go to port before it hits its stop">Hard stop, port<input name="rudderStopPortDeg" type="number" min="1" max="90" step="any" placeholder="e.g. 35" /></label>
+              <label title="How far the rudder can go to starboard before it hits its stop">Hard stop, starboard<input name="rudderStopStbdDeg" type="number" min="1" max="90" step="any" placeholder="e.g. 35" /></label>
+              <label title="The autopilot's rudder limit to port, from its settings">Autopilot soft limit, port<input name="rudderSoftPortDeg" type="number" min="1" max="90" step="any" placeholder="e.g. 30" /></label>
+              <label title="The autopilot's rudder limit to starboard, from its settings">Autopilot soft limit, starboard<input name="rudderSoftStbdDeg" type="number" min="1" max="90" step="any" placeholder="e.g. 30" /></label>
             </div>
             <h3>Position and GPS antenna</h3>
             <p class="settings-note">Optional default chart location when the app starts without a GPS fix. A live GPS fix takes precedence, and setting this will not move the chart after you have chosen a location.</p>
             <div class="settings-grid">
               <label>Reference latitude<input name="referenceLat" type="number" min="-90" max="90" step="0.000001" placeholder="Optional" /></label>
               <label>Reference longitude<input name="referenceLon" type="number" min="-180" max="180" step="0.000001" placeholder="Optional" /></label>
-              <label>GPS antenna aft of bow (m)<input name="gpsAntennaFromBowM" type="number" min="0" max="1000" step="0.1" /></label>
-              <label>GPS antenna off centreline (m)<input name="gpsAntennaFromCenterlineM" type="number" min="-500" max="500" step="0.1" placeholder="Port negative" /></label>
+              <label>GPS antenna aft of bow (m)<input name="gpsAntennaFromBowM" type="number" min="0" max="1000" step="any" /></label>
+              <label>GPS antenna off centreline (m)<input name="gpsAntennaFromCenterlineM" type="number" min="-500" max="500" step="any" placeholder="Port negative" /></label>
             </div>
             <div id="gps-antennas" class="gps-antennas" hidden>
               <p class="settings-note">Each receiver's antenna, when the position can come from more than one: several NMEA inputs, or two GPS told apart on one input. The bow (anchor alarm) and the hull outline use the antenna of the receiver in use. Blank: the two fields above.</p>
               <div id="gps-antenna-rows"></div>
             </div>
-            <div class="settings-actions"><span id="settings-status" role="status" aria-live="polite"></span><button type="submit">Save vessel details</button></div>
+            <div class="settings-actions card-foot"><span id="settings-status" role="status" aria-live="polite"></span></div>
           </form>
           <h3>Performance (polar)</h3>
             <div class="wx-row"><label class="grow" for="boat-polar">Polar</label><select id="boat-polar"></select></div>
@@ -1080,11 +1205,11 @@
           <div class="tab" data-tab="display" hidden>
 <h3>Colours</h3>
         <div class="wx-row"><label class="grow" for="pal-mode">Colours</label>
-          <select id="pal-mode" title="Day; dusk; night (IHO): with the IHO chart symbols, the chart in the IHO S-52 dusk and night colours, as on an ECDIS, and dark panels; night red or night green, which keep your night vision best (every colour becomes a shade of red or green on black)">
-            <option value="day">Day</option><option value="dusk">Dusk</option><option value="iho-night">Night (IHO)</option><option value="night-red">Night (red)</option><option value="night-green">Night (green)</option></select></div>
+          <select id="pal-mode" title="Bright (full sun); day; dusk; night (IHO): with the IHO chart symbols, the chart in the IHO S-52 dusk and night colours, as on an ECDIS, and dark panels; night red or night green, which keep your night vision best (every colour becomes a shade of red or green on black)">
+            <option value="bright">Bright</option><option value="day">Day</option><option value="dusk">Dusk</option><option value="iho-night">Night (IHO)</option><option value="night-red">Night (red)</option><option value="night-green">Night (green)</option></select></div>
         <div class="wx-row"><label class="grow" for="pal-dim">Brightness</label><input id="pal-dim" type="range" min="20" max="100" step="5" title="How bright the screen is drawn in dusk and night colours" /><span id="pal-dim-v" class="wx-note"></span></div>
         <div class="wx-row"><button id="pal-full" title="Fill the screen, hiding the window's title bar and the taskbar (F11 to switch back)">Full screen (F11)</button></div>
-        <div class="wx-note">The colours button in the toolbar steps through them (N). With dusk and night colours the window's title bar turns dark too; full screen hides it altogether. Turn the screen's own brightness down at night too.</div>
+        <div class="wx-note">The colours button in the top bar opens them, and N steps through them. With dusk and night colours the window's title bar turns dark too; full screen hides it altogether. Turn the screen's own brightness down at night too.</div>
                   <section id="ui-settings" class="ui-settings">
             <h3>Use</h3>
             <p class="settings-note">What the boat is mostly for. Fishing shows the shoot and haul buttons and the own soundings button in the toolbar. Each use has its own layout of the data panel, and the first choice also sets up the Instruments screen. Everything else is the same for every use.</p>
@@ -1092,7 +1217,7 @@
         <div class="wx-row"><label class="grow" for="set-use" title="What the boat is mostly for: Fishing shows the shoot and haul buttons and own soundings in the toolbar">Use</label>
               <select id="set-use"><option value="" disabled hidden>Choose…</option><option value="cruise">Cruising</option><option value="fish">Fishing</option><option value="race">Racing</option></select></div>
             <div class="wx-row"><label class="grow" title="The Record soundings button shows in the toolbar in Fishing; tick to show it whatever the use"><input id="set-rec-all" type="checkbox" /> Record soundings button in every use</label></div>
-            <div class="wx-row"><label class="grow" title="A button beside MOB and Drop that drops anchor, and weighs it when anchored. Without it: right-click the chart, the K key, or Alarms › Anchor watch"><input id="set-anchor-btn" type="checkbox" /> Anchor button beside MOB and Drop</label></div>
+            <div class="wx-row"><label class="grow" title="A button beside MOB and Event that drops anchor, and weighs it when anchored. Without it: right-click the chart, the K key, or Alarms › Anchor watch"><input id="set-anchor-btn" type="checkbox" /> Anchor button beside MOB and Event</label></div>
             <div class="wx-row"><span class="grow">Start-up questions</span><button id="set-welcome" type="button">Show the welcome screen</button></div>
             <h3>Number-key marks</h3>
             <p class="settings-note">Keys 1 to 0 each drop a mark at the boat in one press, with the symbol, colour and name set here (the time is added to the name). They work in every use, in the Library group "Number-key marks". A key set to none does nothing.</p>
@@ -1114,9 +1239,9 @@
           <div class="tab" data-tab="conn" hidden>
 <h3 id="sk-section">Signal K</h3>
         <div class="wx-row"><span id="sk-detail" class="grow wx-note">—</span></div>
-<h3 id="nmea-0183-section">NMEA 0183 inputs</h3>
+<h3 id="nmea-0183-section">NMEA inputs</h3>
                   <section id="nmea-settings-section" class="nmea-settings">
-            <p class="settings-note">Enabled sources are monitored concurrently. TweedPlot chooses a preferred source for each data group; when automatic failover is enabled, it uses the next available source in the configured source order and raises an alarm when the active source changes.</p>
+            <p class="settings-note">NMEA 0183 from a COM port, TCP or UDP, and NMEA 2000 from an Actisense NGT-1. Enabled sources are monitored concurrently. TweedPlot chooses a preferred source for each data group; when automatic failover is enabled, it uses the next available source in the configured source order and raises an alarm when the active source changes.</p>
             <div id="nmea-sources" class="nmea-sources" aria-live="polite"></div>
             <h4>Multiplexer</h4>
             <div class="wx-row">
@@ -1129,9 +1254,9 @@
             </div>
             <div id="nmea-arbitration" class="settings-grid"></div>
             <h4>Autopilot output</h4>
-            <div class="wx-row"><label class="grow" for="ap-source">Send to</label><select id="ap-source" title="The serial or TCP input the autopilot is connected to (a UDP input only listens)"></select></div>
-            <div class="wx-row"><label class="grow" for="ap-talker">Talker</label><select id="ap-talker" title="The two letters the sentences start with; most autopilots accept GP"><option value="GP">GP (most autopilots)</option><option value="EC">EC (ECDIS)</option><option value="II">II (integrated instruments)</option></select></div>
-            <div class="wx-note">With Route › Send to the autopilot on, the leg being navigated goes out once a second as RMB, APB, XTE, BOD and BWC, for the autopilot's Track or Nav mode. Nothing is sent while nothing is navigated, during a replay, or without a current position.</div>
+            <div class="wx-row"><label class="grow" for="ap-source">Send to</label><select id="ap-source" title="The input the autopilot is connected to: a serial or TCP input, a UDP one with a send-to address, or an Actisense NGT-1 on the NMEA 2000 network"></select></div>
+            <div class="wx-row"><label class="grow" for="ap-talker">Talker</label><select id="ap-talker" title="The two letters the NMEA 0183 sentences start with; most autopilots accept GP (not used on NMEA 2000)"><option value="GP">GP (most autopilots)</option><option value="EC">EC (ECDIS)</option><option value="II">II (integrated instruments)</option></select></div>
+            <div class="wx-note">With Route › Send to the autopilot on, the leg being navigated goes out once a second for the autopilot's Track or Nav mode: as NMEA 0183 RMB, APB, XTE, BOD, BWC and AAM, or on an NMEA 2000 (NGT-1) input as 129283, 129284 and 129285, which displays on the network show too. Nothing is sent while nothing is navigated, during a replay, or without a current position; on NMEA 2000, "navigation terminated" is sent when navigation stops.</div>
             <h4>Live NMEA data</h4>
             <div class="wx-row"><button id="nmea-popout" type="button" title="Open the live NMEA monitor in a separate window">Pop out live NMEA data</button></div>
             <div id="nmea-active-sources" class="nmea-current-data">No active NMEA sources.</div>
@@ -1140,12 +1265,16 @@
               <h4 id="nmea-form-title">Add source</h4>
               <div class="settings-grid">
                 <label>Source name<input name="name" type="text" maxlength="100" required placeholder="Main GPS" autocomplete="off" /></label>
-                <label>Connection type<select name="type"><option value="serial">Serial / COM</option><option value="tcp">TCP client</option><option value="udp">UDP listener</option></select></label>
+                <label>Connection type<select name="type"><option value="serial">Serial / COM</option><option value="tcp">TCP client</option><option value="udp">UDP listener</option><option value="ngt1">NMEA 2000: Actisense NGT-1</option></select></label>
               </div>
               <div class="settings-grid" data-nmea-transport="serial">
                 <label>COM port<select name="port" required></select></label>
                 <label>Baud rate<select name="baudRate"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option><option>230400</option></select></label>
                 <div class="settings-field-action"><button id="nmea-scan-ports" type="button">Rescan COM ports</button></div>
+              </div>
+              <div class="settings-grid" data-nmea-transport="ngt1" hidden>
+                <label title="The NGT-1's USB serial port. The only thing TweedPlot sends onto the NMEA 2000 network is a request for the devices to identify themselves">NGT-1 COM port<select name="ngtPort"></select></label>
+                <div class="settings-field-action"><button id="nmea-scan-ngt" type="button">Rescan COM ports</button></div>
               </div>
               <div class="settings-grid" data-nmea-transport="tcp" hidden>
                 <label>Server address (host:port)<input name="address" type="text" placeholder="192.168.1.10:10110" autocomplete="off" spellcheck="false" /></label>
@@ -1161,8 +1290,14 @@
               </div>
             </form>
           </section>
-<h3 id="nmea-2000-section">NMEA 2000 inputs</h3>
-        <p id="nmea-2000-status" class="settings-note">Direct NMEA 2000 inputs are not supported. Connect an NMEA 2000 gateway to a Signal K server and configure it there; TweedPlot receives its data through Signal K.</p>
+<h3 id="nmea-2000-section">NMEA 2000 capture</h3>
+        <p id="nmea-2000-status" class="settings-note">Records everything an Actisense NGT-1 receives, to look at the network later or send to support. To use NMEA 2000 data, add the NGT-1 under NMEA inputs (Connection type: NMEA 2000: Actisense NGT-1); turn that input off while capturing, as only one can have the port.</p>
+        <div class="wx-row"><label class="grow" for="n2k-port">NGT-1 port</label><select id="n2k-port"></select><button type="button" id="n2k-ports" title="Look for serial ports again">↻</button></div>
+        <div class="wx-row checks"><label title="Sends the NGT-1 the command to pass every PGN on the bus (as canboat's actisense-serial does), not only its default list. The only thing sent to it"><input id="n2k-rxall" type="checkbox" checked /> Ask it for every PGN</label></div>
+        <div class="wx-row"><button type="button" id="n2k-go" class="grow">Start capture</button><button type="button" id="n2k-folder" title="Open the folder the captures are written to">Show the files</button></div>
+        <div class="wx-row"><input id="n2k-note" class="grow" type="text" maxlength="300" placeholder="What you did, e.g. autopilot engaged" autocomplete="off" /><button type="button" id="n2k-note-add" title="Write this note into the capture with the time, so the data can be matched to what was done">Add note</button></div>
+        <div id="n2k-state" class="wx-note"></div>
+        <div id="n2k-pgns" class="n2k-pgns"></div>
 <h3>Replay a log</h3>
         <div class="wx-row"><select id="replay-log" class="grow" title="Signal K sessions are logged while TweedPlot runs; play one back in place of the live data"></select>
           <button id="replay-play" title="Play this log in place of the live Signal K data">Replay</button></div>
@@ -1222,7 +1357,7 @@
           <li>Coastline: GSHHG (Wessel and Smith, University of Hawaiʻi and NOAA, LGPL 3). Depths: ETOPO 2022 (NOAA NCEI); Natural Earth (public domain).</li>
           <li>Land: © OpenStreetMap contributors (ODbL), bundled. Optional online maps (off by default): OpenStreetMap tiles and OpenSeaMap seamarks, © OpenStreetMap contributors; OpenSeaMap is not for navigation.</li>
           <li>Chart symbols, colours and portrayal rules: IHO S-101 Portrayal Catalogue and Feature Catalogue 2.1.0, from the International Hydrographic Organization (IHO), NOAA and the contributors, included unchanged under the IHO licence and provided "as is", without warranty or liability (full text: Manual › Reference › Data sources and credits).</li>
-          <li>Font: Atkinson Hyperlegible Next (SIL OFL 1.1). Maps: MapLibre GL JS (BSD-3-Clause).</li>
+          <li>Font: Noto Sans (SIL OFL 1.1). Interface: OpenBridge web components (AGPL-3.0; each version also Apache 2.0 after 180 days), © OpenBridge Components AS. Maps: MapLibre GL JS (BSD-3-Clause).</li>
         </ul>
         <p>Providers do not endorse TweedPlot. Full credits: Manual › Reference › Data sources and credits.</p>
       </details>

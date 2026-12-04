@@ -52,7 +52,7 @@ pub(crate) fn tile(how: &str, rest: &str) -> Option<(Vec<u8>, &'static str)> {
     STORE.get()?.tile(id, how, z, x, y)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn images_list() -> Result<Vec<Entry>, String> {
     Ok(store()?.list())
 }
@@ -160,11 +160,6 @@ pub(crate) fn images_order_by_scale() -> Result<Vec<Entry>, String> {
 #[tauri::command]
 pub(crate) fn images_remove(id: String) -> Result<(), String> {
     store()?.remove(&id).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub(crate) fn images_folder() -> Result<String, String> {
-    Ok(store()?.dir().to_string_lossy().into_owned())
 }
 
 fn check_area(b: &[f64; 4]) -> Result<(), String> {

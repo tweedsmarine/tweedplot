@@ -6,6 +6,8 @@
 // array: no projection per particle. While the chart moves the particles are cleared, and they
 // start again from new random places when it stops.
 
+import { isFollow } from "./settle.js";
+
 /** A field on a regular grid: values east (u) and north (v), knots; missing as null or NaN. */
 export function fieldFromDirSpeed(dir, spd) {
   // dir: the way the flow goes, degrees true; spd: knots (grib_grid "currentdir" and "current")
@@ -72,12 +74,18 @@ export function createFlow(map, opts = {}) {
 
   function size() {
     const c = map.getCanvas();
-    dpr = window.devicePixelRatio || 1;
+    // drawn at one canvas pixel per screen pixel, not the screen's device pixels: the trails are soft
+    // anyway, and on a high-DPI screen the fading and the sweep below cost two to four times as much
+    dpr = 1;
     const w = c.clientWidth, h = c.clientHeight;
-    canvas.style.width = `${w}px`;
-    canvas.style.height = `${h}px`;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+    // only when it changes: setting the size clears the canvas (and the trails with it)
+    const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      canvas.width = cw;
+      canvas.height = ch;
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return { w, h };
   }
@@ -136,9 +144,9 @@ export function createFlow(map, opts = {}) {
     const dt = Math.min(0.1, last ? (now - last) / 1000 : 1 / 30);
     last = now;
     // trails: fade what is there. Canvas alpha (0–255) stops fading once a·fade rounds to nothing
-    // (below about 0.5/fade), so every 20 frames whatever is that faint is wiped, rather than left
+    // (below about 0.5/fade), so every 40 frames whatever is that faint is wiped, rather than left
     // as ghost trails: a trail lasts about ln(floor/255)/ln(1 − fade) frames (≈ 2 s at 0.015).
-    if (++frames % 20 === 0) sweep();
+    if (++frames % 40 === 0) sweep();
     ctx.save();
     ctx.globalCompositeOperation = "destination-out";
     ctx.fillStyle = `rgba(0,0,0,${o.fade})`;
@@ -187,8 +195,23 @@ export function createFlow(map, opts = {}) {
   const run = () => { if (!raf && grid && !moving) { last = 0; raf = requestAnimationFrame(frame); } };
   const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
 
-  const onMoveStart = () => { moving = true; stop(); ctx.clearRect(0, 0, canvas.width, canvas.height); };
-  const onMoveEnd = () => { moving = false; build(); run(); };
+  // Following the boat moves the chart a little on every fix: the particles carry on (they would
+  // otherwise be cleared and seeded afresh each time, and never get going), and the screen grid is
+  // made again for the new view at most every 3 s, keeping the particles where they are.
+  let followBuilt = 0, followTimer = 0;
+  const onMoveStart = (e) => {
+    if (isFollow(e)) return;
+    clearTimeout(followTimer); followTimer = 0;
+    moving = true; stop(); ctx.clearRect(0, 0, canvas.width, canvas.height);
+  };
+  const onMoveEnd = (e) => {
+    if (isFollow(e) && !moving) {
+      if (followTimer) return;
+      followTimer = setTimeout(() => { followTimer = 0; followBuilt = Date.now(); build(false); run(); }, Math.max(0, followBuilt + 3000 - Date.now()));
+      return;
+    }
+    moving = false; build(); run();
+  };
   const onResize = () => { build(); run(); };
   const onVis = () => { if (!document.hidden) run(); };
   map.on("movestart", onMoveStart);

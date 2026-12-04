@@ -8,20 +8,38 @@ pub mod autopilot;
 pub mod dsc;
 pub mod fixstreams;
 pub mod radar;
+pub mod sky;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const DEFAULT_MAX_FRAME_LEN: usize = 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Sentence {
     pub talker: String,
     pub formatter: String,
     pub fields: Vec<String>,
+    /// The line as received, TAG block included.
     pub raw: String,
     pub checksum_valid: bool,
+    /// The source from an NMEA 0183 v4 TAG block before the sentence (`\s:N2K36*hh\$GPGGA,…`):
+    /// which device sent it, when several arrive on one input (TweedPlot's NMEA 2000 input
+    /// labels each GPS receiver's sentences this way).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// An NMEA 0183 v4 TAG block's body (between the backslashes), its checksum checked: the
+/// source (`s:`), if it gives one.
+fn tag_source(tag: &str) -> Result<Option<String>, ParseError> {
+    let (params, sum) = tag.rsplit_once('*').ok_or(ParseError::MissingChecksum)?;
+    let expected = u8::from_str_radix(sum, 16).map_err(|_| ParseError::Malformed)?;
+    if sum.len() != 2 || params.bytes().fold(0u8, |a, b| a ^ b) != expected {
+        return Err(ParseError::BadChecksum);
+    }
+    Ok(params.split(',').find_map(|p| p.strip_prefix("s:")).filter(|s| !s.is_empty()).map(str::to_owned))
 }
 
 fn relative_angle(value: Option<f64>) -> Option<f64> {
@@ -170,7 +188,15 @@ pub fn parse_sentence(bytes: &[u8], max_len: usize) -> Result<Sentence, ParseErr
     if bytes.len() > max_len {
         return Err(ParseError::TooLong);
     }
-    let text = std::str::from_utf8(bytes).map_err(|_| ParseError::Malformed)?.trim();
+    let full = std::str::from_utf8(bytes).map_err(|_| ParseError::Malformed)?.trim();
+    // an NMEA 0183 v4 TAG block in front: \…*hh\
+    let (source, text) = match full.strip_prefix('\\') {
+        Some(rest) => {
+            let end = rest.find('\\').ok_or(ParseError::Malformed)?;
+            (tag_source(&rest[..end])?, rest[end + 1..].trim())
+        }
+        None => (None, full),
+    };
     if !text.starts_with(['$', '!']) {
         return Err(ParseError::BadStart);
     }
@@ -205,7 +231,7 @@ pub fn parse_sentence(bytes: &[u8], max_len: usize) -> Result<Sentence, ParseErr
     if formatter.is_empty() {
         return Err(ParseError::Malformed);
     }
-    Ok(Sentence { talker: talker.to_owned(), formatter: formatter.to_owned(), fields: fields.collect(), raw: text.to_owned(), checksum_valid: true })
+    Ok(Sentence { talker: talker.to_owned(), formatter: formatter.to_owned(), fields: fields.collect(), raw: full.to_owned(), checksum_valid: true, source })
 }
 
 impl Observation {
@@ -233,6 +259,10 @@ impl Observation {
             }
             "GGA" if f.len() >= 9 => {
                 if number(&f[5]).is_some_and(|quality| quality > 0.0) {
+                    // a fix: any "no fix" an earlier GSA claimed no longer stands
+                    if self.fix_dim == Some(1.0) {
+                        self.fix_dim = None;
+                    }
                     self.position(&f[1], &f[2], &f[3], &f[4]);
                     put(&mut self.sats, number(&f[6]));
                     put(&mut self.hdop, number(&f[7]).filter(|h| *h > 0.0 && *h < 99.0));
@@ -240,7 +270,15 @@ impl Observation {
             }
             // fix mode (1 no fix, 2 2D, 3 3D), the satellites in use, PDOP, HDOP, VDOP
             "GSA" if f.len() >= 17 => {
-                put(&mut self.fix_dim, number(&f[1]).filter(|d| (1.0..=3.0).contains(d)));
+                // "1, no fix" is believed only when the sentence has nothing a fix would give: no
+                // satellites in use and no dilution of precision. Some instruments and recorders send
+                // mode 1 with satellites and DOPs beside a good GGA/RMC fix (seen with GGA quality 2)
+                let mode = number(&f[1]).filter(|d| (1.0..=3.0).contains(d));
+                let listed = f[2..14].iter().any(|s| !s.is_empty());
+                let dop = number(&f[15]).is_some_and(|h| h > 0.0 && h < 99.0);
+                if !(mode == Some(1.0) && (dop || listed)) {
+                    put(&mut self.fix_dim, mode);
+                }
                 put(&mut self.hdop, number(&f[15]).filter(|h| *h > 0.0 && *h < 99.0));
             }
             // pseudorange errors: the 1-sigma latitude and longitude errors, metres
@@ -829,6 +867,23 @@ mod tests {
     }
 
     #[test]
+    fn a_tag_block_gives_the_source() {
+        let s = parse_sentence(b"\\s:N2K36*7B\\$GPGLL,4916.45,N,12311.12,W,225444,A*31", DEFAULT_MAX_FRAME_LEN).unwrap();
+        assert_eq!((s.formatter.as_str(), s.source.as_deref()), ("GLL", Some("N2K36")));
+        assert_eq!(s.raw, "\\s:N2K36*7B\\$GPGLL,4916.45,N,12311.12,W,225444,A*31");
+        // other parameters, no source
+        let s = parse_sentence(b"\\c:1700000000*" as &[u8], DEFAULT_MAX_FRAME_LEN);
+        assert!(s.is_err());
+        let c = "c:1700000000".bytes().fold(0u8, |a, b| a ^ b);
+        let line = format!("\\c:1700000000*{c:02X}\\$GPGLL,4916.45,N,12311.12,W,225444,A*31");
+        assert_eq!(parse_sentence(line.as_bytes(), DEFAULT_MAX_FRAME_LEN).unwrap().source, None);
+        // a bad TAG checksum
+        assert_eq!(parse_sentence(b"\\s:N2K36*7C\\$GPGLL,4916.45,N,12311.12,W,225444,A*31", DEFAULT_MAX_FRAME_LEN), Err(ParseError::BadChecksum));
+        // no TAG block: as before
+        assert_eq!(sentence("GPGLL,4916.45,N,12311.12,W,225444,A").source, None);
+    }
+
+    #[test]
     fn heading_from_a_magnetic_compass_follows_it() {
         let mut o = Observation::default();
         o.apply(&sentence("HCHDG,100.0,,,20.0,E"));
@@ -915,6 +970,17 @@ mod tests {
         assert_eq!((o.sats, o.hdop), (Some(8.0), Some(1.03)));
         o.apply(&sentence("GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1"));
         assert_eq!((o.fix_dim, o.hdop), (Some(3.0), Some(1.3)));
+        // "no fix" with DOPs and no satellites, beside a good fix: not believed
+        let mut o = Observation::default();
+        o.apply(&sentence("GPGGA,034212,1747.0981,S,15004.5029,W,2,5,1.2,20.3,M,,M"));
+        o.apply(&sentence("GPGSA,A,1,,,,,,,,,,,,,2.1,1.2,1.8"));
+        assert_eq!((o.fix_dim, o.sats, o.hdop), (None, Some(5.0), Some(1.2)));
+        // mode 1 listing satellites, as the same system also sends: not believed either
+        o.apply(&sentence("GPGSA,A,1,08,14,16,23,26,27,31,,,,,,2.1,1.2,1.8"));
+        assert_eq!(o.fix_dim, None);
+        // a real "no fix": no satellites, no DOPs
+        o.apply(&sentence("GPGSA,A,1,,,,,,,,,,,,,,,"));
+        assert_eq!(o.fix_dim, Some(1.0));
         o.apply(&sentence("GPGST,172814.0,0.006,0.023,0.020,273.6,3.0,4.0,0.033"));
         assert_eq!(o.pos_error, Some(5.0));
         // XDR: heel and pitch (Airmar and B&G names), battery, engine

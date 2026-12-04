@@ -114,7 +114,7 @@ fn almanac_link(html: &str) -> Option<String> {
             continue;
         }
         let score = 3 * i32::from(w.contains("full")) + 2 * i32::from(w.contains("edition")) + i32::from(w.contains("204"));
-        if best.as_ref().map_or(true, |(b, _)| score > *b) {
+        if best.as_ref().is_none_or(|(b, _)| score > *b) {
             best = Some((score, url.clone()));
         }
     }

@@ -26,6 +26,7 @@ export const PANE_HELP = {
   chart: ["reference", "Charts"],
   inst: ["reference", "The data panel and instruments"],
   alarms: ["reference", "Alarms"],
+  search: ["reference", "Search patterns"],
   settings: ["reference", "Settings"],
 };
 
@@ -34,19 +35,45 @@ export const PANE_HELP = {
 const ICONS = {
   weather: ['#rail [data-pane="weather"] svg'], course: ['#rail [data-pane="course"] svg'], routing: ['#rail [data-pane="routing"] svg'],
   fleet: ['#rail [data-pane="fleet"] svg'], library: ['#rail [data-pane="library"] svg'], chart: ['#rail [data-pane="chart"] svg'],
-  inst: ['#rail [data-pane="inst"] svg'], alarms: ['#rail [data-pane="alarms"] svg'], manual: ["#manual-btn svg"], targets: ["#targets-btn svg"], settings: ["#settings-btn svg"],
+  inst: ['#rail [data-pane="inst"] svg'], alarms: ['#rail [data-pane="alarms"] svg'], search: ['#rail [data-pane="search"] svg'], manual: ["#manual-btn svg"], targets: ["#targets-btn svg"], settings: ["#settings-btn svg"],
   ruler: ["#ruler-btn svg"], ebl: ["#ebl-btn svg"],
-  shoot: ["#shoot-btn svg"], haul: ["#haul-btn svg"], rec: ["#pb-rec svg"], soundings: ["#pb-tb svg"], side: ["#side-btn svg"],
+  shoot: ["#shoot-btn svg"], haul: ["#haul-btn svg"], rec: ["#pb-rec svg"], voyage: ["#voy-btn svg"], soundings: ["#pb-tb svg"], side: ["#side-btn svg"],
   north: ["#north-btn svg"], sk: ["#sk-state svg", "ok"], "sk-off": ["#sk-state svg", "off"], live: ["#sk-live svg", "play"], paused: ["#sk-live svg", "pause"],
   follow: ["#follow svg"], panels: ["#tools-btn svg"], day: ["#palette-btn svg", "sun"], night: ["#palette-btn svg", "moon"],
   "clear-track": ["#clear-track svg"], screenshot: ["#shot-btn svg"], snap: ["#wxp-snap svg"],
 };
 for (const v of VIEWS) ICONS[`view-${v.id}`] = [null, null, v.icon];
 
+/** In the OpenBridge layout the drawers, views and toolbar buttons show OpenBridge icons
+ *  (obshell.js): elements that draw their SVG in their own shadow root. Where one is on the
+ *  screen, the manual copies it, so it shows the icon the user sees. */
+const OB_ICONS = {
+  ...Object.fromEntries(["weather", "course", "routing", "fleet", "library", "chart", "inst", "alarms", "search", "settings"]
+    .map((p) => [p, `#ob-nav obc-navigation-item[data-pane="${p}"] [slot="icon"]`])),
+  manual: '#ob-nav obc-navigation-item[data-act="manual"] [slot="icon"]',
+};
+function obIconHtml(name) {
+  if (!document.documentElement.classList.contains("ob-shell")) return "";
+  const [sel, variant] = ICONS[name] ?? [];
+  const view = name.startsWith("view-") ? name.slice(5) : null;
+  let q = OB_ICONS[name] ?? (view ? `#ob-views [data-view-select="${view}"] .ob-ic` : null);
+  // a toolbar button: its OpenBridge icon, the "off" one for its off variant (paused)
+  if (!q && sel?.endsWith(" svg")) q = `${sel.slice(0, -4)} .ob-ic${["pause", "off"].includes(variant) ? ".ob-off" : ""}`;
+  const el = q ? document.querySelector(q) : null;
+  const svg = el?.shadowRoot?.querySelector("svg");
+  if (!svg) return "";
+  // on one line: the icon goes into the markdown before it is parsed, and a line break in the
+  // SVG (OpenBridge's icons have them) ends a table row there, leaving rows of empty cells
+  const body = svg.innerHTML.replace(/\s(id|style)="[^"]*"/g, "").replace(/\s*\n\s*/g, " ");
+  return `<span class="mi ob" aria-hidden="true"><svg viewBox="${svg.getAttribute("viewBox") || "0 0 24 24"}">${body}</svg></span>`;
+}
+
 function iconHtml(name) {
+  const ob = obIconHtml(name);
+  if (ob) return ob;
   const [sel, variant, inner] = ICONS[name] ?? [];
   const svg = sel ? document.querySelector(sel) : null;
-  const body = (inner ?? svg?.innerHTML)?.replace(/\s(id|style)="[^"]*"/g, "");
+  const body = (inner ?? svg?.innerHTML)?.replace(/\s(id|style)="[^"]*"/g, "").replace(/\s*\n\s*/g, " ");
   if (!body) return "";
   return `<span class="mi ic${variant ? ` v-${variant}` : ""}" aria-hidden="true"><svg viewBox="0 0 24 24">${body}</svg></span>`;
 }

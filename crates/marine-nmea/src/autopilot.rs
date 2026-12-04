@@ -31,6 +31,12 @@ pub struct AutopilotNav {
     pub arrival_radius_nm: Option<f64>,
     /// Magnetic variation, degrees, east +: the magnetic bearings are given when it's known.
     pub variation: Option<f64>,
+    /// Where the leg starts (the previous mark, or the boat for a go-to), when known: NMEA 2000's
+    /// route information (129285) lists both marks of the leg.
+    #[serde(default)]
+    pub origin_lat: Option<f64>,
+    #[serde(default)]
+    pub origin_lon: Option<f64>,
 }
 
 /// `$BODY*CS\r\n`.
@@ -143,6 +149,8 @@ mod tests {
             passed: false,
             arrival_radius_nm: Some(0.05),
             variation: Some(22.0),
+            origin_lat: None,
+            origin_lon: None,
         }
     }
 

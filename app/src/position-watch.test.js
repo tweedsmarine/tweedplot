@@ -97,3 +97,17 @@ test("the position readout uses position age rather than the age of other sensor
   assert.equal(readingStale(items.POS, { positionAt: Date.now(), age: 100 }), false);
   assert.equal(readingStale(items.POS, { positionAt: null, age: 0 }), true);
 });
+
+test("a reading goes stale when its own NMEA data group stops, while others carry on", () => {
+  const source = readFileSync(new URL("./instruments.js", import.meta.url), "utf8");
+  const start = source.indexOf("function readingStale(");
+  const end = source.indexOf("\nfunction ", start + 1);
+  const items = { POS: {}, HDG: { live: true }, COG: { live: true }, DPT: {} };
+  const readingStale = new Function("ITEMS", "STALE_S", "depthFresh", `${source.slice(start, end)}; return readingStale;`)(items, 10, () => true);
+  const ctx = { positionAt: Date.now(), age: 0, dataAt: Date.now(), groups: new Set(["position", "motion", "depth"]) };
+  assert.equal(readingStale(items.HDG, ctx), true, "heading stopped");
+  assert.equal(readingStale(items.COG, ctx), false);
+  assert.equal(readingStale(items.POS, ctx), false);
+  assert.equal(readingStale(items.HDG, { ...ctx, groups: null }), false, "Signal K: no groups, the data's age decides");
+  assert.equal(readingStale(items.HDG, { ...ctx, replay: true }), false, "a replay has no groups");
+});

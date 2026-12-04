@@ -9,6 +9,7 @@
 // and short near the mark.
 import { invoke } from "@tauri-apps/api/core";
 import { rhumb, rhumbDestination, fmtBrg, fmtNm } from "./navmath.js";
+import { onSettled } from "./settle.js";
 
 const PORT = "#d7262b", STBD = "#1f9a3a", CONE = "#2a62c9", GOTO = "#7b1fa2";
 const empty = { type: "FeatureCollection", features: [] };
@@ -132,6 +133,6 @@ export function setupLaylines(map, { before, getTarget, getBoat, getWind, getSet
     finish(lineData, cone);
   }
 
-  map.on("moveend", () => { if (getTarget()) refresh(); }); // the lines run across the view
+  onSettled(map, () => { if (getTarget()) refresh(); }, 10000); // the lines run across the view
   return { refresh, clear, layers };
 }

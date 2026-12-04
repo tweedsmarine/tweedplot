@@ -38,7 +38,7 @@ fn cached_polar(path: &str) -> Option<Arc<polar::Polar>> {
     // keyed by the file's time too: a polar saved from the editor is read again
     static CACHE: Mutex<Option<(String, Option<std::time::SystemTime>, Arc<polar::Polar>)>> = Mutex::new(None);
     let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    let mut c = CACHE.lock().unwrap();
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if c.as_ref().map(|x| x.0 != path || x.1 != mtime).unwrap_or(true) {
         *c = Some((path.to_string(), mtime, Arc::new(polar::Polar::from_path(path).ok()?)));
     }
@@ -46,7 +46,7 @@ fn cached_polar(path: &str) -> Option<Arc<polar::Polar>> {
 }
 
 /// A polar file as a table for the polar editor: { name, path, yours, tws, twa, speeds }.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn polar_table(app: tauri::AppHandle, path: String) -> Result<serde_json::Value, String> {
     let p = polar::Polar::from_path(&path).map_err(|e| format!("Could not read the polar: {e}"))?;
     let yours = std::path::Path::new(&path).parent().map(|d| d == user_polar_dir(&app)).unwrap_or(false);
@@ -82,16 +82,9 @@ pub(crate) fn polar_save(app: tauri::AppHandle, name: String, tws: Vec<f64>, twa
     Ok(dest.to_string_lossy().into_owned())
 }
 
-/// Boat speed from a polar file (cached) at a TWA and TWS, kn.
-#[tauri::command]
-pub(crate) fn polar_speed(path: String, twa: f64, tws: f64) -> Option<f64> {
-    let b = cached_polar(&path)?.bsp(twa.abs(), tws);
-    b.is_finite().then_some((b * 100.0).round() / 100.0)
-}
-
 /// The true wind angles (deg) giving the best VMG upwind and downwind at a TWS: what the
 /// laylines are drawn at. None if the polar can't be read or has no useful speed there.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn polar_vmg_angles(path: String, tws: f64) -> Option<serde_json::Value> {
     let p = cached_polar(&path)?;
     let up = p.best_vmg_up(tws, 20.0);
@@ -199,7 +192,7 @@ pub(crate) struct MarkOpt {
 /// Route from start through the marks with one loaded GRIB, a polar and the chart.
 #[tauri::command]
 pub(crate) async fn route_compute(req: RouteRequest) -> Result<serde_json::Value, String> {
-    let grib = GRIBS.lock().unwrap().get(&req.grib_path).cloned().ok_or("Load the GRIB first (Weather panel).")?;
+    let grib = GRIBS.lock().unwrap_or_else(|e| e.into_inner()).get(&req.grib_path).cloned().ok_or("Load the GRIB first (Weather panel).")?;
     tauri::async_runtime::spawn_blocking(move || {
         let polar = polar::Polar::from_path(&req.polar_path).map_err(|e| format!("Polar: {e}"))?;
         let start = nav_core::LatLon::new(req.start[1], req.start[0]);
@@ -240,7 +233,7 @@ pub(crate) async fn route_compute(req: RouteRequest) -> Result<serde_json::Value
         }
         // waves for the wave-height limit: this GRIB, else a loaded wave GRIB covering the start
         let wave_grib: Option<Arc<grib::GribFile>> = if req.params.max_hs > 0.0 && grib.times(grib::Param::WaveHeight).is_empty() {
-            let g = GRIBS.lock().unwrap();
+            let g = GRIBS.lock().unwrap_or_else(|e| e.into_inner());
             g.values()
                 .filter(|f| {
                     f.times(grib::Param::WaveHeight).first().is_some_and(|&a| a <= req.t0)
@@ -259,7 +252,13 @@ pub(crate) async fn route_compute(req: RouteRequest) -> Result<serde_json::Value
             }
             // room to go round headlands: a quarter of the span, at least 0.1 degree
             let pad = ((b[2] - b[0]).max(b[3] - b[1]) * 0.25).clamp(0.1, 2.0);
-            routing::Raster::from_chart_with(&store, [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad], req.safety_depth, 50.0, 16_000_000, req.avoid)
+            let inner =
+                routing::Raster::from_chart_with(&store, [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad], req.safety_depth, 50.0, 16_000_000, req.avoid);
+            // the front may go well beyond that area for wind (a routing may sail up to 1.6 times
+            // the distance): coarser land out there, so no route crosses a coast it can't see
+            let e = ((b[2] - b[0]).max(b[3] - b[1]) * 0.6).clamp(pad + 1.0, 25.0);
+            let outer = [b[0] - e, (b[1] - e).max(-85.0), b[2] + e, (b[3] + e).min(85.0)];
+            inner.with_outer(routing::Raster::land_from_chart(&store, outer, 2000.0, 6_000_000))
         });
         let raster_ms = clock.elapsed().as_millis();
         let r = match &wave_grib {

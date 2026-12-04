@@ -4,7 +4,7 @@
 // always in the same place).
 //
 //  - a status line: view, live/paused/replay, orientation, motion, display scale;
-//  - MOB, Drop and Anchor;
+//  - MOB, Event and Anchor;
 //  - the own-ship block (always there): HDG, COG, SOG, STW, depth, position, local and UTC time;
 //  - a MOB section while a MOB is set;
 //  - sections that change with the view (Navigation, Planning) and the Use (Cruising, Fishing,
@@ -24,6 +24,7 @@ import { s52PxPerMm } from "./chartfeatures.js";
 import { displayScale } from "./marinermath.js";
 import { VIEWS } from "./views.js";
 import { own } from "./role.js";
+import { setupOwnStatus } from "./ownstatus.js";
 
 const KEY = "racenav.side"; // layouts, shared by every window
 const PKEY = "racenav.side.prefs"; // side, text size, width (every window)
@@ -37,6 +38,11 @@ function store(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } c
 export function setupSidePanel({ inst, views, use, map, getAis = () => null, centreOn = () => {}, centreBoat = () => {} }) {
   const side = $("side"), strip = $("side-strip"), root = document.documentElement;
   const body = side.querySelector(".sp-body"), ownEl = side.querySelector(".sp-own"), mobEl = side.querySelector(".sp-mob");
+  // a MOB in progress: the layout's own highway (if it has one) steers back to it, opened and marked,
+  // rather than a second highway in the MOB block
+  let mobActive = false;
+  const isHighway = (s) => s.kind === "graphic" && s.item === "HIGHWAY";
+  const ownStat = setupOwnStatus(side.querySelector(".sp-ownstat"), { inst, skyEl: side.querySelector(".sp-sky") });
   const pinnedTime = side.querySelector(".sp-pinned-time"), pinnedPoint = side.querySelector(".sp-pinned-point");
   const routeWeather = side.querySelector(".sp-routewx");
   const weatherSection = $("side-weather"), weatherTime = $("side-wx-clock");
@@ -51,11 +57,11 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
   const planAway = document.createElement("div");
   planAway.className = "wx-note plan-away";
   planAway.hidden = true;
-  planAway.innerHTML = `Planning this route (name, start, marks, how each is reached, departure) is in the data panel beside the chart while the Planning view is on. <button type="button">Show it</button>`;
+  planAway.innerHTML = `Planning this route (name, start, marks, how each is reached, departure) is in the planning panel beside the chart while the Planning view is on. <button type="button">Show it</button>`;
   planHome.after(planAway);
   /** Open the Plan card in the panel, scroll to it and flash it. */
   function revealPlan() {
-    if (!side.contains(planCard)) return false;
+    if (!side.contains(planCard) && !work.contains(planCard)) return false;
     planCard.open = true;
     planCard.scrollIntoView({ block: "start", behavior: "smooth" });
     planCard.classList.remove("flash");
@@ -64,15 +70,23 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     return true;
   }
   planAway.querySelector("button").onclick = revealPlan;
-  const statusEl = side.querySelector(".sp-status"), actions = side.querySelector(".sp-actions"), alerts = side.querySelector(".sp-alerts");
+  const statusEl = side.querySelector(".sp-status"), actions = side.querySelector(".sp-actions");
   const cursorSlot = side.querySelector(".sp-cursor");
   const menu = $("tile-menu");
+  // the controls panel on the left in Planning and Environment (index.html #work)
+  const work = $("work"), workTop = work.querySelector(".wk-top"), workSecs = work.querySelector(".wk-secs"), workBtn = $("work-btn");
+  const WKEY = own("racenav.work.hidden");
+  let workHidden = load(WKEY, {}) || {};
+  // where the moved blocks go back to in the data panel
+  const envHome = document.createComment("Environment tabs and the pinned chart time");
+  envTabs.before(envHome);
 
   const prefs = { side: "right", text: 1, width: "normal", ...load(PKEY, {}) };
   // the panel text is one fixed size (13 px at the calibrated scale), the same as the rest of the app;
   // the old Text size choice is ignored
   prefs.text = 1;
   if (!WIDTHS_MM[prefs.width]) prefs.width = "normal";
+  if (!WIDTHS_MM[prefs.workWidth]) prefs.workWidth = "normal";
   let hidden = load(HKEY, {}) || {}; // { nav: true } = hidden in Navigation
   let data = load(KEY, null);
   if (!data || data.v !== 1 || typeof data.layouts !== "object") data = { v: 1, layouts: {} };
@@ -102,6 +116,13 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
       store(KEY, data);
     }
     data.layouts[k] = clean(data.layouts[k], ITEMS);
+    // Planning and Environment with the panel on the left: its weather controls are always there
+    // (an earlier edit of the data panel could remove them, and the left panel was left empty)
+    if (workView()) {
+      const L = data.layouts[k];
+      const missing = preset(view(), useNow()).filter((s) => Object.hasOwn(WEATHER_SECTIONS, s.kind) && !L.some((x) => x.kind === s.kind));
+      if (missing.length) { L.push(...missing.map((s) => makeWeatherSection(s.kind))); store(KEY, data); }
+    }
     return data.layouts[k];
   }
   const save = () => store(KEY, data);
@@ -117,6 +138,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     root.style.setProperty("--sp-k", String(prefs.text));
     const w = Math.round(WIDTHS_MM[prefs.width] * pxmm * prefs.text);
     root.style.setProperty("--side-w", `${w}px`);
+    root.style.setProperty("--work-w", `${Math.round(WIDTHS_MM[prefs.workWidth] * pxmm * prefs.text)}px`);
     root.classList.toggle("side-left", prefs.side === "left");
     for (const id of ["sp-side", "set-side"]) { const el = $(id); if (el) el.value = prefs.side; }
     if ($("sp-width")) $("sp-width").value = prefs.width;
@@ -124,8 +146,18 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     requestAnimationFrame(() => map.resize());
   }
   window.addEventListener("racenav-calibration", geometry);
+  // the own-ship block and the sections in one column when the panel is narrow (in millimetres, so the
+  // same at any text size): two columns under 60 mm cut the labels off (DEP…, T)
+  const columns = () => {
+    const mm = side.clientWidth / (s52PxPerMm() * prefs.text);
+    if (!mm) return;
+    side.classList.toggle("sp-1col", mm < 60);
+    side.classList.toggle("sp-slim", mm < 44);
+  };
+  new ResizeObserver(columns).observe(side);
   const setPref = (k, v) => { prefs[k] = v; store(PKEY, prefs); geometry(); };
-  for (const id of ["sp-side", "set-side"]) $(id)?.addEventListener("change", (e) => setPref("side", e.target.value));
+  // (the data panel on the left takes the place of the Planning and Environment panel there)
+  for (const id of ["sp-side", "set-side"]) $(id)?.addEventListener("change", (e) => { setPref("side", e.target.value); visibility(); build(); });
   $("sp-width")?.addEventListener("change", (e) => {
     if (WIDTHS_MM[e.target.value]) setPref("width", e.target.value);
   });
@@ -138,15 +170,41 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
   const narrow = () => window.innerWidth < NARROW_PX;
   let sheet = false;
   const hasPanel = () => PANEL_VIEWS.includes(view());
+  /** Planning and Environment keep their controls in the panel on the left; not on a narrow screen
+   *  (one panel at a time there) nor with the data panel itself on the left. */
+  const workView = () => ["plan", "env"].includes(view()) && !narrow() && prefs.side !== "left";
+  const workOn = () => workView() && !workHidden[view()];
+  function workVisibility() {
+    const on = workOn();
+    work.hidden = !on;
+    root.classList.toggle("work-on", on);
+    work.querySelector(".wk-title").textContent = view() === "plan" ? "Planning" : "Environment";
+    if (workBtn) {
+      workBtn.hidden = !workView();
+      workBtn.classList.toggle("on", on);
+      workBtn.title = `Left panel: ${on ? "hide" : "show"} the ${view() === "plan" ? "planning controls" : "chart time and weather controls"}`;
+    }
+  }
+  function toggleWork() {
+    workHidden = { ...workHidden, [view()]: !workHidden[view()] };
+    store(WKEY, workHidden);
+    visibility();
+    build();
+  }
+  work.querySelector(".wk-hide").onclick = toggleWork;
+  workBtn?.addEventListener("click", toggleWork);
   function visibility() {
+    workVisibility();
     const n = narrow();
     const on = hasPanel() && (n ? sheet : !hidden[view()]);
     const focus = on && ["plan", "env"].includes(view());
-    const line = hasPanel() && (n || !!hidden[view()] || focus);
+    // the line under the chart only when the panel is hidden (or the screen too narrow for it):
+    // with the panel shown, own ship is at its top in every view, never at the bottom
+    const line = hasPanel() && (n || !!hidden[view()]);
     side.hidden = !on;
     routeWeather.hidden = !["plan", "env"].includes(view());
-    side.querySelector(".sp-edit").hidden = view() === "env";
-    strip.hidden = !line || (n && on && !focus);
+    side.querySelector(".sp-edit").hidden = view() === "env" && !workView();
+    strip.hidden = !line || (n && on);
     root.classList.toggle("side-narrow", n);
     root.classList.toggle("side-on", on);
     root.classList.toggle("side-strip", line);
@@ -173,20 +231,20 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
   side.querySelector(".sp-hide").onclick = toggle;
   strip.querySelector(".ss-show").onclick = toggle;
 
-  // MOB, Drop and Anchor, and the alerts, go where the panel is: in it, on its line under the
-  // chart, or back over the screen in the views without a chart
+  // MOB, Event and Anchor go where the panel is: in it, on its line under the chart, or back over
+  // the screen in the views without a chart. (The alerts are only in the top bar: obalerts.js.)
   const chrome = ["mob-btn", "drop-btn", "anchor-btn"].map($).filter(Boolean);
-  const banner = $("alarm-banner");
   const cursorEl = $("cursor");
   const home = document.body;
   const put = (el, where) => { if (el && el.parentElement !== where) where.append(el); };
   function placeChrome(on, line, focus) {
     // at the top of the panel in every view that has it (Planning and Environment too); on the line under
     // the chart when the panel is hidden; back over the screen in the views without a chart
-    const where = on ? actions : line ? strip.querySelector(".ss-actions") : home;
-    for (const b of chrome) put(b, where);
-    // the alerts: in the panel, or on the line under the chart (never over the chart)
-    put(banner, on && !focus ? alerts : line ? strip.querySelector(".ss-alerts") : home);
+    // with the OpenBridge frame: always in the top bar
+    const ob = document.getElementById("ob-actions");
+    const where = ob ?? (on ? actions : line ? strip.querySelector(".ss-actions") : home);
+    // in the top bar: Event, the anchor, then MOB apart from them, beside the clock
+    for (const b of ob ? [...chrome.slice(1), chrome[0]] : chrome) put(b, where);
     // the cursor's position, depth and bearing and range from the boat: off the chart too
     put(cursorEl, on ? cursorSlot : line ? strip.querySelector(".ss-cursor") : home);
   }
@@ -232,7 +290,8 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     const sd = r.side === "port" ? "P" : r.side === "stbd" ? "S" : "";
     const s = el.querySelector(".sd");
     if (s.textContent !== sd) { s.textContent = sd; s.className = `sd ${r.side}`; }
-    el.classList.toggle("stale", r.stale);
+    // STALE marks a value that has stopped updating; with no value at all the dash says it
+    el.classList.toggle("stale", r.stale && r.html !== "—");
     el.classList.toggle("warn", r.state === "warn");
     el.classList.toggle("alarm", r.state === "alarm");
   }
@@ -249,32 +308,48 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     pinnedPoint.innerHTML = "";
     body.innerHTML = "";
     const environment = view() === "env";
+    // Planning and Environment: the controls in the panel on the left, and they stay there while the
+    // data panel's layout is edited (editing the data panel edits only the data panel)
+    const toWork = workOn();
+    // that panel put away: its controls are put away with it (the plan back in the Route drawer), not
+    // added to the data panel
+    const parked = workView() && workHidden[view()];
+    if (toWork) workTop.append(envTabs, pinnedTime, pinnedPoint);
+    else envHome.after(envTabs, pinnedTime, pinnedPoint);
+    if (toWork) workSecs.after(envData);
+    else body.before(envData);
+    workSecs.innerHTML = "";
+    const secHome = (s) => (toWork && Object.hasOwn(WEATHER_SECTIONS, s.kind) ? workSecs : body);
     (environment ? envData : filesHome).append(filesSection);
-    envTabs.hidden = !environment;
+    envTabs.hidden = !environment || parked;
     setEnvironmentTab(envTab);
-    // the planning controls go in the panel in Planning, if the panel is shown; otherwise they stay in the Route drawer
-    if (view() === "plan" && !side.hidden) {
+    // the planning controls go in the panel on the left in Planning (or in the data panel if that is
+    // where they have to be); otherwise they stay in the Route drawer
+    if (view() === "plan" && (toWork || (!side.hidden && !parked))) {
       planCard.open = true;
-      body.append(planCard);
+      (toWork ? workSecs : body).append(planCard);
     }
-    planAway.hidden = !side.contains(planCard);
+    planAway.hidden = !side.contains(planCard) && !work.contains(planCard);
     if (L.some((s) => s.kind === "weatherTime")) {
       const clock = weatherTime.querySelector(".sp-wx-clock");
       $("side-wx-gribs").append($("wxp-run"));
       clock.insertBefore(routeWeather, $("side-wx-time-status"));
     } else {
       $("wxp-run-fallback").append($("wxp-run"));
-      body.append(routeWeather);
+      if (!parked) (toWork ? workSecs : body).append(routeWeather);
     }
+    const mobHw = mobActive ? L.find(isHighway) : null;
     L.forEach((s, i) => {
       const sec = document.createElement("section");
-      sec.className = `sp-sec${s.collapsed && !editing ? " collapsed" : ""}${s.kind === "readings" && s.cols === 2 ? " c2" : ""}`;
+      const forMob = s === mobHw;
+      sec.className = `sp-sec${s.collapsed && !editing && !forMob ? " collapsed" : ""}${forMob ? " mob-hw" : ""}${s.kind === "readings" && s.cols === 2 ? " c2" : ""}`;
       sec.dataset.i = i;
       if (Object.hasOwn(WEATHER_SECTIONS, s.kind)) {
-        if (editing) sec.innerHTML = `<h4><span class="sp-title">${esc(WEATHER_SECTIONS[s.kind])}</span><span class="sp-tools"><button data-act="up" title="Move up">▲</button><button data-act="down" title="Move down">▼</button><button data-act="del" title="Remove this section">✕</button></span></h4>`;
+        if (parked) return;
+        if (editing && !workView()) sec.innerHTML = `<h4><span class="sp-title">${esc(WEATHER_SECTIONS[s.kind])}</span><span class="sp-tools"><button data-act="up" title="Move up">▲</button><button data-act="down" title="Move down">▼</button><button data-act="del" title="Remove this section">✕</button></span></h4>`;
         sec.append(weatherElements[s.kind]);
-        if (s.kind === "weatherTime" && (view() === "plan" || root.classList.contains("weather-focus")) && !editing) pinnedTime.append(sec);
-        else body.append(sec);
+        if (s.kind === "weatherTime" && (toWork || ((view() === "plan" || root.classList.contains("weather-focus")) && !editing))) pinnedTime.append(sec);
+        else secHome(s).append(sec);
         return;
       }
       const tools = editing
@@ -284,7 +359,9 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
           : `<button data-act="more" title="Show more">＋</button><button data-act="fewer" title="Show fewer">−</button>`}<button data-act="del" title="Remove this section">✕</button></span>`
         : "";
       const title = editing ? `<input class="sp-title" value="${esc(s.title)}" placeholder="Section name" maxlength="30">` : `<span class="sp-title">${esc(s.title || " ")}</span>`;
-      sec.innerHTML = `<h4 title="${editing ? "" : "Click to fold or open"}">${editing ? "" : `<span class="chev">${s.collapsed ? "▸" : "▾"}</span>`}${title}${tools}</h4>`;
+      sec.innerHTML = forMob && !editing
+        ? `<h4><span class="sp-title">${esc(s.title || "Highway")} · steer to the MOB</span></h4>`
+        : `<h4 title="${editing ? "" : "Click to fold or open"}">${editing ? "" : `<span class="chev">${s.collapsed ? "▸" : "▾"}</span>`}${title}${tools}</h4>`;
       if (s.kind === "readings") {
         const g = document.createElement("div");
         g.className = "sp-rows";
@@ -326,8 +403,13 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
   function setEnvironmentTab(tab) {
     envTab = tab;
     const environment = view() === "env";
-    envData.hidden = !environment || tab !== "data";
-    body.hidden = environment && tab === "data";
+    const parked = workView() && workHidden[view()];
+    envData.hidden = !environment || tab !== "data" || parked;
+    // with the controls on the left, Get data takes the place of the weather sections there; the data
+    // panel's own sections stay
+    const toWork = work.contains(envTabs);
+    workSecs.hidden = toWork && environment && tab === "data";
+    body.hidden = !toWork && !parked && environment && tab === "data";
     pinnedTime.hidden = environment && tab === "data";
     pinnedPoint.hidden = environment && tab === "data";
     for (const button of envTabs.querySelectorAll("[data-env-tab]")) button.setAttribute("aria-pressed", String(button.dataset.envTab === tab));
@@ -350,13 +432,20 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     const parts = [
       ...(inst.ctx().nav?.goto ? [`<span class="st-goto" title="Navigating to a Go to point (right-click the chart › Cancel go to returns to the route)">GO TO</span>`] : []),
       replay ? `<span class="st-replay">REPLAY</span>${live ? "" : ` · <span class="st-paused">PLOTTING PAUSED</span>`}` : live ? `<span class="st-live">LIVE</span>` : `<span class="st-paused">PAUSED</span>`,
+      ...(root.classList.contains("voy-rec") ? [`<span title="Recording the voyage (the Record button)">REC</span>`] : []),
       ...($("ais-show") && !$("ais-show").checked ? [`<span class="st-paused" title="AIS targets are hidden on the chart in this view; reception and alarms remain active">AIS HIDDEN</span>`] : []),
       `<span title="Orientation: north up, or the chart turned">${Math.round(brg) === 0 || Math.round(brg) === 360 ? "N UP" : `ROT ${String(Math.round(brg)).padStart(3, "0")}°`}</span>`,
       `<span title="${follow ? "Relative motion: the chart moves under the boat (Follow on)" : "True motion: the boat moves across the chart (Follow off)"}">${follow ? "RM" : "TM"}</span>`,
       `<span title="Display scale on this screen (from the screen calibration)">${scale}</span>`,
     ];
     const html = parts.join(" · ");
-    if (statusEl._html !== html) { statusEl.innerHTML = html; statusEl._html = html; }
+    if (statusEl._html !== html) {
+      statusEl.innerHTML = html; statusEl._html = html;
+      // one line in every view: a little smaller when it would wrap, then cut with "…" (all of it in the tooltip)
+      statusEl.classList.remove("tight");
+      if (statusEl.scrollWidth > statusEl.clientWidth + 1) statusEl.classList.add("tight");
+      statusEl.title = statusEl.scrollWidth > statusEl.clientWidth + 1 ? statusEl.textContent : "";
+    }
   }
   // The one-line strip under the chart: when its readings are wider than the room (Environment's wide
   // panel, a narrow window) the type shrinks a little, down to 60 %, rather than cutting the position off.
@@ -374,6 +463,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     const ctx = inst.ctx();
     if (!side.hidden) {
       status();
+      ownStat.paint();
       for (const el of side.querySelectorAll(".sp-row")) paintRow(el, ctx);
       for (const g of side.querySelectorAll(".sp-sec:not(.collapsed) .sp-g, .sp-mob .sp-g")) {
         const it = ITEMS[g.dataset.k];
@@ -452,15 +542,21 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
   }
 
   // a MOB: its own section under the own-ship block, whatever the view or layout
-  let mobShown = false;
+  let mobShown = "";
   function mob(ctx) {
     const on = !!ctx.mob;
-    if (on !== mobShown) {
-      mobShown = on;
+    const ownHw = on && hasPanel() && layout().some(isHighway);
+    const sig = on ? (ownHw ? "own" : "mob") : "";
+    if (sig !== mobShown) {
+      const was = mobActive;
+      mobShown = sig;
+      mobActive = on;
       mobEl.hidden = !on;
-      // the highway steers back to the MOB (course to steer, distance to it); under it the time
-      // since and where it happened (for the log and the distress call)
-      mobEl.innerHTML = on ? `<h4>MAN OVERBOARD</h4><div class="sp-g" data-k="HIGHWAY" data-h="62"></div><div class="sp-rows">${["MOBAGO", "MOBPOS"].map((k) => rowHtml(k)).join("")}</div>` : "";
+      // the time since and where it happened (for the log and the distress call), and the highway
+      // steering back to it (course to steer, distance): the layout's own, opened, if it has one
+      mobEl.innerHTML = on ? `<h4>MAN OVERBOARD</h4>${ownHw ? "" : `<div class="sp-g" data-k="HIGHWAY" data-h="62"></div>`}<div class="sp-rows">${["MOBAGO", "MOBPOS"].map((k) => rowHtml(k)).join("")}</div>` +
+        `<div class="sp-mob-acts"><button type="button" data-act="mob-search" title="Not in sight: lay out an expanding square from the MOB position, drifted on to now (Search drawer). Start it from there">Search from MOB</button></div>` : "";
+      if (ownHw || was !== on) build();
       geometry();
     }
   }
@@ -481,7 +577,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     const i = Number(sec.dataset.i), s = L[i];
     if (Object.hasOwn(WEATHER_SECTIONS, s.kind) && e.target.closest("h4")?.parentElement !== sec) return;
     if (!editing) {
-      if (e.target.closest("h4")) { s.collapsed = !s.collapsed; save(); build(); return; }
+      if (e.target.closest("h4")) { if (!sec.classList.contains("mob-hw")) { s.collapsed = !s.collapsed; save(); build(); } return; }
       const li = e.target.closest(".sp-li");
       if (li?.dataset.id) getAis()?.select?.(li.dataset.id);
       else if (li?.dataset.lon) centreOn([Number(li.dataset.lon), Number(li.dataset.lat)]);
@@ -500,7 +596,13 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
       else if (a === "taller") s.h = Math.min(120, s.h + 5);
       else if (a === "shorter") s.h = Math.max(20, s.h - 5);
       else if (a === "del") L.splice(i, 1);
-      else if (a === "add") return readingMenu(b.getBoundingClientRect(), (k) => { s.items.push(k); save(); build(); });
+      else if (a === "add") return readingMenu(b.getBoundingClientRect(), (k) => {
+        const g = GRAPHICS.find((x) => x[0] === k);
+        // a graphic can't sit in a row of readings: it goes in as its own section just below
+        if (g) L.splice(i + 1, 0, { id: `s${Date.now().toString(36)}`, kind: "graphic", title: g[1], item: k, h: g[2] });
+        else s.items.push(k);
+        save(); build();
+      }, null, true);
       else return;
       save(); build();
       return;
@@ -512,6 +614,14 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     }
   });
   ownEl.addEventListener("click", (e) => { const row = e.target.closest(".sp-row"); if (row && ACTIONS[row.dataset.k]) ACTIONS[row.dataset.k].run(inst.ctx()); });
+  // a search pattern being navigated: where it has got to, under the MOB block (search.js)
+  const searchEl = side.querySelector(".sp-search");
+  window.addEventListener("racenav-search-status", (e) => {
+    const rows = e.detail;
+    searchEl.hidden = !rows;
+    searchEl.innerHTML = rows ? `<h4>Search</h4><div class="sp-rows">${rows.map(([l, v]) => `<div class="sp-row wide"><span class="l">${esc(l)}</span><span class="sd"></span><span class="v">${esc(v)}</span></div>`).join("")}</div>` : "";
+  });
+  mobEl.addEventListener("click", (e) => { if (e.target.closest('[data-act="mob-search"]')) { window.dispatchEvent(new Event("racenav-search-from-mob")); return; } });
   mobEl.addEventListener("click", (e) => { const row = e.target.closest(".sp-row"); if (row && ACTIONS[row.dataset.k]) ACTIONS[row.dataset.k].run(inst.ctx()); });
   body.addEventListener("change", (e) => {
     const t = e.target.closest("input.sp-title");
@@ -551,13 +661,20 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
       onClick(b);
     };
   }
-  function readingMenu(rect, pick, cur = null) {
+  // the pictures a panel section can hold: [item, title, height %]
+  const GRAPHICS = [["WDIAL", "Wind dial", 48], ["COMPASS", "Compass", 48], ["RUDDER", "Rudder angle", 32], ["HIGHWAY", "Highway", 70], ["SOUNDER", "Sounder history", 40]];
+  function readingMenu(rect, pick, cur = null, withGraphics = false) {
     const groups = {};
     for (const [k, it] of Object.entries(ITEMS)) if (!it.graphic && !it.mobOnly) (groups[it.group] ??= []).push([k, it]);
     let html = "";
     for (const [g, list] of Object.entries(groups)) {
       html += `<div class="grp">${esc(g)}</div><div class="items">`;
       for (const [k, it] of list) html += `<button data-set="${k}" class="${k === cur ? "cur" : ""}">${esc(it.label)}${it.unit ? ` <small>${esc(it.unit)}</small>` : ""}</button>`;
+      html += "</div>";
+    }
+    if (withGraphics) {
+      html += `<div class="grp">Graphics <small>(added as a section below)</small></div><div class="items">`;
+      for (const [k, n] of GRAPHICS) if (ITEMS[k]) html += `<button data-set="${k}">${esc(n)}</button>`;
       html += "</div>";
     }
     showMenu(html, rect, (b) => { if (b.dataset.set) pick(b.dataset.set); });
@@ -575,9 +692,10 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     });
   }
   function addSection(rect) {
-    const graphics = [["WDIAL", "Wind dial", 48], ["COMPASS", "Compass", 48], ["HIGHWAY", "Highway", 70], ["SOUNDER", "Sounder history", 40]];
+    const graphics = GRAPHICS;
     const current = layout();
-    const weatherChoices = Object.entries(WEATHER_SECTIONS).filter(([kind]) => !current.some((s) => s.kind === kind)).map(([kind, label]) => `<button data-kind="${kind}">${label}</button>`).join("");
+    // (with the panel on the left, the weather controls are that panel's, not the data panel's to add)
+    const weatherChoices = workView() ? "" : Object.entries(WEATHER_SECTIONS).filter(([kind]) => !current.some((s) => s.kind === kind)).map(([kind, label]) => `<button data-kind="${kind}">${label}</button>`).join("");
     let html = `<div class="grp">Add a section</div><button data-kind="readings">Readings</button><button data-kind="marks">Marks ahead (route)</button><button data-kind="targets">AIS targets (closest by CPA)</button>${weatherChoices}<div class="grp">Graphics</div><div class="items">`;
     for (const [k, n] of graphics) if (ITEMS[k]) html += `<button data-g="${k}">${n}</button>`;
     html += `</div><div class="grp">History plot</div><div class="items">`;
@@ -620,15 +738,32 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     grip.addEventListener("pointerup", up);
   });
 
+  // the controls panel on the left: its right edge
+  const wgrip = work.querySelector(".wk-grip");
+  wgrip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    wgrip.setPointerCapture(e.pointerId);
+    const r = work.getBoundingClientRect();
+    const move = (ev) => root.style.setProperty("--work-w", `${Math.max(150, Math.min(window.innerWidth * 0.45, ev.clientX - r.left))}px`);
+    const up = (ev) => {
+      wgrip.removeEventListener("pointermove", move);
+      wgrip.removeEventListener("pointerup", up);
+      setPref("workWidth", snapWidth(ev.clientX - r.left, s52PxPerMm(), prefs.text));
+    };
+    wgrip.addEventListener("pointermove", move);
+    wgrip.addEventListener("pointerup", up);
+  });
+
   // ---------- chart display: Base, Standard, All (from chartfeatures.js) ----------
   // The display mode is part of the IMO display base (always shown); Standard is the S-Mode one
   // press back to the standard display. A standard category the mariner has changed is "changed"
   // (IMO ECDIS PS 10.5: permanently indicated). Base alone isn't enough to navigate by (S-52).
   // a list beside the view icons; "Standard *" when the standard categories have been changed
-  const disp = side.querySelector(".sp-disp"), dispNote = side.querySelector(".sp-disp-note"), ssDisp = strip.querySelector(".ss-disp");
+  const disp = document.querySelector(".sp-disp"), dispNote = side.querySelector(".sp-disp-note"), ssDisp = strip.querySelector(".ss-disp");
   disp.addEventListener("change", () => window.dispatchEvent(new CustomEvent("racenav-set-dispcat", { detail: { cat: disp.value } })));
   // a list takes two clicks: off the standard display, one button takes it back in one (IMO S-Mode)
-  const stdBtn = side.querySelector(".sp-std");
+  const stdBtn = document.querySelector(".sp-std");
   stdBtn.onclick = () => window.dispatchEvent(new CustomEvent("racenav-set-dispcat", { detail: { cat: "standard" } }));
   window.addEventListener("racenav-dispcat", (e) => {
     const d = e.detail || {};
@@ -638,6 +773,9 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     if (std) std.textContent = d.cat === "standard" && !d.standard ? "Standard *" : "Standard";
     const note = [d.cat === "standard" && !d.standard ? "Standard changed" : d.cat === "base" ? "Base only: not enough to navigate by" : "", d.dated].filter(Boolean).join(" · ");
     dispNote.textContent = note;
+    // the list's tooltip carries the note too (in the OpenBridge top bar the note row isn't shown)
+    disp.dataset.help ??= disp.title || disp.dataset.tip || "";
+    disp.title = [note, disp.dataset.help].filter(Boolean).join("\n\n");
     dispNote.classList.toggle("warn", d.cat === "base" || !!d.dated);
     disp.classList.toggle("warn", d.cat === "base" || !!d.dated);
     stdBtn.hidden = !d.enabled || (d.cat === "standard" && !!d.standard);
@@ -660,6 +798,12 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
   });
   window.addEventListener("racenav-use", () => build());
 
+  /** Bring the Planning or Environment controls into view: the panel on the left, or the data panel. */
+  function showControls() {
+    if (workView()) { if (workHidden[view()]) { toggleWork(); return true; } return false; }
+    if (side.hidden) { toggle(); return true; }
+    return false;
+  }
   geometry();
   visibility();
   build();
@@ -668,7 +812,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
     revealPlan,
     openEnvironmentData() {
       if (view() !== "env") views.set("env");
-      if (side.hidden) toggle();
+      showControls();
       setEnvironmentTab("data");
     },
     openWeather() {
@@ -684,7 +828,7 @@ export function setupSidePanel({ inst, views, use, map, getAis = () => null, cen
         changed = true;
       }
       if (changed) save();
-      if (side.hidden) toggle(); else build();
+      if (!showControls()) build();
       weatherSection.open = true;
       weatherSection.scrollIntoView({ block: "start" });
     } };

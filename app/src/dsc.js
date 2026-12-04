@@ -7,6 +7,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { createInfoBox } from "./infobox.js";
 import { distNm, bearing } from "./instruments.js";
+import { hoverCursor } from "./hover.js";
 
 const EMPTY = { type: "FeatureCollection", features: [] };
 const LEVEL = { distress: "alarm", urgency: "warn", safety: "caution" };
@@ -119,8 +120,7 @@ export function setupDsc(map, { getAlarms, aisName = () => null, toast = () => {
   function hook() {
     for (const l of ["dsc-ring", "dsc-dot", "dsc-label"]) {
       map.on("click", l, (ev) => { const f = ev.features?.[0]; if (f) openBox(String(f.properties.mmsi)); });
-      map.on("mouseenter", l, () => { map.getCanvas().style.cursor = "pointer"; });
-      map.on("mouseleave", l, () => { map.getCanvas().style.cursor = ""; });
+      hoverCursor(map, l);
     }
   }
 

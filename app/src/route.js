@@ -1,11 +1,15 @@
 // Course panel: the route being edited (start + marks, saved in the library)
 // and navigation to the next mark. Routing lives in routing.js.
 import * as maplibregl from "maplibre-gl";
+import { nearestLeg } from "./navmath.js";
 import { invoke } from "@tauri-apps/api/core";
 import { PRIMARY } from "./role.js";
 import { distNm } from "./instruments.js";
 import { ask } from "./ask.js";
+import { s52PxPerMm } from "./chartfeatures.js";
 import { greatCircleGeometry, greatCircle as gcInitial, rhumb } from "./navmath.js";
+import { onSettled } from "./settle.js";
+import { hoverCursor } from "./hover.js";
 
 const ACTIVE_KEY = "racenav.route.active"; // the route being navigated: its own copy, so another can be planned meanwhile
 const WORK_KEY = "racenav.route.work"; // the route being edited survives a restart
@@ -46,6 +50,24 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
   let routeId = work.routeId;
   let dirty = work.dirty;
   let navIndex = work.nav || 0;
+  // Where navigation starts, while not navigating: the mark chosen with ◀ ▶ (startPick), else the
+  // next mark from the boat (the end of the leg nearest it; the last mark navigated to on a near tie,
+  // as when legs lie on top of each other), else the last mark navigated to. So a route left part
+  // way, the boat since hand steered or moved, picks up again where the boat is.
+  let startPick = null;
+  const startIndex = () => {
+    if (!marks.length) return 0;
+    if (startPick != null) return Math.min(startPick, marks.length - 1);
+    const b = getBoat();
+    return b && marks.length > 1 ? nearestLeg({ start, marks }, b, navIndex) : Math.min(navIndex, marks.length - 1);
+  };
+  const showStart = () => {
+    if (active || !marks.length) return;
+    const i = startIndex();
+    $("nav-to").textContent = `Start at ${i + 1}. ${marks[i]?.name || `Mark ${i + 1}`}`;
+    $("nav-to").title = startPick != null ? "Where navigation starts: the mark you chose with ◀ ▶"
+      : "Where navigation starts: the next mark from where the boat is. Choose another with ◀ ▶";
+  };
   // The route being navigated (route monitoring), as its own copy: { routeId, name, start, startRef, startRings,
   // marks, greatCircle, nav (index of the next mark), linked }. `linked`: it is the route in the editor, so edits
   // there change it; opening another route or New unlinks it, and it stays navigated while the other is planned.
@@ -60,6 +82,8 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
   // autopilot perhaps listening, picking up the old leg would be dangerous). The editor keeps the
   // route and the mark it had got to. (Another window opened while TweedPlot runs follows the main one.)
   let held = null; // what was navigated at the last close, until resumed (asked at start, main.js) or not
+  // a search pattern (search.js) offers its own carry on, with the pattern moved on with the drift since
+  if (PRIMARY && active?.tag) { active = null; try { localStorage.removeItem(ACTIVE_KEY); } catch { /* ignore */ } }
   if (PRIMARY && active) {
     held = active;
     if (active.linked) navIndex = active.nav ?? navIndex;
@@ -78,7 +102,8 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
   const snapshot = () => ({ routeId, name: $("rt-name").value, start, startRef, startRings, marks: structuredClone(marks), greatCircle });
   const saveActive = () => { try { if (active) localStorage.setItem(ACTIVE_KEY, JSON.stringify(active)); else localStorage.removeItem(ACTIVE_KEY); } catch { /* ignore */ } };
   /** Another route is about to take the editor: the navigated one keeps going as it last was. */
-  function unlink() { if (active?.linked) { active.linked = false; saveActive(); } }
+  let stoppedHere = null; // { id }: navigation of the editor's route was stopped from the "Route active" note
+  function unlink() { stoppedHere = null; if (active?.linked) { active.linked = false; saveActive(); } }
   function setActiveIndex(i) {
     if (!active) return;
     active.nav = Math.min(Math.max(0, active.marks.length - 1), Math.max(0, i));
@@ -91,6 +116,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
   let startRings = work.startRings || null;
   // the IHO look (S-52 planned route), with the IHO symbols (mariner.js colours)
   let iho = null; // null, or { colour(token) }
+  let labelGap = null; // px from an IHO mark to its name (drawMarks)
   let mode = null; // "start" | "marks" | null
 
   // ---------- layers ----------------------------------------------------------
@@ -107,8 +133,11 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     layout: { "icon-image": ["get", "icon"], "icon-allow-overlap": true, "icon-ignore-placement": true } });
   // mark names give way to each other (zoomed out, a crowded route would otherwise be one pile of names); the
   // marks themselves always show
+  // labels mustn't overlap, so where marks are close (French Pass) some go: the next mark's name is
+  // kept first, then the marks nearest it along the route (prio)
   map.addLayer({ id: "rt-labels", type: "symbol", source: "rt-marks", filter: ["!=", ["get", "name"], ""],
-    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 12], "icon-allow-overlap": false, "icon-padding": 2 } });
+    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 12], "icon-allow-overlap": false, "icon-padding": 2,
+      "symbol-sort-key": ["coalesce", ["get", "prio"], 0] } });
   // with the IHO symbols: each leg's course and distance (S-52 planned route), beside its middle
   map.addSource("s52-rt-leglbl", { type: "geojson", data: empty });
   // under the mark names, so where they clash the name stays and the leg's course and distance give way
@@ -124,7 +153,8 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
   map.addLayer({ id: "rt-act-marks", type: "circle", source: "rt-act-marks",
     paint: { "circle-radius": ["case", ["get", "next"], 7, 5], "circle-color": ["case", ["get", "next"], "#c2185b", "#ffffff"], "circle-stroke-color": "#c2185b", "circle-stroke-width": ["case", ["get", "sel"], 5, 2] } });
   map.addLayer({ id: "rt-act-labels", type: "symbol", source: "rt-act-marks",
-    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 12], "icon-allow-overlap": false, "icon-padding": 2 } });
+    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 12], "icon-allow-overlap": false, "icon-padding": 2,
+      "symbol-sort-key": ["coalesce", ["get", "prio"], 0] } });
   // The navigated route's marks can't be moved: stop navigating, change the route, and start again.
   let actSel = -1;
   map.on("click", (e) => {
@@ -143,7 +173,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     }
     map.getSource("rt-act-legs").setData({ type: "FeatureCollection", features: legs });
     map.getSource("rt-act-marks").setData({ type: "FeatureCollection", features: show
-      ? active.marks.map((m, i) => pt([m.lon, m.lat], { i, sel: i === actSel, next: i === active.nav, name: `${i + 1}${m.name ? ` ${m.name}` : ""}` })) : [] });
+      ? active.marks.map((m, i) => pt([m.lon, m.lat], { i, sel: i === actSel, next: i === active.nav, prio: Math.abs(i - active.nav), name: `${i + 1}${m.name ? ` ${m.name}` : ""}` })) : [] });
     map.setPaintProperty("rt-legs", "line-color", show ? "#e07b00" : "#c2185b");
   }
 
@@ -188,15 +218,23 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     }
     map.getSource("s52-rt-leglbl").setData({ type: "FeatureCollection", features: ll });
   }
-  map.on("moveend", () => { if (iho) drawLegLabels(); }); // the side of the leg depends on the view
+  onSettled(map, () => { if (iho) drawLegLabels(); }, 10000); // the side of the leg depends on the view
 
+  // with the IHO symbols the name sits beside the mark, clear of the next mark's outer ring
+  // (3.4 mm radius, at the screen calibration) rather than a fixed distance that a big screen overlaps
   function drawMarks() {
+    if (iho) {
+      const gap = Math.round(4.4 * s52PxPerMm());
+      if (gap !== labelGap && map.getLayer("rt-labels")) { labelGap = gap; map.setLayoutProperty("rt-labels", "icon-offset", ["literal", [gap, 0]]); }
+    }
     const f = [];
     // IHO: waypoint circles (the next one doubled), numbers and names in the route colour
     const ihoLabel = (n, name) => `s52m:t:PLRTE:${n}${name ? ` ${name}` : ""}`;
-    if (start) f.push(pt(start, iho ? { icon: "s52m:wp:PLRTE", sel: -1, name: "", lbl: ihoLabel("S", startRef?.name) } : { icon: "mk:S", sel: -1, name: startRef?.name || "" }));
-    marks.forEach((m, i) => f.push(pt([m.lon, m.lat], iho ? { icon: linked() && i === navIndex ? "s52m:wpn:PLRTE" : "s52m:wp:PLRTE", sel: i, name: "", lbl: ihoLabel(i + 1, m.name) }
-      : { icon: `mk:${i + 1}`, sel: i, name: m.name || "" })));
+    // label priority (rt-labels): navigated, the next mark first, then those nearest it; else in order
+    const prio = (i) => (linked() ? Math.abs(i - navIndex) : i);
+    if (start) f.push(pt(start, iho ? { icon: "s52m:wp:PLRTE", sel: -1, name: "", lbl: ihoLabel("S", startRef?.name), prio: marks.length + 1 } : { icon: "mk:S", sel: -1, name: startRef?.name || "", prio: marks.length + 1 }));
+    marks.forEach((m, i) => f.push(pt([m.lon, m.lat], iho ? { icon: linked() && i === navIndex ? "s52m:wpn:PLRTE" : "s52m:wp:PLRTE", sel: i, name: "", lbl: ihoLabel(i + 1, m.name), prio: prio(i) }
+      : { icon: `mk:${i + 1}`, sel: i, name: m.name || "", prio: prio(i) })));
     map.getSource("rt-marks").setData({ type: "FeatureCollection", features: f });
     drawLegLabels();
     // legs, the one being sailed drawn heavier
@@ -284,7 +322,11 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     go.textContent = !active ? "Start navigating" : apart ? `Stop navigating ${active.name || "the other route"}` : "Stop navigating";
     go.classList.toggle("on", !!active);
     go.disabled = !active && !marks.length;
-    $("nav-prev").disabled = $("nav-next").disabled = !active;
+    $("nav-prev").disabled = $("nav-next").disabled = !active && !marks.length;
+    if (active) $("nav-to").title = "The mark being navigated to: change it with ◀ ▶";
+    $("nav-prev").title = active ? "Previous mark" : "Start at the mark before";
+    $("nav-next").title = active ? "Next mark" : "Start at the mark after";
+    showStart();
     $("nav-apart").hidden = !apart;
     $("nav-swap").disabled = !marks.length;
     // the route being navigated can't be changed: its editing buttons are off, with the reason under them
@@ -292,6 +334,10 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     for (const id of ["rt-start", "rt-boat", "rt-add", "rt-undo", "rt-great-circle"]) $(id).disabled = lock;
     $("rt-name").readOnly = lock;
     $("rt-locked").hidden = !lock;
+    // stopped from that note: the way back to navigating, until it starts again or another route comes in
+    const paused = !active && stoppedHere && routeId === stoppedHere.id && marks.length > 0;
+    $("rt-paused").hidden = !paused;
+    if (paused) $("rt-resume-to").textContent = `again; it carries on to mark ${Math.min(navIndex, marks.length - 1) + 1}.`;
     showDeparture();
   }
 
@@ -416,8 +462,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     map.getCanvas().style.cursor = mode ? "crosshair" : "";
     changed();
   });
-  map.on("mouseenter", "rt-marks", () => { if (!mode && !dragging) map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "rt-marks", () => { if (!mode && !dragging) map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "rt-marks", "pointer", () => !mode && !dragging);
   // Esc deselects, unless it is closing a menu.
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
@@ -516,19 +561,33 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     } catch (e) { status(`Could not save: ${e}`); }
   };
   $("rt-new").onclick = () => {
-    start = null; startRef = null; startRings = null; marks = []; routeId = null; dirty = false; navIndex = 0; startBoat = false; unlink(); $("rt-name").value = "";
+    start = null; startRef = null; startRings = null; marks = []; routeId = null; dirty = false; navIndex = 0; startPick = null; startBoat = false; unlink(); $("rt-name").value = "";
     arm(null); deselect(); persist(); drawMarks();
     for (const f of listeners) f();
   };
 
   // ---------- navigation ----------------------------------------------------------
-  $("nav-prev").onclick = () => setActiveIndex((active?.nav ?? 0) - 1);
-  $("nav-next").onclick = () => setActiveIndex((active?.nav ?? 0) + 1);
+  // navigating: the next mark; not navigating: where navigation will start
+  const pickStart = (d) => { startPick = Math.min(Math.max(0, startIndex() + d), marks.length - 1); renderList(); };
+  setInterval(showStart, 3000);
+  $("nav-prev").onclick = () => (active ? setActiveIndex(active.nav - 1) : pickStart(-1));
+  $("nav-next").onclick = () => (active ? setActiveIndex(active.nav + 1) : pickStart(1));
 
-  const begin = () => { active = { ...snapshot(), nav: navIndex, linked: true }; };
+  const begin = () => { active = { ...snapshot(), nav: navIndex, linked: true }; stoppedHere = null; };
+  // the note's own buttons: the same Stop and Start as the navigation controls, where the route is edited
+  $("rt-stop-edit").onclick = () => {
+    if (!active || !locked()) return;
+    navIndex = active.nav;
+    $("nav-go").click();
+    stoppedHere = { id: routeId };
+    drawMarks();
+  };
+  $("rt-resume").onclick = () => { if (!active && marks.length) $("nav-go").click(); };
   $("nav-go").onclick = () => {
     if (!active && !marks.length) return;
     const was = active?.name;
+    // starting: from the mark shown (the one chosen with ◀ ▶, or the next from the boat)
+    if (!active) { navIndex = startIndex(); startPick = null; }
     if (active) active = null; else begin();
     persist(); drawMarks();
     for (const f of listeners) f();
@@ -642,7 +701,8 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
       map.setPaintProperty("rt-legs", "line-width", ["case", ["get", "active"], on ? 3 : 2.5, on ? 1.6 : 1.2]);
       map.setLayoutProperty("rt-labels", "icon-image", on ? ["get", "lbl"] : ["concat", "lbl:", ["get", "name"]]);
       map.setLayoutProperty("rt-labels", "icon-anchor", on ? "left" : "top");
-      map.setLayoutProperty("rt-labels", "icon-offset", on ? ["literal", [14, 0]] : ["literal", [0, 12]]);
+      labelGap = null; // set for the symbol size in drawMarks
+      if (!on) map.setLayoutProperty("rt-labels", "icon-offset", ["literal", [0, 12]]);
       map.setFilter("rt-labels", on ? ["has", "lbl"] : ["!=", ["get", "name"], ""]);
       drawMarks();
     },
@@ -673,7 +733,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
       $("rt-name").value = name || "";
       dirty = true;
       startBoat = false;
-      navIndex = 0; unlink();
+      navIndex = 0; startPick = null; unlink();
       persist();
       drawMarks();
       for (const f of listeners) f();
@@ -696,7 +756,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
       $("rt-name").value = req.course_name || "";
       dirty = !routeId;
       startBoat = false;
-      navIndex = 0; unlink();
+      navIndex = 0; startPick = null; unlink();
       persist();
       drawMarks();
     },
@@ -713,7 +773,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
         .map(([x, m]) => ({ id: m.id, name: m.name, lon: m.lon, lat: m.lat, rounding: x.rounding || "", radius_nm: x.radius_nm || 0 }));
       dirty = false;
       startBoat = false;
-      navIndex = 0; unlink();
+      navIndex = 0; startPick = null; unlink();
       persist();
       drawMarks();
       for (const f of listeners) f();
@@ -737,24 +797,7 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     held: () => {
       if (!held) return null;
       const b = getBoat();
-      let ahead = held.nav ?? 0;
-      if (b) {
-        // the leg nearest the boat (flat, scaled for latitude: legs are short next to the earth)
-        const k = Math.cos((b[1] * Math.PI) / 180);
-        const P = (q) => [q[0] * k, q[1]];
-        const segDist = (a, c) => {
-          const [ax, ay] = P(a), [cx, cy] = P(c), [bx, by] = P(b);
-          const dx = cx - ax, dy = cy - ay, l2 = dx * dx + dy * dy;
-          const t = l2 ? Math.max(0, Math.min(1, ((bx - ax) * dx + (by - ay) * dy) / l2)) : 0;
-          return Math.hypot(ax + t * dx - bx, ay + t * dy - by);
-        };
-        let best = Infinity;
-        held.marks.forEach((m, i) => {
-          const from = i > 0 ? [held.marks[i - 1].lon, held.marks[i - 1].lat] : held.start ?? [m.lon, m.lat];
-          const d = segDist(from, [m.lon, m.lat]);
-          if (d < best) { best = d; ahead = i; }
-        });
-      }
+      const ahead = b ? nearestLeg(held, b, held.nav ?? null) : held.nav ?? 0;
       return { name: held.name || "The route", marks: held.marks.map((m, i) => m.name || `Mark ${i + 1}`), nav: held.nav ?? 0, ahead };
     },
     /** Navigate the held route again, to mark `index` (or forget it: `index` null). */
@@ -791,8 +834,44 @@ export function setupRoute(map, { library, getBoat, getArrivalNm }) {
     boatAt(pos) {
       const next = active?.marks[active.nav];
       if (!next || active.nav >= active.marks.length - 1) return;
-      if (distNm(pos, [next.lon, next.lat]) <= Math.max(getArrivalNm(), 0.05)) setActiveIndex(active.nav + 1);
+      // a search pattern sets its own arrival circle, smaller than its track spacing
+      const r = active.arrivalNm > 0 ? active.arrivalNm : Math.max(getArrivalNm(), 0.05);
+      if (distNm(pos, [next.lon, next.lat]) <= r) setActiveIndex(active.nav + 1);
     },
+    /** Navigate a course made elsewhere (a search pattern), on its own: the editor keeps its route.
+     *  c = { tag, name, start, marks: [{ name, lon, lat }], nav, arrivalNm }. */
+    navigateExternal(c) {
+      active = { routeId: null, name: c.name, start: c.start ?? null, startRef: null, startRings: null,
+        marks: c.marks.map((m) => ({ id: null, name: m.name || "", lon: m.lon, lat: m.lat, rounding: "" })),
+        greatCircle: false, nav: Math.min(Math.max(0, c.nav ?? 0), c.marks.length - 1), linked: false, tag: c.tag, arrivalNm: c.arrivalNm ?? 0 };
+      stoppedHere = null;
+      persist(); drawMarks();
+      for (const f of listeners) f();
+      status(`Navigating ${active.name}: to mark ${active.nav + 1}.`);
+    },
+    /** Move the marks of the course navigated with `tag` (the drift moved them), keeping its place. */
+    updateExternal(tag, ms, start) {
+      if (active?.tag !== tag || ms.length !== active.marks.length) return false;
+      active.marks.forEach((m, i) => { m.lon = ms[i].lon; m.lat = ms[i].lat; });
+      if (start) active.start = start;
+      saveActive(); drawActive();
+      for (const f of listeners) f();
+      return true;
+    },
+    /** Stop navigating the course with `tag`, if it is the one navigated. */
+    stopExternal(tag) {
+      if (active?.tag !== tag) return;
+      active = null;
+      persist(); drawMarks();
+      for (const f of listeners) f();
+    },
+    /** The tag of the course navigated (navigateExternal), or null. */
+    navTag: () => active?.tag ?? null,
+    /** The navigated route's marks: [{ lon, lat }] or null. */
+    navMarks: () => active?.marks.map((m) => ({ lon: m.lon, lat: m.lat })) ?? null,
+    /** The navigated mark's index, of how many. */
+    navIndex: () => (active ? { index: active.nav, count: active.marks.length } : null),
+    setNavIndex: (i) => setActiveIndex(i),
   };
 
   function fit(pts) {

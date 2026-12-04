@@ -40,7 +40,6 @@ pub mod shp;
 pub mod tidal;
 pub use features::{Clearance, FeatureInfo};
 
-use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -163,10 +162,44 @@ fn band_visible(z: u8, band: u8, start: u8, skin_early: Option<u8>) -> bool {
     z >= start || skin_early.is_some_and(|e| z.saturating_add(e) >= band_minzoom(band))
 }
 
+/// Drawn tiles kept for drawing again, to [`TILE_BUDGET`] bytes (oldest used dropped first). A
+/// count alone (it was 2048 tiles) let dense S-52 tiles of 50–200 KB take several hundred MB.
+#[derive(Default)]
+struct TileCache {
+    tiles: Option<lru::LruCache<(u8, u32, u32), Arc<Vec<u8>>>>,
+    bytes: usize,
+}
+const TILE_BUDGET: usize = 160 * 1024 * 1024;
+/// At most this many tiles whatever their size (empty sea is a few bytes a tile).
+const TILE_MAX: usize = 8192;
+
+impl TileCache {
+    fn get(&mut self, k: (u8, u32, u32)) -> Option<Arc<Vec<u8>>> {
+        self.tiles.as_mut()?.get(&k).cloned()
+    }
+    fn put(&mut self, k: (u8, u32, u32), t: Arc<Vec<u8>>) {
+        let tiles = self.tiles.get_or_insert_with(lru::LruCache::unbounded);
+        self.bytes += t.len();
+        if let Some(old) = tiles.put(k, t) {
+            self.bytes -= old.len();
+        }
+        while (self.bytes > TILE_BUDGET || tiles.len() > TILE_MAX) && tiles.len() > 1 {
+            match tiles.pop_lru() {
+                Some((_, old)) => self.bytes -= old.len(),
+                None => break,
+            }
+        }
+    }
+    fn clear(&mut self) {
+        self.tiles = None;
+        self.bytes = 0;
+    }
+}
+
 pub struct ChartStore {
     pub(crate) dbs: Vec<remote::Db>,
     pub tables: Vec<TableInfo>,
-    cache: Mutex<lru::LruCache<(u8, u32, u32), Arc<Vec<u8>>>>,
+    cache: Mutex<TileCache>,
     /// Moves on each time the cache is cleared: a tile that started drawing before a clear
     /// (with the old symbols, or before the IHO portrayal was ready) isn't put back in the
     /// cache after it, where it would be served for the rest of the session.
@@ -225,7 +258,8 @@ impl ChartStore {
                 let p = e?.path();
                 let name = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
                 match p.extension().and_then(|s| s.to_str()).map(str::to_ascii_lowercase).as_deref() {
-                    Some("gpkg") => gpkgs.push(p),
+                    // a file waiting to be deleted (`<file>.deleted` beside it): left out
+                    Some("gpkg") if !deleted_marker(&p).exists() => gpkgs.push(p),
                     Some("zip") if !name.starts_with("gshhg") => gpkgs.extend(unzip_gpkgs(&p, &unz)?),
                     _ => {}
                 }
@@ -302,7 +336,7 @@ impl ChartStore {
         Ok(Self {
             dbs,
             tables,
-            cache: Mutex::new(lru::LruCache::new(NonZeroUsize::new(2048).unwrap())),
+            cache: Mutex::new(TileCache::default()),
             cache_epoch: std::sync::atomic::AtomicU64::new(0),
             coverage: std::sync::OnceLock::new(),
             scamin_median: Mutex::new(std::collections::HashMap::new()),
@@ -318,7 +352,7 @@ impl ChartStore {
     /// [`tile`](Self::tile), or None if drawing it failed (a bug: the panic is reported
     /// on the terminal with the tile, and nothing is cached, so it is tried again).
     pub fn try_tile(&self, z: u8, x: u32, y: u32) -> Option<Arc<Vec<u8>>> {
-        if let Some(t) = self.cache.lock().unwrap_or_else(|e| e.into_inner()).get(&(z, x, y)) {
+        if let Some(t) = self.cache.lock().unwrap_or_else(|e| e.into_inner()).get((z, x, y)) {
             return Some(t.clone());
         }
         // TWEEDPLOT_TILE_LOG=1: each tile as it starts and how long it took (finding a tile
@@ -653,6 +687,22 @@ impl ChartStore {
         let topo = z >= band_minzoom(0) && self.has_topo50();
         let res = coast::res_for_zoom(z, coast::LAND_DETAIL.load(std::sync::atomic::Ordering::Relaxed));
         let mut wcoast = Layer::new("wcoast");
+        // the world coastline is only for where no chart is drawn: cut out the coverage of
+        // the charts shown at this zoom, or its coarse line shows through them. From
+        // WORLD_CUT_ZOOM, as for the world land: further out a tile would merge and cut against
+        // hundreds of cells, and the coarseness doesn't show
+        let chart_cover = if z < WORLD_CUT_ZOOM {
+            None
+        } else {
+            let mut v: Vec<u8> = bands.iter().filter(|t| t.kind == Kind::DepthArea && t.band > 0).map(|t| t.band).collect();
+            v.sort();
+            v.dedup();
+            if v.is_empty() {
+                None
+            } else {
+                self.cover_in(&v, bbox)
+            }
+        };
         let mut world_land: Vec<Vec<[i32; 2]>> = Vec::new();
         let mut lakes: Vec<Vec<[i32; 2]>> = Vec::new();
         let mut lake_islands: Vec<Vec<[i32; 2]>> = Vec::new();
@@ -674,8 +724,17 @@ impl ChartStore {
                             _ => world_land.extend(r),
                         }
                     }
-                } else if let Some(tg) = tp.lines(&g) {
-                    wcoast.add(&tg, &[]);
+                } else {
+                    let g = match &chart_cover {
+                        None => g,
+                        Some(c) => match features::cut_outside(&g, c) {
+                            Some(g) => g,
+                            None => return,
+                        },
+                    };
+                    if let Some(tg) = tp.lines(&g) {
+                        wcoast.add(&tg, &[]);
+                    }
                 }
             });
         }
@@ -927,6 +986,12 @@ impl ChartStore {
         }
     }
 
+    /// Whether the charts of `band` are ENC cells (tables "<layer>_enc_b<band>") rather than LINZ
+    /// charts: for a place `depth_area_at` reports with an empty table (covered, no depth area).
+    pub fn band_is_enc(&self, band: u8) -> bool {
+        self.tables.iter().any(|t| t.band == band && t.table.contains("_enc_b"))
+    }
+
     /// The depth area at a place, from the largest-scale chart that has one there: (band,
     /// table, DRVAL1, DRVAL2, dredged). For the chart's report on a click on open water.
     /// Inside a chart's coverage where it has no depth area (its land, between coastlines), the
@@ -993,6 +1058,36 @@ impl ChartStore {
                     }
                 }
             });
+        }
+    }
+
+    /// The charts' own land touching `bbox`, for alarms that go by the charts first: each ENC
+    /// cell's land area (LNDARE) and each LINZ chart's land, `f(band, rings)`, in no set order.
+    /// Not Topo50 or the world coastline, which are not charts.
+    pub fn for_each_chart_land(&self, bbox: [f64; 4], mut f: impl FnMut(u8, &[geom::Ring])) {
+        for t in self.tables.iter().filter(|t| (t.kind == Kind::Land && t.band > 0) || t.kind == Kind::ChartLand) {
+            self.query(t, bbox, &[], |_, g| {
+                if let Geom::Polygons(polys) = g {
+                    for p in &polys {
+                        f(t.band, p);
+                    }
+                }
+            });
+        }
+    }
+
+    /// Every chart cell's coverage (S-57 M_COVR, not the "no coverage" ones) touching `bbox`:
+    /// `f(band, rings)` with the outer ring first.
+    pub fn for_each_coverage(&self, bbox: [f64; 4], mut f: impl FnMut(u8, &[geom::Ring])) {
+        use geo::CoordsIter;
+        for (band, b, poly) in self.coverage().intersecting(bbox) {
+            if b[2] < bbox[0] || b[0] > bbox[2] || b[3] < bbox[1] || b[1] > bbox[3] {
+                continue;
+            }
+            let ring = |ls: &geo::LineString<f64>| -> geom::Ring { ls.coords_iter().map(|c| [c.x, c.y]).collect() };
+            let mut rings = vec![ring(poly.exterior())];
+            rings.extend(poly.interiors().iter().map(ring));
+            f(*band, &rings);
         }
     }
 
@@ -1464,7 +1559,7 @@ fn open_gpkg_scan(path: &Path) -> Result<Option<(Connection, Vec<TableInfo>)>, C
 }
 
 /// A point inside a polygon (exterior ring then holes): even-odd over all its rings.
-pub(crate) fn point_in_polygon(rings: &[geom::Ring], x: f64, y: f64) -> bool {
+pub fn point_in_polygon(rings: &[geom::Ring], x: f64, y: f64) -> bool {
     let mut c = false;
     for r in rings {
         let n = r.len();
@@ -1916,5 +2011,52 @@ mod tests {
         let ne = tp.px(&[b[2], b[3]]);
         assert!(sw[0].abs() < 1e-6 && (sw[1] - 4096.0).abs() < 1e-6);
         assert!((ne[0] - 4096.0).abs() < 1e-6 && ne[1].abs() < 1e-6);
+    }
+}
+
+/// The marker that says a chart or depth file is to be deleted: Windows can't delete a file
+/// another thread still has open, so it is left out from then on and deleted when it can be.
+pub fn deleted_marker(p: &Path) -> std::path::PathBuf {
+    let mut m = p.as_os_str().to_owned();
+    m.push(".deleted");
+    std::path::PathBuf::from(m)
+}
+
+/// Delete the files in `dir` marked for deletion (and their markers) that can be deleted now.
+pub fn purge_deleted(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let m = e.path();
+        if m.extension().is_some_and(|x| x == "deleted") {
+            let f = m.with_extension("");
+            let gone = match std::fs::remove_file(&f) {
+                Ok(()) => true,
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            };
+            if gone {
+                let _ = std::fs::remove_file(&m);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod deleted_tests {
+    #[test]
+    fn marked_files_are_purged_and_unmarked_ones_kept() {
+        let d = std::env::temp_dir().join(format!("tp_purge_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("a.gpkg");
+        let b = d.join("b.gpkg");
+        std::fs::write(&a, b"x").unwrap();
+        std::fs::write(&b, b"x").unwrap();
+        std::fs::write(super::deleted_marker(&a), b"").unwrap();
+        // a marker whose file is already gone is tidied too
+        std::fs::write(super::deleted_marker(&d.join("c.gpkg")), b"").unwrap();
+        super::purge_deleted(&d);
+        assert!(!a.exists() && !super::deleted_marker(&a).exists());
+        assert!(!super::deleted_marker(&d.join("c.gpkg")).exists());
+        assert!(b.exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

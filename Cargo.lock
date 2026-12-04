@@ -2984,6 +2984,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "n2k"
+version = "0.1.0"
+dependencies = [
+ "ais",
+ "marine-nmea",
+ "serde",
+]
+
+[[package]]
 name = "native-tls"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3876,7 +3885,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "racenav-app"
-version = "1.0.0-beta.7"
+version = "1.0.0-beta.8"
 dependencies = [
  "ais",
  "base64 0.22.1",
@@ -3888,6 +3897,7 @@ dependencies = [
  "imagery",
  "library",
  "marine-nmea",
+ "n2k",
  "nav-core",
  "plugin-api",
  "png 0.17.16",

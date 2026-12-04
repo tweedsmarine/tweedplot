@@ -1,6 +1,6 @@
 [package]
 name = "racenav-app"
-version = "1.0.0-beta.7"
+version = "1.0.0-beta.8"
 edition.workspace = true
 license.workspace = true
 description = "TweedPlot desktop app (Tauri shell)"
@@ -46,6 +46,7 @@ tides.workspace = true
 ais.workspace = true
 stations.workspace = true
 marine-nmea.workspace = true
+n2k.workspace = true
 serialport.workspace = true
 chrono.workspace = true
 

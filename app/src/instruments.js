@@ -2,6 +2,7 @@
 // (sidepanel.js) and on the Instruments view's screen (insttiles.js). Each reading can show
 // a state ("stale", "warn", "alarm") that styles it.
 
+import { col, alpha, ramp } from "./theme.js";
 import { rhumb } from "./navmath.js";
 import { ask } from "./ask.js";
 import { own } from "./role.js";
@@ -9,6 +10,8 @@ import { setupTiles } from "./insttiles.js";
 import { CHANNELS as HIST, sample as histSample, renderHistoryTile, openHistoryCard, recorder as histRec } from "./history.js";
 import { depthFresh, depthHistoryV } from "./depth-watch.js";
 import { setDrift } from "./setdrift.js";
+import "@oicl/openbridge-webcomponents/dist/navigation-instruments/rudder/rudder.js";
+import { rudderScale, rudderZone } from "./rudderscale.js";
 
 const KEY = "racenav.instruments";
 const STALE_S = 10;
@@ -45,7 +48,7 @@ export const ITEMS = {
   TRIP: { label: "Trip", unit: "NM", group: "Navigation", live: true, get: (c) => c.v.trip, fmt: f1 },
   // local and UTC time together (the data panel's own-ship block)
   TIME: { label: "Time", unit: "", group: "Navigation", wide: true, get: (c) => c.now,
-    fmt: (t) => { const d = new Date(t); return `${d.toLocaleDateString("en-NZ", { day: "numeric", month: "short" })} ${d.toLocaleTimeString("en-NZ", { hour12: false })}<span class="u">local</span> ${d.toISOString().slice(11, 16)}<span class="u">UTC</span>`; } },
+    fmt: (t) => { const d = new Date(t); return `<span class="t-part">${d.toLocaleDateString("en-NZ", { day: "numeric", month: "short" })} ${d.toLocaleTimeString("en-NZ", { hour12: false })}<span class="u">local</span></span> <span class="t-part">${d.toISOString().slice(11, 16)}<span class="u">UTC</span></span>`; } },
   UTC: { label: "UTC", unit: "", group: "Navigation", get: (c) => c.now, fmt: (t) => new Date(t).toISOString().slice(11, 19) },
   LOCAL: { label: "Local", unit: "", group: "Navigation", get: (c) => c.now, fmt: (t) => new Date(t).toLocaleTimeString("en-NZ", { hour12: false }) },
 
@@ -191,6 +194,67 @@ ITEMS.WDIAL = { label: "Wind", unit: "", group: "Graphic", live: true, graphic: 
   get: (c) => (c.v.awa == null && c.v.twa == null ? null : { awa: c.v.awa, twa: c.v.twa, aws: c.v.aws, tws: c.v.tws }), fmt: windDial };
 ITEMS.COMPASS = { label: "Compass", unit: "", group: "Graphic", live: true, graphic: true,
   get: (c) => (c.v.heading == null && c.v.cog == null ? null : { hdg: c.v.heading, cog: c.v.cog, btw: c.wp?.btw }), fmt: compassRose };
+// the rudder angle (RSA, Signal K steering.rudderAngle) on OpenBridge's rudder instrument:
+// + = to starboard, its ends at the boat's hard stops (±45° until they are set), with the angle in figures under it
+// the boat's rudder stops and the autopilot's soft limits (Settings › Vessel › Rudder): the instrument's ends and arcs
+let rudderLimits = {};
+window.addEventListener("racenav-vessel-profile", (e) => { rudderLimits = e.detail?.rudder ?? {}; });
+ITEMS.RUDDER = { label: "Rudder angle", unit: "°", group: "Graphic", live: true, graphic: true,
+  get: (c) => c.v.rudder ?? null,
+  render(host, a) {
+    let el = host.querySelector("obc-rudder");
+    if (!el) {
+      host.innerHTML = `<div class="rud-wrap"><div class="rud-arc"><obc-rudder variant="bar"></obc-rudder></div><div class="rud-num"></div></div>`;
+      el = host.querySelector("obc-rudder");
+      el.showLabels = true;
+    }
+    // the ends at the larger hard stop, caution from each soft limit to its stop (rudderscale.js)
+    const sc = rudderScale(rudderLimits);
+    const scKey = JSON.stringify(sc);
+    if (el._scKey !== scKey) { el._scKey = scKey; el.maxAngle = sc.max; el.advices = sc.advices; el._fitKey = ""; }
+    if (a == null) { el.state = "off"; host.querySelector(".rud-num").textContent = "—"; }
+    else {
+      el.state = "active";
+      if (el.angle !== a) el.angle = a;
+      const zone = rudderZone(a, rudderLimits);
+      const t = (Math.abs(a) < 0.5 ? "0°" : `${Math.abs(a).toFixed(0)}° ${a < 0 ? "port" : "stbd"}`) +
+        (zone === "stop" ? " · hard over" : zone === "soft" ? " · past the autopilot limit" : "");
+      const n = host.querySelector(".rud-num");
+      if (n.textContent !== t) { n.textContent = t; n.classList.toggle("caution", !!zone); }
+    }
+    const box = el.parentElement;
+    const key = `${box.clientWidth}x${box.clientHeight}`;
+    if (el._fitKey !== key) { el._fitKey = key; el.updateComplete.then(() => requestAnimationFrame(() => fitRudder(el))); }
+  },
+};
+/** OpenBridge draws the rudder's arc inside the whole dial's square, with room kept for labels round
+ *  it, so the ±45° arc came out a thin strip in a big empty box. Measure what it actually draws and
+ *  enlarge that to fill the box. */
+function fitRudder(el) {
+  const box = el.parentElement;
+  const svg = el.shadowRoot?.querySelector("obc-watch")?.shadowRoot?.querySelector("svg");
+  if (!box || !svg || !box.clientWidth || !box.clientHeight) return;
+  el.style.transform = "";
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const c of svg.children) {
+    // the masked layers (the face, the bar) lie inside the arc's outline; masks and clips draw nothing
+    if (["mask", "clipPath", "defs"].includes(c.tagName) || c.hasAttribute("mask")) continue;
+    let b;
+    try { b = c.getBBox(); } catch { continue; }
+    if (!b.width && !b.height) continue;
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height);
+  }
+  const vb = svg.viewBox.baseVal;
+  if (!Number.isFinite(x0) || !vb?.width) return;
+  // the drawing as shown now (viewBox fitted, centred, into the element), in px from the element's corner
+  const w = el.clientWidth, h = el.clientHeight;
+  const k = Math.min(w / vb.width, h / vb.height);
+  const ox = (w - vb.width * k) / 2, oy = (h - vb.height * k) / 2;
+  const bx = ox + (x0 - vb.x) * k, by = oy + (y0 - vb.y) * k, bw = (x1 - x0) * k, bh = (y1 - y0) * k;
+  const s = Math.min(box.clientWidth / bw, box.clientHeight / bh) * 0.94;
+  const tx = (box.clientWidth - bw * s) / 2 - bx * s, ty = (box.clientHeight - bh * s) / 2 - by * s;
+  el.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${s.toFixed(3)})`;
+}
 ITEMS.HIGHWAY = {
   label: "Highway", unit: "", group: "Graphic", live: true, graphic: true, wide: true, highway: true,
   get: highwayData, fmt: highwayMarkup, render: renderHighway,
@@ -266,15 +330,16 @@ function drawSounder(cv, c) {
   const X = (t) => ((t - t0) / winMs) * W, Y = (d) => (d / range) * H;
 
   const bg = g.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, "#0b4f86"); bg.addColorStop(0.5, "#06305a"); bg.addColorStop(1, "#031a33");
+  bg.addColorStop(0, col("snd-top", "#0b4f86")); bg.addColorStop(0.5, col("snd-mid", "#06305a")); bg.addColorStop(1, col("snd-bottom", "#031a33"));
+  const ink = col("snd-ink", "#ffffff");
   g.fillStyle = bg; g.fillRect(0, 0, W, H);
 
   // depth lines and time ticks
   const step = niceStep(range);
   g.lineWidth = Math.max(1, dpr * 0.6); g.font = font(10); g.textBaseline = "bottom";
   for (let d = step; d < range; d += step) {
-    g.strokeStyle = "rgba(255,255,255,.18)"; g.beginPath(); g.moveTo(0, Y(d)); g.lineTo(W, Y(d)); g.stroke();
-    g.fillStyle = "rgba(255,255,255,.75)"; g.textAlign = "right"; g.fillText(`${d} m`, W - 3 * dpr, Y(d) - 1 * dpr);
+    g.strokeStyle = alpha(ink, 0.18); g.beginPath(); g.moveTo(0, Y(d)); g.lineTo(W, Y(d)); g.stroke();
+    g.fillStyle = alpha(ink, 0.75); g.textAlign = "right"; g.fillText(`${d} m`, W - 3 * dpr, Y(d) - 1 * dpr);
   }
   const tick = winMs / 60e3 <= 15 ? 60e3 : winMs / 60e3 <= 60 ? 5 * 60e3 : 15 * 60e3;
   g.textBaseline = "top";
@@ -285,9 +350,9 @@ function drawSounder(cv, c) {
   if (!live && last) { g.font = font(11, true); clearOf = 6 * dpr + g.measureText("DEPTH UNAVAILABLE").width + 6 * dpr; g.font = font(10); }
   for (let t = Math.ceil(t0 / tick) * tick; t < now; t += tick) {
     const x = X(t);
-    g.strokeStyle = "rgba(255,255,255,.12)"; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+    g.strokeStyle = alpha(ink, 0.12); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
     if (x - 14 * dpr < clearOf || x > W - 90 * dpr) continue; // not under the label, nor under the window and range buttons
-    g.fillStyle = "rgba(255,255,255,.6)"; g.textAlign = "center";
+    g.fillStyle = alpha(ink, 0.6); g.textAlign = "center";
     g.fillText(`−${Math.round((now - t) / 60e3)}m`, Math.min(W - 14 * dpr, Math.max(14 * dpr, x)), 2 * dpr);
   }
 
@@ -307,32 +372,43 @@ function drawSounder(cv, c) {
       g.closePath(); g.fill();
     }
   };
-  band(H, "#5a2d0c"); band(20 * dpr, "#a8481a"); band(12 * dpr, "#e0701c"); band(6 * dpr, "#f5b52e"); band(2.5 * dpr, "#fff2a0");
+  band(H, ramp("#5a2d0c")); band(20 * dpr, ramp("#a8481a")); band(12 * dpr, ramp("#e0701c")); band(6 * dpr, ramp("#f5b52e")); band(2.5 * dpr, ramp("#fff2a0"));
+
+  // a fixed range the bottom has gone below: say so along the foot, rather than an empty screen
+  const deepest = live ? last.d : pts.length ? pts[pts.length - 1].d : null;
+  if (sndPrefs.range && deepest != null && deepest > range) {
+    const h = 20 * dpr;
+    const warn = col("snd-warn", "#ffe08a");
+    g.fillStyle = alpha(warn, 0.22); g.fillRect(0, H - h, W, h);
+    g.fillStyle = warn; g.font = font(11, true); g.textAlign = "center"; g.textBaseline = "middle";
+    const long = `▼ Bottom below ${range} m: change the range (top right) or choose Auto`;
+    g.fillText(g.measureText(long).width < W - 12 * dpr ? long : `▼ Below ${range} m`, W / 2, H - h / 2);
+  }
 
   // the safety depth
   const safe = c.safetyDepth;
   if (safe > 0 && safe < range) {
-    g.setLineDash([6 * dpr, 4 * dpr]); g.strokeStyle = "rgba(255,90,90,.85)"; g.lineWidth = dpr;
+    g.setLineDash([6 * dpr, 4 * dpr]); g.strokeStyle = alpha(col("safety", "#ff5a5a"), 0.85); g.lineWidth = dpr;
     g.beginPath(); g.moveTo(0, Y(safe)); g.lineTo(W, Y(safe)); g.stroke(); g.setLineDash([]);
   }
 
   // the readout
   g.textAlign = "left"; g.textBaseline = "top";
   g.shadowColor = "rgba(0,0,0,.8)"; g.shadowBlur = 4 * dpr;
-  g.fillStyle = "#fff"; g.font = font(Math.max(16, Math.min(40, cv.clientHeight / 4)), true);
+  g.fillStyle = ink; g.font = font(Math.max(16, Math.min(40, cv.clientHeight / 4)), true);
   const big = live ? last.d.toFixed(1) : "—";
   g.fillText(`${big}`, 6 * dpr, 16 * dpr);
   if (!live && last) {
-    g.font = font(11, true); g.fillStyle = "#ffce75";
+    g.font = font(11, true); g.fillStyle = col("snd-warn", "#ffce75");
     g.fillText("DEPTH UNAVAILABLE", 6 * dpr, 3 * dpr);
     g.font = font(Math.max(16, Math.min(40, cv.clientHeight / 4)), true);
   }
   const bw = g.measureText(big).width;
-  g.font = font(11); g.fillStyle = "rgba(255,255,255,.8)"; g.fillText("m", 6 * dpr + bw + 3 * dpr, 20 * dpr + 14 * dpr);
-  if (live && last.w != null) { g.font = font(13, true); g.fillStyle = "#7fe0ff"; g.fillText(`${last.w.toFixed(1)} °C`, 6 * dpr, (22 + Math.max(16, Math.min(40, cv.clientHeight / 4))) * dpr); }
+  g.font = font(11); g.fillStyle = alpha(ink, 0.8); g.fillText("m", 6 * dpr + bw + 3 * dpr, 20 * dpr + 14 * dpr);
+  if (live && last.w != null) { g.font = font(13, true); g.fillStyle = col("snd-temp", "#7fe0ff"); g.fillText(`${last.w.toFixed(1)} °C`, 6 * dpr, (22 + Math.max(16, Math.min(40, cv.clientHeight / 4))) * dpr); }
   g.shadowBlur = 0;
   if (!pts.length) {
-    g.textAlign = "center"; g.textBaseline = "middle"; g.font = font(13); g.fillStyle = "rgba(255,255,255,.7)";
+    g.textAlign = "center"; g.textBaseline = "middle"; g.font = font(13); g.fillStyle = alpha(ink, 0.7);
     g.fillText("Waiting for depth data", W / 2, H / 2);
   }
 }
@@ -426,6 +502,8 @@ function highwayData(c) {
     cog: c.v.cog, sog, range, bearing: bearingToTarget,
     track, cts, targetHdg, xte, vmg, ttg, eta: ttg == null ? null : c.now + ttg * 1000,
     groundTrackOffset,
+    // nothing navigated (the Highway may be showing the planned route, in Planning and Environment)
+    notNavigating: !c.mob && !c.navigating, planned: !c.mob && !c.navigating && !!c.nav,
   };
 }
 
@@ -445,6 +523,7 @@ function highwayMarkup() {
       </svg>
     </div>
     <div class="hw-canvas">
+      <div class="hw-notnav" hidden><b>NOT NAVIGATING</b><span></span></div>
       <svg viewBox="0 0 600 300" preserveAspectRatio="none" role="img" aria-label="Perspective navigation highway">
         <g class="hw-runway">
           <path d="M235 26L32 290H568L365 26Z" class="hw-road"/>
@@ -504,7 +583,7 @@ function smoothHighway(host, value, now) {
 function highwayTime(seconds) {
   if (seconds == null || !Number.isFinite(seconds)) return "—";
   if (seconds > 99 * 3600) return ">99h";
-  const h = Math.floor(seconds / 3600), m = Math.round((seconds % 3600) / 60);
+  const t = Math.round(seconds / 60), h = Math.floor(t / 60), m = t % 60;
   return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m} min`;
 }
 
@@ -521,6 +600,14 @@ function renderHighway(host, raw, ctx) {
     host.dataset.ready = "true";
   }
   const h = smoothHighway(host, raw, ctx.now ?? Date.now());
+  // say plainly when nothing is being navigated, so a planned route or blank highway isn't taken for guidance
+  const notNav = host.querySelector(".hw-notnav");
+  if (notNav) {
+    notNav.hidden = !raw?.notNavigating;
+    const why = raw?.planned ? "Showing the planned route" : "";
+    if (notNav.lastChild.textContent !== why) notNav.lastChild.textContent = why;
+    host.classList.toggle("hw-idle", !!raw?.notNavigating);
+  }
   const text = (key, value) => {
     const node = host.querySelector(`[data-hw="${key}"]`);
     if (node && node.textContent !== value) node.textContent = value;
@@ -552,16 +639,24 @@ function renderHighway(host, raw, ctx) {
     highwayRibbonAngles.set(host, ribbonHeading);
     const base = Math.round(ribbonHeading / 10) * 10;
     const fraction = ribbonHeading - base;
+    // the ribbon's drawing is as wide as its box (in its own 50-high units), so the figures keep
+    // their shape at any size and a wider ribbon shows more of the compass, not stretched figures
+    const svg = ribbon.ownerSVGElement;
+    const bw = svg?.clientWidth, bh = svg?.clientHeight;
+    const vw = bw && bh ? Math.max(120, Math.min(2400, (50 * bw) / bh)) : 600;
+    const vb = `${(300 - vw / 2).toFixed(1)} 0 ${vw.toFixed(1)} 50`;
+    if (svg && svg.getAttribute("viewBox") !== vb) { svg.setAttribute("viewBox", vb); svg.setAttribute("preserveAspectRatio", "xMidYMid meet"); }
+    const n = Math.ceil(vw / 60) + 1;
     let marks = "";
-    for (let i = -9; i <= 9; i++) {
+    for (let i = -n; i <= n; i++) {
       const x = 300 + i * 30;
       const value = base + i * 10;
       const bearing = ((value % 360) + 360) % 360;
       marks += `<path d="M${x} 0V22" class="hw-ribbon-tick"/><text x="${x}" y="40" text-anchor="middle" class="hw-ribbon-label${value % 20 ? " hw-odd" : ""}">${String(bearing).padStart(3, "0")}</text>`;
     }
-    if (ribbon.dataset.base !== String(base)) {
+    if (ribbon.dataset.base !== `${base}/${n}`) {
       ribbon.innerHTML = marks;
-      ribbon.dataset.base = String(base);
+      ribbon.dataset.base = `${base}/${n}`;
     }
     ribbon.setAttribute("transform", `translate(${(-fraction * 3).toFixed(1)} 0)`);
   }
@@ -651,7 +746,7 @@ export function setupInstruments() {
     const side = has && it.side ? it.side(val) : "";
     sd.className = `sd ${side}`;
     sd.textContent = side === "port" ? "PORT" : side === "stbd" ? "STBD" : "";
-    t.classList.toggle("stale", stale);
+    t.classList.toggle("stale", stale && has);
     t.classList.toggle("warn", state === "warn");
     t.classList.toggle("alarm", state === "alarm");
     if (it.highway && fit) fitHighway(v);
@@ -741,12 +836,17 @@ function fitText(t, v) {
   v.style.fontSize = `${Math.max(8, Math.min(400, Math.floor(k * 100)))}px`;
   t._fit = key;
 }
-/** Scale the highway's drawing, laid out at its design size, to fill its cell. */
+/** Lay the highway out to fill its tile: the numbers sized from the tile (--u), the picture taking
+ *  the height that's left. (It used to be its 680 × 470 drawing scaled to fit, which left wide bands
+ *  of empty tile above and below unless the tile happened to have that shape.) */
 function fitHighway(v) {
   const d = v.querySelector(".hw-dashboard");
   if (!d || !v.clientWidth || !v.clientHeight) return;
-  const k = Math.min(v.clientWidth / 680, v.clientHeight / 470);
-  d.style.transform = `translate(${((v.clientWidth - 680 * k) / 2).toFixed(1)}px, ${((v.clientHeight - 470 * k) / 2).toFixed(1)}px) scale(${k.toFixed(4)})`;
+  v.classList.add("hw-fluid");
+  d.style.transform = "";
+  const u = Math.max(2.5, Math.min(16, v.clientWidth / 80, v.clientHeight / 52));
+  const val = `${u.toFixed(2)}px`;
+  if (v.style.getPropertyValue("--u") !== val) v.style.setProperty("--u", val);
 }
 
 /** A graphic reading (dial, highway, sounder, history plot) drawn into `host`, sized by its box. */
@@ -761,14 +861,11 @@ export function paintGraphic(host, it, ctx) {
   // in the data panel the highway lays itself out to the panel's width (CSS .hw-fluid), rather than
   // being its full-screen drawing shrunk to fit, which made it unreadably small
   if (it.highway) {
-    const fluid = !!host.closest("#side");
-    host.classList.toggle("hw-fluid", fluid);
-    const d = host.querySelector(".hw-dashboard");
-    if (fluid) { if (d) d.style.transform = ""; } else fitHighway(host);
-    // narrow: the compass ribbon keeps its proportions (cropped at the sides) so its figures stay readable
-    const rib = host.querySelector(".hw-ribbon svg");
-    const par = fluid ? "xMidYMid slice" : "none";
-    if (rib && rib.getAttribute("preserveAspectRatio") !== par) rib.setAttribute("preserveAspectRatio", par);
+    if (host.closest("#side, #work")) {
+      host.classList.add("hw-fluid");
+      const d = host.querySelector(".hw-dashboard");
+      if (d) d.style.transform = "";
+    } else fitHighway(host);
   }
 }
 
@@ -785,10 +882,23 @@ export function readingState(it, ctx) {
   return { html, unit: has ? it.unit : "", stale, state, side };
 }
 
-function readingStale(it, ctx) {
-  if (it === ITEMS.POS) return ctx.positionAt == null || Date.now() - ctx.positionAt > STALE_S * 1000;
-  if (it === ITEMS.DPT || it === ITEMS.SOUNDER || it === ITEMS.H_DPT) return !depthFresh(ctx.v, ctx.depthAge ?? (() => null));
-  return Boolean(it.live) && ctx.age > STALE_S;
+export function readingStale(it, ctx) {
+  /** The NMEA multiplexer's data group for each sensor reading: with NMEA inputs, a reading whose
+   *  group has had nothing for 10 s is stale, even while other data keeps arriving. */
+  const GROUP_OF = {
+    HDG: "heading", HDM: "heading", COG: "motion", SOG: "motion", BSP: "speedThroughWater", POS: "position",
+    DPT: "depth", SOUNDER: "depth", H_DPT: "depth", ROT: "rateOfTurn", LOG: "log", TRIP: "log",
+    SET: "current", DRIFT: "current", AWS: "wind", AWA: "wind", TWS: "wind", TWA: "wind", TWD: "wind", VMG: "wind",
+    WTEMP: "waterTemperature", PRES: "weather", AIRT: "weather", HUM: "weather", HEEL: "attitude", PITCH: "attitude",
+    RUD: "rudder", RUDDER: "rudder", RPM: "engine", SATS: "gnssQuality", HDOP: "gnssQuality", POSERR: "gnssQuality", FIX: "gnssQuality",
+  };
+  const key = (it._key ??= Object.keys(ITEMS).find((k) => ITEMS[k] === it));
+  const group = GROUP_OF[key];
+  // NMEA inputs (not a replay): the group itself has stopped
+  const groupGone = !!(group && ctx.groups && !ctx.replay && (ctx.dataAt ?? 0) > 0 && !ctx.groups.has(group));
+  if (it === ITEMS.POS) return groupGone || ctx.positionAt == null || Date.now() - ctx.positionAt > STALE_S * 1000;
+  if (it === ITEMS.DPT || it === ITEMS.SOUNDER || it === ITEMS.H_DPT) return groupGone || !depthFresh(ctx.v, ctx.depthAge ?? (() => null));
+  return groupGone || (Boolean(it.live) && ctx.age > STALE_S);
 }
 
 function loadLayout() {
@@ -805,8 +915,8 @@ function loadLayout() {
 
 function hm(s) {
   if (s > 99 * 3600) return "&gt;99h";
-  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
-  return h ? `${h}<span class="u">h</span>${String(m).padStart(2, "0")}` : `${m}<span class="u">min</span>`;
+  const t = Math.round(s / 60), h = Math.floor(t / 60), m = t % 60; // 15h 47m, as the Highway shows it
+  return h ? `${h}<span class="u">h</span> ${String(m).padStart(2, "0")}<span class="u">m</span>` : `${m}<span class="u">min</span>`;
 }
 
 function ddm(deg, pos, neg) {

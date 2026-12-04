@@ -2,9 +2,9 @@
 import { placing } from "./modes.js";
 import "./clock24.js";
 import * as maplibregl from "maplibre-gl";
-import "@fontsource/atkinson-hyperlegible-next/400.css";
-import "@fontsource/atkinson-hyperlegible-next/600.css";
-import "@fontsource/atkinson-hyperlegible-next/700.css";
+import "@fontsource/noto-sans/400.css";
+import "@fontsource/noto-sans/600.css";
+import "@fontsource/noto-sans/700.css";
 // Bundle MapLibre's web worker with the app so the map works offline.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 maplibregl.setWorkerUrl(workerUrl);
@@ -29,6 +29,7 @@ import { setupTides, tideImage } from "./tides.js";
 import { tidalImage } from "./tidalstreams.js";
 import { setupTracks } from "./tracks.js";
 import { setupTrips } from "./trips.js";
+import { setupVoyage } from "./voyage.js";
 import { setupOverlays } from "./overlays.js";
 import { setupEvents } from "./events.js";
 let tripsTimer = 0;
@@ -81,8 +82,12 @@ import { setupS63 } from "./s63.js";
 import { setupPublications } from "./publications.js";
 import { setupReplay } from "./replay.js";
 import { setupPalette } from "./palette.js";
+import { setupOpenBridgeShell } from "./obshell.js";
 import { setupMapPalette } from "./mappalette.js";
 import { setupAlarms } from "./alarms.js";
+import { setupSearch, searchImage } from "./search.js";
+import { setupPickGate } from "./pickgate.js";
+import { setupN2kCapture } from "./n2kcap.js";
 import { createPositionWatch } from "./position-watch.js";
 import { createDepthWatch, depthFresh } from "./depth-watch.js";
 import { setupMarine } from "./marine.js";
@@ -99,6 +104,7 @@ import { setupEquipmentAlerts } from "./equipment.js";
 import { setupRadarTargets } from "./arpa.js";
 import { setupHistorySettings, restoreHistoryCards, recorder as histRecorder } from "./history.js";
 import { setupNmeaMonitor, openMonitorWindow } from "./nmeamonitor.js";
+import { FOLLOW, isFollow } from "./settle.js";
 
 /** A "1"/"0" flag from localStorage; false where storage is unavailable. */
 const storedFlag = (key) => { try { return localStorage.getItem(key) === "1"; } catch { return false; } };
@@ -106,7 +112,11 @@ const css = (name) => getComputedStyle(document.documentElement).getPropertyValu
 
 // ---------- chart settings (kept per viewer in local storage) ----------------
 const DEFAULTS = {
+  // the four depths (Chart › Safety): shallow contour ≤ safety contour ≤ deep contour (S-52), and
+  // the safety depth for soundings (the IHO recommends the safety contour's value)
   shallow: 2, safetyDepth: 3, safetyContour: 5, deep: 10,
+  // the Work out from the draft box: squat, under-keel clearance, height of tide counted on (m)
+  safeCalc: { squat: 0.3, ukc: 0.5, tide: 0 },
   // S-52 mariner option: the isolated danger symbol for dangers in water shallower than the
   // safety contour too (the IHO catalogue's default is on; off keeps the chart clear)
   shallowDangers: false,
@@ -359,34 +369,64 @@ function applyChartColours() {
   set("unsare-line", "line-color", c.grey);
   set("depare-drg", "line-color", c.grey);
   set("unsare", "fill-pattern", ihoColours ? "s52f:NODATA03" : "pat:nodata");
-  // soundings and contour labels are drawn in the palette's colours: redrawn in place
+  // soundings and contour labels are drawn in the palette's colours: redrawn in place, and kept per
+  // palette so going back to one already used doesn't draw them all again
+  const pk = chartImagePaletteKey();
   for (const id of map.listImages()) {
     const m = /^(sh|dp):(-?[0-9.]+)$/.exec(id);
-    if (m) map.updateImage(id, soundingIcon(parseFloat(m[2]), m[1] === "sh"));
+    if (m) map.updateImage(id, cachedChartImage(pk, id, () => soundingIcon(parseFloat(m[2]), m[1] === "sh")));
     const l = /^cl:(-?[0-9.]+)$/.exec(id);
-    if (l) { const im = contourLabelIcon(parseFloat(l[1])); const old = map.getImage(id); if (old && old.data.width === im.width && old.data.height === im.height) map.updateImage(id, im); else map.removeImage(id); }
+    if (l) { const im = cachedChartImage(pk, id, () => contourLabelIcon(parseFloat(l[1]))); const old = map.getImage(id); if (old && old.data.width === im.width && old.data.height === im.height) map.updateImage(id, im); else map.removeImage(id); }
   }
+}
+// sounding and contour-label images by palette (a few thousand small images at most; cleared when
+// the safety depth or the symbols change, as the figures' colours depend on them too)
+const chartImageCache = new Map();
+const chartImagePaletteKey = () => `${ihoColours ? paletteMode : "plain"}|${settings?.safetyDepth}|${settings?.safetyContour}`;
+function cachedChartImage(pk, id, make) {
+  const k = `${pk}|${id}`;
+  let im = chartImageCache.get(k);
+  if (!im) { im = make(); chartImageCache.set(k, im); if (chartImageCache.size > 30000) chartImageCache.clear(); }
+  return im;
 }
 /** Day, dusk, night (IHO) with the IHO symbols: the IHO palette for the chart, the rest
  *  darkened to suit. Otherwise TweedPlot's colours (and the page's filter, style.css). */
 let paletteMode = "day";
 let paletteBusy = Promise.resolve();
-function applyPalette() {
+// the chart's palette last drawn: bright and day share one, and with the paper-chart symbols every
+// palette draws the chart the same (the page's filter does the rest), so nothing on the chart is redone
+let chartPaletteDrawn = null;
+function applyPalette(force = false) {
   paletteBusy = paletteBusy.then(async () => {
     const on = !!features?.usingS52();
     const palette = on ? ({ dusk: "Dusk", "iho-night": "Night" }[paletteMode] ?? "Day") : "Day";
+    const key = `${on}|${palette}`;
+    if (!force && key === chartPaletteDrawn) return;
+    const t0 = performance.now(), at = {};
+    const step = (name) => { at[name] = Math.round(performance.now() - t0); };
     // everything loaded first (once per palette), then the whole switch in one go
     let bundle = null;
     try { if (on) bundle = await loadS52Palette(palette); } catch (e) { console.warn("IHO palette:", e); }
+    step("load");
     const live = on && !!bundle;
     features?.usePalette(bundle);
+    step("symbols");
     ihoColours = live ? bundle.colours : null;
     document.documentElement.toggleAttribute("data-iho", live);
     applyChartColours();
+    step("soundings");
     mapPalette.apply(live ? palette : null, (id) => IHO_CHART_LAYERS.has(id) || id.startsWith("s52-"));
+    step("overlays");
     // own ship, track, route, rings and EBLs in the palette's mariner colours (or TweedPlot's)
     route?.setIho(live, tokenColour);
     mariner?.restyle();
+    step("mariner");
+    chartPaletteDrawn = key;
+    // how long each part took, for when a switch is slow (devtools console)
+    await new Promise((r) => requestAnimationFrame(() => r()));
+    step("drawn");
+    console.info(`Palette ${paletteMode} (chart ${key}): ${JSON.stringify(at)} ms, ${map.listImages().length} images`);
+    window.__paletteTiming = { mode: paletteMode, key, ...at, images: map.listImages().length };
   });
   return paletteBusy;
 }
@@ -410,6 +450,18 @@ function useInitialPosition([lon, lat]) {
   map.jumpTo(startupCamera);
 }
 window.__map = map; // handy for debugging in devtools
+setupPickGate(map); // a click on the chart with an info box open closes it, not picks again
+setupN2kCapture(); // Settings › Connections › NMEA 2000 capture: record an NGT-1
+// Setting a layout property restyles the whole chart on the next frame, even when the value is the
+// one it already has. Many modules set visibility on every redraw (AIS every 2 s for 13 layers, say):
+// a plain value the layer already has is left alone.
+{
+  const setLayout = map.setLayoutProperty.bind(map);
+  map.setLayoutProperty = (id, name, value, options) => {
+    if ((value === null || typeof value !== "object") && map.getLayer(id) && map.getLayoutProperty(id, name) === value) return map;
+    return setLayout(id, name, value, options);
+  };
+}
 // (no map scale at the bottom right: the S-52 scale bar or latitude scale at the left edge, mariner.js, is the scale)
 setupUiPrefs();
 setupTooltips();
@@ -428,12 +480,17 @@ map.on("error", (e) => {
 });
 map.on("sourcedata", (e) => {
   if (e.sourceId !== "chart" || e.tile?.state !== "loaded") return;
-  chartTileLoaded = true;
   clearTimeout(chartTileRetry);
   chartTileRetry = null;
   clearTimeout(tileRetry);
   tileRetry = null;
   chartTileRetryAttempt = 0;
+  if (!startup.finished) finishStartupWhenReady();
+  // the land and splash only for the first chart tile to arrive (after start, or after the tiles were
+  // dropped to be asked for again), not for every one: setting the land's visibility restyles the
+  // whole chart each time, many times a second while tiles stream in
+  if (chartTileLoaded) return;
+  chartTileLoaded = true;
   setChartFallbackRange(false);
   document.getElementById("startup-splash").hidden = true;
   finishStartupWhenReady();
@@ -448,7 +505,7 @@ map.setMissingStyleImageResolver((id) => {
   if (m) { map.addImage(id, soundingIcon(parseFloat(m[2]), m[1] === "sh"), { pixelRatio: 2 }); return; }
   const cl = /^cl:(-?[0-9.]+)$/.exec(id);
   if (cl) { map.addImage(id, contourLabelIcon(parseFloat(cl[1])), { pixelRatio: 2 }); return; }
-  const img = barbImage(id) || markImage(id) || marinerImage(id) || labelImage(id) || featureImage(id) || tideImage(id) || poiImage(id) || symImage(id) || stationImage(id) || tidalImage(id);
+  const img = barbImage(id) || markImage(id) || marinerImage(id) || labelImage(id) || searchImage(id) || featureImage(id) || tideImage(id) || poiImage(id) || symImage(id) || stationImage(id) || tidalImage(id);
   if (img) map.addImage(id, img, { pixelRatio: 2 });
 });
 
@@ -459,6 +516,8 @@ let route = null; // the course being edited
 let routing = null;
 let aisApi = null; // AIS targets (ais.js), for the data panel's Targets section
 let library = null;
+let search = null; // search patterns (search.js)
+setupOpenBridgeShell();
 const ui = setupRail(map);
 const views = setupViews(map, { livePosition: () => live && positionWatch.age() != null && !positionWatch.lost(), onPlanningTimeout: (view) => toast(`${view === "env" ? "Environment" : "Planning"} inactive: returned to Navigation`, 8000) });
 setupCards();
@@ -674,7 +733,7 @@ function noteChartsReady(info) {
 }
 map.on("load", () => {
   features = setupChartFeatures(map, { before: "track", safetyContour: settings.safetyContour, shallow: !!settings.shallowDangers,
-    onSymbols: () => applyPalette(),
+    onSymbols: () => applyPalette(true),
     // a new screen calibration: the images drawn to IHO sizes again
     onScale: () => {
       for (const id of map.listImages()) if (/^(cl:|dpat:)/.test(id)) map.removeImage(id);
@@ -702,6 +761,7 @@ map.on("load", () => {
     getSafetyDepth: () => settings.safetyDepth,
     getSafetyContour: () => settings.safetyContour,
     getAirDraft: () => Number(boat.get().airDraft) || 0,
+    getVessel: () => boat.get(),
     getNav: () => {
       const nav = activeNav();
       if (!nav || !lastBoat) return null;
@@ -760,7 +820,9 @@ map.on("load", () => {
   activity.setupActivityLog();
   activity.setupSystemInfo().catch(() => {});
   setupWindowState();
-  aisApi = setupAis(map, { alarms, ui, getOwnMmsi: () => boat.get().mmsi, getOwn: () => ({ pos: lastBoat, cog: live ? vessel?.cog : null, sog: live ? vessel?.sog : 0, live: live && signalKActive() }) });
+  aisApi = setupAis(map, { alarms, ui, getOwnMmsi: () => boat.get().mmsi, getOwn: () => ({ pos: lastBoat, cog: live ? vessel?.cog : null, sog: live ? vessel?.sog : 0, live: live && signalKActive() }),
+    // showing a target: Follow off, or the next fix takes the chart back to the boat
+    centreOn: (ll, zoom) => { setFollow(false); map.easeTo({ center: ll, ...(zoom == null ? {} : { zoom }), duration: 400 }); } });
   setupReplay({ onProgress: ({ at, start }) => { positionWatch.replayProgress(at, start); depthWatch.progress(at, start); }, onState: (on) => {
     replayOn = on;
     positionWatch.reset();
@@ -795,6 +857,10 @@ map.on("load", () => {
   routing = setupRouting(map, { weather, course: route, library, dock, ui, getBoat: () => lastBoat,
     getSafetyDepth: () => settings.safetyDepth, getAvoid: () => features.avoid(), getBoatSettings: boat.get });
   library.attach(route, routing);
+  search = setupSearch(map, { route, library, ui, toast, weather, getBoat: () => lastBoat,
+    getStw: () => (live && Number.isFinite(vessel.stw) ? vessel.stw : null), getSafetyContour: () => settings.safetyContour,
+    getSog: () => (live && positionWatch.age() != null && !positionWatch.lost() && Number.isFinite(vessel.sog) ? vessel.sog : null) });
+  window.__search = search; window.__placeBoat = (p) => placeBoat(p); // debugging handles
   setupFleet(map, { weather, course: route, routing, dock, ui });
   setupGribDownload(map, { weather, course: route });
   gribTools = setupGribTools(map, { weather, dock });
@@ -844,6 +910,8 @@ map.on("load", () => {
   weather.onTime(() => laylines.refresh());
   setInterval(() => laylines.refresh(), 20000);
   const trips = setupTrips(map, { ui, library, tracks });
+  // Record: the voyage (track, instruments, events, AIS, raw NMEA as set), main window only
+  if (PRIMARY) setupVoyage({ toast, openTracks: () => ui.openTab("library", "tracks"), alarms: () => alarms });
   setupOverlays(map, { library });
   setupEvents(map, { ui, getBoat: () => ({ pos: live ? lastBoat : null, v: vessel }) });
   listen("library-changed", () => { clearTimeout(tripsTimer); tripsTimer = setTimeout(() => trips.refresh(), 200); });
@@ -930,10 +998,13 @@ function feed() {
   const wp = pos && nav ? waypointData(pos, vessel.sog, vessel.cog, nav.from, [nav.next.lon, nav.next.lat]) : null;
   const pts = routing?.activePoints();
   const target = pts ? targetAt(pts, boatTime()) : null;
-  const v = live ? vessel : { ...vessel, lat: pos?.[1], lon: pos?.[0] };
+  // paused (planning): only the position the boat was put at. The instruments' last readings are
+  // cleared rather than kept and shown stale, and the placed position isn't a failing GPS
+  const v = live ? vessel : pos ? { lat: pos[1], lon: pos[0] } : {};
   const positionAge = positionWatch.age();
-  inst.update({ v, dataAt: live ? lastFeed : 0, positionAt: live && positionAge != null ? Date.now() - positionAge : null,
-    depthAge: (field) => live ? depthWatch.age(field) : null, nav, wp, target, safetyDepth: settings.safetyDepth, replay: replaying() });
+  inst.update({ v, paused: !live, dataAt: live ? lastFeed : 0,
+    positionAt: live ? (positionAge != null ? Date.now() - positionAge : null) : pos ? Date.now() : null,
+    depthAge: (field) => live ? depthWatch.age(field) : null, nav, navigating: !!activeNav(), wp, target, safetyDepth: settings.safetyDepth, replay: replaying() });
   // the route's next mark changed (or the route's start moved): redraw the laylines
   const key = nav ? `${nav.next.lon},${nav.next.lat},${nav.from}` : "";
   if (key !== layKey) { layKey = key; laylines?.refresh(); }
@@ -1089,6 +1160,9 @@ function sendPortrayalContext() {
 function sendPortrayalContextNow() {
   invoke("chart_s52_context", { id: "SafetyContour", value: String(settings.safetyContour) }).catch(() => {});
   invoke("chart_s52_context", { id: "SafetyDepth", value: String(settings.safetyDepth) }).catch(() => {});
+  invoke("chart_s52_context", { id: "FourShades", value: String(settings.fourShades !== false) }).catch(() => {});
+  invoke("chart_s52_context", { id: "ShallowContour", value: String(settings.shallow) }).catch(() => {});
+  invoke("chart_s52_context", { id: "DeepContour", value: String(settings.deep) }).catch(() => {});
   invoke("chart_s52_context", { id: "ShallowWaterDangers", value: String(!!settings.shallowDangers) }).catch(() => {});
   invoke("chart_s52_context", { id: "FullLightLines", value: String(!!settings.fullLightLines) }).catch(() => {});
 }
@@ -1113,14 +1187,73 @@ function applyChartSettings() {
   map.setLayoutProperty("soundg", "icon-image", soundingImage());
   features?.setSafetyContour(settings.safetyContour, !!settings.shallowDangers);
 }
-for (const [id, key] of [["set-safety-depth", "safetyDepth"], ["set-safety-contour", "safetyContour"]]) {
+// Chart › Safety: the four depths. S-52 needs shallow ≤ safety contour ≤ deep: the one just set
+// stands and the others move to keep that order.
+const DEPTH_INPUTS = [["set-shallow", "shallow"], ["set-safety-contour", "safetyContour"], ["set-deep", "deep"], ["set-safety-depth", "safetyDepth"]];
+function orderDepths(changed) {
+  const s = settings;
+  if (changed === "shallow") { if (s.safetyContour < s.shallow) s.safetyContour = s.shallow; if (s.deep < s.safetyContour) s.deep = s.safetyContour; }
+  if (changed === "safetyContour") { if (s.shallow > s.safetyContour) s.shallow = s.safetyContour; if (s.deep < s.safetyContour) s.deep = s.safetyContour; }
+  if (changed === "deep") { if (s.safetyContour > s.deep) s.safetyContour = s.deep; if (s.shallow > s.safetyContour) s.shallow = s.safetyContour; }
+}
+function showDepths() {
+  for (const [id, key] of DEPTH_INPUTS) { const el = document.getElementById(id); if (el) el.value = settings[key]; }
+  // the shallow and deep contours only part the shades with four of them (S-101: enabled by FourShades)
+  for (const id of ["set-shallow", "set-deep"]) { const el = document.getElementById(id); if (el) el.disabled = settings.fourShades === false; }
+}
+for (const [id, key] of DEPTH_INPUTS) {
   const el = document.getElementById(id);
-  el.value = settings[key];
+  if (!el) continue;
   el.onchange = () => {
     const v = parseFloat(el.value);
-    if (Number.isFinite(v) && v >= 0) { settings[key] = v; saveSettings(); applyChartSettings(); feed(); safeNote(); }
+    if (Number.isFinite(v) && v >= 0) { settings[key] = v; orderDepths(key); saveSettings(); applyChartSettings(); feed(); safeNote(); }
+    showDepths();
   };
 }
+showDepths();
+// Work out from the draft: shallow contour = draft; safety contour = draft + squat + under-keel
+// clearance − height of tide counted on (never less than the draft); deep contour = twice the draft;
+// safety depth = the safety contour (IHO DIPWG's recommendation).
+const roundUp = (v) => Math.ceil(v * 10 - 1e-9) / 10;
+function safeSuggestion() {
+  const d = Number(boat?.get?.().draft) || 0;
+  if (!(d > 0)) return null;
+  const c = settings.safeCalc ?? (settings.safeCalc = { ...DEFAULTS.safeCalc });
+  const contour = roundUp(Math.max(d, d + (c.squat || 0) + (c.ukc || 0) - (c.tide || 0)));
+  return { draft: d, shallow: roundUp(d), safetyContour: contour, deep: roundUp(Math.max(contour, 2 * d)), safetyDepth: contour };
+}
+function showSuggestion() {
+  const out = document.getElementById("sc-out"), use = document.getElementById("sc-use");
+  if (!out) return;
+  const g = safeSuggestion();
+  out.textContent = g
+    ? `Draft ${g.draft} m. Shallow contour ${g.shallow} m, safety contour ${g.safetyContour} m, deep contour ${g.deep} m, safety depth ${g.safetyDepth} m.`
+    : "Set the draft in Settings › Vessel first.";
+  if (use) use.disabled = !g;
+}
+for (const [id, key] of [["sc-squat", "squat"], ["sc-ukc", "ukc"], ["sc-tide", "tide"]]) {
+  const el = document.getElementById(id);
+  if (!el) continue;
+  settings.safeCalc ??= { ...DEFAULTS.safeCalc };
+  el.value = settings.safeCalc[key] ?? DEFAULTS.safeCalc[key];
+  el.onchange = () => {
+    const v = parseFloat(el.value);
+    if (Number.isFinite(v) && v >= 0) { settings.safeCalc[key] = v; saveSettings(); }
+    el.value = settings.safeCalc[key];
+    showSuggestion();
+  };
+}
+{
+  const use = document.getElementById("sc-use");
+  if (use) use.onclick = () => {
+    const g = safeSuggestion();
+    if (!g) return;
+    Object.assign(settings, { shallow: g.shallow, safetyContour: g.safetyContour, deep: g.deep, safetyDepth: g.safetyDepth });
+    saveSettings(); applyChartSettings(); feed(); safeNote(); showDepths();
+  };
+}
+window.addEventListener("racenav-boat", showSuggestion);
+setTimeout(showSuggestion, 0);
 {
   const el = document.getElementById("set-shallow-dangers");
   if (el) {
@@ -1130,7 +1263,7 @@ for (const [id, key] of [["set-safety-depth", "safetyDepth"], ["set-safety-conto
   const sh = document.getElementById("set-shades");
   if (sh) {
     sh.value = settings.fourShades === false ? "2" : "4";
-    sh.onchange = () => { settings.fourShades = sh.value !== "2"; saveSettings(); applyChartSettings(); };
+    sh.onchange = () => { settings.fourShades = sh.value !== "2"; saveSettings(); applyChartSettings(); showDepths(); };
   }
   const cl = document.getElementById("set-contour-labels");
   if (cl) {
@@ -1154,10 +1287,15 @@ function safeNote() {
   const el = document.getElementById("safe-note");
   if (!el) return;
   const d = Number(boat?.get?.().draft) || 0;
+  const sc = settings.safetyContour, sd = settings.safetyDepth;
+  const low = d > 0 && (sc <= d || sd <= d);
   el.textContent = d > 0
-    ? `Draft ${d} m (Settings): safety depth ${settings.safetyDepth} m leaves ${(settings.safetyDepth - d).toFixed(1)} m under the keel.${settings.safetyDepth <= d ? " Raise it: it is no deeper than the draft." : ""} The safety contour is drawn bold; deeper dangers show as their depth only.`
-    : "Set the draft in Settings › Vessel. Safety depth: the draft plus a margin for swell, squat and chart error. The safety contour is drawn bold.";
-  el.classList.toggle("warn", d > 0 && settings.safetyDepth <= d);
+    ? `Draft ${d} m (Settings › Vessel): the safety contour ${sc} m leaves ${(sc - d).toFixed(1)} m under the keel at chart datum.`
+      + (sc <= d ? " Raise it: it is no deeper than the draft." : "")
+      + (sd <= d ? " The safety depth is no deeper than the draft." : "")
+      + (sd !== sc ? ` The safety depth (${sd} m) differs from the safety contour: soundings between them are drawn ${sd < sc ? "grey on the unsafe side" : "black on the safe side"} of it.` : "")
+    : "Set the draft in Settings › Vessel. Safety contour: the draft plus squat and under-keel clearance (Work out from the draft).";
+  el.classList.toggle("warn", low);
 }
 window.addEventListener("racenav-boat", safeNote);
 setTimeout(safeNote, 0);
@@ -1224,6 +1362,15 @@ const followOffset = () => {
   const c = map.getCanvas();
   return [followFrac[0] * c.clientWidth, followFrac[1] * c.clientHeight];
 };
+/** Keep the boat at its place on the screen: a short ease, tagged as a follow move (settle.js), and
+ *  none while it is still within a pixel and a half of that place (a fix that moved it less than
+ *  a pixel would only make every move handler run for nothing). */
+function followBoat(pos) {
+  const [ox, oy] = followOffset(), c = map.getCanvas();
+  const p = map.project(pos);
+  if (Math.hypot(p.x - (c.clientWidth / 2 + ox), p.y - (c.clientHeight / 2 + oy)) < 1.5) return;
+  map.easeTo({ center: pos, offset: [ox, oy], duration: 200 }, FOLLOW);
+}
 const saveFollowFrac = () => { try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(followFrac)); } catch { /* ignore */ } };
 let boatDrag = false;
 const onBoat = (point) => {
@@ -1303,7 +1450,20 @@ setupKeys(map, {
 const TRACK_MAX = 20000;
 let track = [];
 let trackT = []; // the time of each track point (Unix seconds), for the time marks
-document.getElementById("clear-track").onclick = () => { track = []; trackT = []; setData("track", line(track)); mariner?.track(track, trackT); };
+document.getElementById("clear-track").onclick = () => { track = []; trackT = []; clearTimeout(trackTimer); trackTimer = 0; setData("track", line(track)); mariner?.track(track, trackT); };
+// The past track (up to TRACK_MAX points) goes to the chart at most once a second: sent whole and cut
+// into tiles again each time, it was sent with every fix (up to ten a second). The boat symbol
+// still moves with every fix; the line catches up within the second.
+let trackTimer = 0, trackDrawn = 0;
+function drawTrackSoon() {
+  if (trackTimer) return;
+  trackTimer = setTimeout(() => {
+    trackTimer = 0;
+    trackDrawn = Date.now();
+    setData("track", line(track));
+    mariner?.track(track, trackT);
+  }, Math.max(0, trackDrawn + 1000 - Date.now()));
+}
 
 // ---------- Signal K events -------------------------------------------------
 // ---------- Signal K status, live / planning ----------------------------------
@@ -1381,6 +1541,7 @@ function setNmeaNavigationSource(payload) {
   }
   nmeaNavigationSourceId = id;
   nmeaNavigationSourceName = payload?.name ?? "";
+  if (!nmeaNavigationSourceId) inst.update({ groups: null });
   showStatus();
 }
 listen("nmea-navigation-source", ({ payload }) => setNmeaNavigationSource(payload));
@@ -1389,6 +1550,8 @@ listen("nmea-mux-status", ({ payload }) => {
   const nextSources = payload.groupSources || {};
   if (JSON.stringify(nextSources) !== JSON.stringify(activeNmeaGroupSources)) damping.clear();
   activeNmeaGroupSources = nextSources;
+  // which data groups are arriving: a reading whose group stops is shown stale (instruments.js)
+  inst.update({ groups: nmeaNavigationSourceId ? new Set(Object.keys(nextSources)) : null });
   nmeaSeen = true;
   nmeaConnected = !!payload.connected;
   nmeaDetail = payload.detail || payload.state;
@@ -1610,6 +1773,14 @@ map.on("contextmenu", (e) => {
       b.title = reach.locked ? "The route is being navigated: Stop navigating to change it" : "";
     }
   }
+  // a search pattern under the right-click: open, stop or clear it (instead of starting another)
+  const sr = search?.hitAt(e.point) ?? null;
+  for (const el of ctx.querySelectorAll(".sr-item")) el.hidden = !sr;
+  ctx.querySelector('[data-act="search-here"]').hidden = !!sr;
+  if (sr) {
+    ctx.querySelector(".ctx-head.sr-item").textContent = `Search: ${sr.name}`;
+    ctx.querySelector('[data-act="sr-stop"]').hidden = !sr.running;
+  }
   // a weather routing: find it on the list, hide or discard it
   ctxRouting = routing?.hitAt(e.point) ?? null;
   for (const el of ctx.querySelectorAll(".wr-item")) el.hidden = !ctxRouting;
@@ -1642,6 +1813,10 @@ ctx.addEventListener("click", (e) => {
   if (act === "start") route?.setStart(ctxAt, ctxMark);
   if (act === "mark") route?.addMark(ctxAt, ctxMark);
   if (act === "libmark") library?.newMarkAt(ctxAt);
+  if (act === "search-here") search?.here(ctxAt);
+  if (act === "sr-open") search?.open();
+  if (act === "sr-stop") search?.stop();
+  if (act === "sr-clear") search?.clear();
   if (act === "rec-toggle") pbathy?.record(!pbathy.recording());
   if (act === "anc-drop") anchor?.drop(ctxAt);
   if (act === "anc-again" && ctxAnchor) anchor?.again(ctxAnchor);
@@ -1742,10 +1917,9 @@ listen("vessel", ({ payload }) => {
     track.push(pos);
     trackT.push(boatTime());
     if (track.length > TRACK_MAX) { track.shift(); trackT.shift(); }
-    setData("track", line(track));
-    mariner?.track(track, trackT);
+    drawTrackSoon();
   }
-  if (follow && ctx.hidden && !boatDrag) map.easeTo({ center: pos, offset: followOffset(), duration: 200 }); // the menu stays where it was opened
+  if (follow && ctx.hidden && !boatDrag) followBoat(pos); // the menu stays where it was opened
   if (!(arrowsAtCursor && cursorArrows())) arrows?.live(pos, v);
   if (!gotoTarget) route?.boatAt(pos); // a go to holds the route where it was
   feed();
@@ -1774,7 +1948,8 @@ function drawLines(v) {
   setData("hdgline", one(settings.hdgLine, v?.heading, settings.hdgLen, v?.stw ?? v?.sog));
   setData("cogline", one(settings.cogLine, v?.cog, settings.cogLen, v?.sog));
 }
-map.on("moveend", () => { if (lineBoat && (settings.hdgLen === "inf" || settings.cogLen === "inf")) drawLines(lineBoat); });
+// (a boat-follow move needn't: the lines are drawn again with each fix)
+map.on("moveend", (e) => { if (!isFollow(e) && lineBoat && (settings.hdgLen === "inf" || settings.cogLen === "inf")) drawLines(lineBoat); });
 
 const LEN_OPTIONS = [["inf", "To the edge of the chart"], ["1", "1 min"], ["2", "2 min"], ["5", "5 min"], ["10", "10 min"], ["15", "15 min"],
   ["20", "20 min"], ["30", "30 min"], ["60", "1 h"], ["120", "2 h"], ["180", "3 h"], ["360", "6 h"], ["720", "12 h"], ["1440", "24 h"], ["2880", "48 h"]];

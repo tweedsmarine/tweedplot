@@ -18,6 +18,8 @@ import { sharedTest, sharedActive, sharedState, viewMoved, mountShared } from ".
 import { exportDialog, chooseFromLibraryFile, importSoundings } from "./libshare.js";
 import { askAfterImport } from "./depthref.js";
 import { addKindOptions, symImage, SYMBOL_KINDS } from "./marksymbols.js";
+import { onSettled } from "./settle.js";
+import { hoverCursor } from "./hover.js";
 
 const KEY = "racenav.library";
 
@@ -54,7 +56,10 @@ export function addMarkLayers(map, p, before) {
   map.addLayer({ id: `${p}-sym`, type: "symbol", source: `${p}-marks`, filter: isSym,
     layout: { "icon-image": ["concat", "sym:", ["get", "kind"], ":", ["coalesce", ["get", "colour"], ""]], "icon-size": 0.8, "icon-allow-overlap": true, "icon-ignore-placement": true } }, `${p}-marks`);
   map.addLayer({ id: `${p}-labels`, type: "symbol", source: `${p}-marks`, minzoom: 8, filter: ["!=", ["get", "name"], ""],
-    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 6], "icon-allow-overlap": false } }, before);
+    // the name under the mark, clear of its symbol: the symbols and POI pictures are bigger than the dot
+    layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top",
+      "icon-offset": ["case", isSym, ["literal", [0, 17]], isPoi, ["literal", [0, 16]], isBuoy, ["literal", [0, 5]], ["literal", [0, 11]]],
+      "icon-allow-overlap": false } }, before);
   return { isIcon };
 }
 
@@ -96,8 +101,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     map.getSource("lib-marks").setData({ type: "FeatureCollection", features: shown.filter((m) => !hidden.has(m.id) && !excluded.has(m.id)).map((m) => ({
       type: "Feature", properties: m.colour ? { id: m.id, name: m.name, kind: m.kind, colour: m.colour } : { id: m.id, name: m.name, kind: m.kind }, geometry: { type: "Point", coordinates: [m.lon, m.lat] } })) });
   }
-  map.on("mouseenter", "lib-marks", () => { if (!dragging) map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "lib-marks", () => { if (!dragging) map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "lib-marks", "pointer", () => !dragging);
 
   // ---------- selecting and moving marks on the chart ----------------------------------
   // As course marks and barrier points: click a mark (amber ring), wait for the ring to
@@ -258,7 +262,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
       { key: "len", label: "Longest first", cmp: (a, b) => routeLength(b) - routeLength(a) },
     ],
     filters: [
-      { key: "imported", label: "From a file", type: "toggle", title: "Only routes brought in from GPX or TimeZero", test: (r) => !!r.import_id || /^Rte |^Imported route/.test(r.name) },
+      { key: "imported", label: "Imported", type: "toggle", title: "Only routes brought in from GPX or TimeZero files", test: (r) => !!r.import_id || /^Rte |^Imported route/.test(r.name) },
     ],
     row: {
       render(r, el) {
@@ -432,7 +436,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
   }
   // the chart-view filter follows the chart
   let viewTimer = null;
-  map.on("moveend", () => {
+  onSettled(map, () => {
     const view = !!sharedState().view;
     if (!view && markList.sort !== "near") return;
     clearTimeout(viewTimer);

@@ -9,6 +9,8 @@
 import { placing } from "./modes.js";
 import { invoke } from "@tauri-apps/api/core";
 import { greatCircle, greatCircleGeometry, greatCirclePath, rhumb, fmtBrg, fmtNm } from "./navmath.js";
+import { onSettled } from "./settle.js";
+import { hoverCursor } from "./hover.js";
 
 const KEY = "racenav.rulers";
 const COLOUR = "#c2185b";
@@ -84,7 +86,7 @@ export function setupRuler(map, { before, ui, library, route, toast, getVariatio
     const steep = Math.abs(pb.y - pa.y) > Math.abs(pb.x - pa.x);
     return { type: "Feature", properties: { lbl: text, anchor: steep ? "left" : "bottom", offset: steep ? [10, 0] : [0, -6] }, geometry: { type: "Point", coordinates: at } };
   }
-  map.on("moveend", () => { if (rulers.length || active) draw(); }); // label sides depend on the view
+  onSettled(map, () => { if (rulers.length || active) draw(); }, 10000); // label sides depend on the view
 
   // ---------- drawing a ruler ----------------------------------------------------------
   function arm(on) {
@@ -203,8 +205,7 @@ export function setupRuler(map, { before, ui, library, route, toast, getVariatio
     save();
     draw();
   });
-  map.on("mouseenter", "ruler-pt", () => { if (!armed && !dragging) map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "ruler-pt", () => { if (!armed && !dragging) map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "ruler-pt", "pointer", () => !armed && !dragging);
 
   // ---------- right-click actions (offered by the chart's menu) ----------------------------------------------------------
   /** The ruler (and point) under a screen point, for the right-click menu: { rid, i?, points } or null. */

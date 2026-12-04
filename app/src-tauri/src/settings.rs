@@ -36,6 +36,13 @@ pub struct VesselProfile {
     /// Depth of the sounder's transducer below the waterline (m): added to the depth below the
     /// transducer for own soundings.
     pub transducer_depth_m: Option<f64>,
+    /// The rudder's hard stops, degrees each side of amidships (often 35°, not always the same
+    /// both sides), and the autopilot's soft limits inside them (often about 5° less), as read
+    /// from the autopilot's settings: they set the rudder instrument's ends and its caution arcs.
+    pub rudder_stop_port_deg: Option<f64>,
+    pub rudder_stop_stbd_deg: Option<f64>,
+    pub rudder_soft_port_deg: Option<f64>,
+    pub rudder_soft_stbd_deg: Option<f64>,
     /// Where each receiver's antenna is, when there is more than one: an NMEA input, or one of
     /// the receivers told apart on an input (marine_nmea::fixstreams). The two fields above are
     /// the default, for any receiver not listed.
@@ -123,6 +130,23 @@ fn validate(s: &Settings) -> Result<(), String> {
             return Err(format!("{label} must be between 0 and {max} metres."));
         }
     }
+    for (label, value) in [
+        ("Rudder hard stop to port", v.rudder_stop_port_deg),
+        ("Rudder hard stop to starboard", v.rudder_stop_stbd_deg),
+        ("Autopilot soft limit to port", v.rudder_soft_port_deg),
+        ("Autopilot soft limit to starboard", v.rudder_soft_stbd_deg),
+    ] {
+        if value.is_some_and(|n| !n.is_finite() || !(1.0..=90.0).contains(&n)) {
+            return Err(format!("{label} must be between 1° and 90°."));
+        }
+    }
+    for (side, soft, stop) in [("port", v.rudder_soft_port_deg, v.rudder_stop_port_deg), ("starboard", v.rudder_soft_stbd_deg, v.rudder_stop_stbd_deg)] {
+        if let (Some(soft), Some(stop)) = (soft, stop) {
+            if soft > stop {
+                return Err(format!("The autopilot soft limit to {side} ({soft}°) must be inside the hard stop ({stop}°)."));
+            }
+        }
+    }
     if v.gps_antenna_from_centerline_m.is_some_and(|n| !n.is_finite() || !(-500.0..=500.0).contains(&n)) {
         return Err("GPS antenna offset from centreline must be between -500 and 500 metres.".into());
     }
@@ -150,7 +174,7 @@ fn validate(s: &Settings) -> Result<(), String> {
         .iter()
         .filter(|source| source.enabled)
         .filter_map(|source| match &source.transport {
-            crate::nmea::SourceTransport::Serial { port, .. } => Some(port.to_ascii_lowercase()),
+            crate::nmea::SourceTransport::Serial { port, .. } | crate::nmea::SourceTransport::Ngt1 { port } => Some(port.to_ascii_lowercase()),
             _ => None,
         })
         .collect();
@@ -179,6 +203,11 @@ fn validate(s: &Settings) -> Result<(), String> {
         if source.name.trim().is_empty() || source.name.chars().count() > 100 {
             return Err("Each NMEA source needs a name of at most 100 characters.".into());
         }
+        if source.n2k_sources.len() > 32
+            || source.n2k_sources.iter().any(|(kind, key)| n2k::translate::Kind::from_id(kind).is_none() || key.is_empty() || key.chars().count() > 64)
+        {
+            return Err(format!("Source '{}' has an unknown NMEA 2000 data source choice.", source.name));
+        }
         match &source.transport {
             crate::nmea::SourceTransport::Serial { port, baud_rate } => {
                 if port.trim().is_empty() || port.chars().count() > 128 {
@@ -186,6 +215,11 @@ fn validate(s: &Settings) -> Result<(), String> {
                 }
                 if !matches!(*baud_rate, 4800 | 9600 | 19200 | 38400 | 57600 | 115200 | 230400) {
                     return Err(format!("Source '{}' has an unsupported baud rate.", source.name));
+                }
+            }
+            crate::nmea::SourceTransport::Ngt1 { port } => {
+                if port.trim().is_empty() || port.chars().count() > 128 {
+                    return Err(format!("Source '{}' needs the NGT-1's serial port.", source.name));
                 }
             }
             crate::nmea::SourceTransport::Tcp { address } => {
@@ -269,6 +303,7 @@ mod tests {
             use_for_navigation: true,
             transport: crate::nmea::SourceTransport::Serial { port: "COM4".into(), baud_rate: 4800 },
             gps_stream: None,
+            n2k_sources: Default::default(),
         });
         assert!(validate(&settings).is_ok());
         settings.nmea_sources.push(crate::nmea::SourceConfig {
@@ -278,6 +313,7 @@ mod tests {
             use_for_navigation: true,
             transport: crate::nmea::SourceTransport::Serial { port: "COM5".into(), baud_rate: 4800 },
             gps_stream: None,
+            n2k_sources: Default::default(),
         });
         assert!(validate(&settings).is_ok());
         settings.nmea_arbitration.preferred_sources.insert("position".into(), "missing-source".into());
@@ -292,7 +328,18 @@ mod tests {
             use_for_navigation: false,
             transport: crate::nmea::SourceTransport::Serial { port: "COM4".into(), baud_rate: 9600 },
             gps_stream: None,
+            n2k_sources: Default::default(),
         });
+        assert!(validate(&settings).is_err());
+        // an NGT-1 on a port a serial input already has
+        settings.nmea_sources[1].transport = crate::nmea::SourceTransport::Ngt1 { port: "com4".into() };
+        assert!(validate(&settings).is_err());
+        settings.nmea_sources[1].transport = crate::nmea::SourceTransport::Ngt1 { port: "COM7".into() };
+        assert!(validate(&settings).is_ok());
+        // NMEA 2000 data source choices: known kinds only
+        settings.nmea_sources[1].n2k_sources.insert("heading".into(), "N2K-E7ED4A7B".into());
+        assert!(validate(&settings).is_ok());
+        settings.nmea_sources[1].n2k_sources.insert("teapot".into(), "N2K-E7ED4A7B".into());
         assert!(validate(&settings).is_err());
         settings.nmea_sources.pop();
         settings.nmea_sources[0].transport = crate::nmea::SourceTransport::Serial { port: "COM4".into(), baud_rate: 1234 };

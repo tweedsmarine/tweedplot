@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import * as activity from "./activity.js";
 import { listen } from "@tauri-apps/api/event";
+import { onSettled } from "./settle.js";
 
 const $ = (id) => document.getElementById(id);
 const LDS = "https://data.linz.govt.nz/";
@@ -109,21 +110,26 @@ export function setupData(map, { toast, reloadTiles } = {}) {
     $("data-hr-state").textContent = h.tiles.length ? `${h.tiles.length} tiles, ${fmtMB(bytes)}` : "none (NZ coasts, where surveyed)";
     $("data-hr-del").hidden = !h.tiles.length;
   }
+  // the line under High-resolution depths changes only when what it says changes, so the panel
+  // doesn't jump as the chart moves (it used to flash "Looking up…" on every move)
+  const setPlan = (t) => { const el = $("data-hr-plan"); if (el.textContent !== t) el.textContent = t; };
   async function planHires() {
     const area = viewArea();
     const z = map.getZoom();
     const me = ++hrPlanning;
-    if (z < 10) { $("data-hr-plan").textContent = "Zoom in (to about 5 NM range) to get the high-resolution depths for the chart view."; $("data-hr").disabled = true; return; }
-    $("data-hr").disabled = busy;
-    $("data-hr-plan").textContent = "Looking up the tiles for the chart view…";
+    if (z < 10) { setPlan("Zoom in (to about 5 NM range) to get the high-resolution depths for the chart view."); $("data-hr").disabled = true; return; }
+    // only say it is looking if the look-up is slow (the first one, say)
+    const slow = setTimeout(() => { if (me === hrPlanning) setPlan("Looking up the tiles for the chart view…"); }, 800);
     try {
       const p = await invoke("hires_plan", { area });
       if (me !== hrPlanning) return;
-      $("data-hr-plan").textContent = p.available === 0 ? "No high-resolution depths here (not surveyed yet)."
-        : `Chart view: ${p.available} tile${p.available === 1 ? "" : "s"}${p.have ? `, ${p.have} downloaded` : ""} (Topo50 sheets, each 24 × 36 km; size depends on how much was surveyed).`;
+      setPlan(p.available === 0 ? "No high-resolution depths here (not surveyed yet)."
+        : `Chart view: ${p.available} tile${p.available === 1 ? "" : "s"}${p.have ? `, ${p.have} downloaded` : ""} (Topo50 sheets, each 24 × 36 km; size depends on how much was surveyed).`);
       $("data-hr").disabled = busy || p.available === p.have;
     } catch (e) {
-      if (me === hrPlanning) $("data-hr-plan").textContent = `Can't look up the tiles: ${e}`;
+      if (me === hrPlanning) setPlan(`Can't look up the tiles: ${e}`);
+    } finally {
+      clearTimeout(slow);
     }
   }
   $("data-hr-show").checked = localStorage.getItem("racenav.hires.show") !== "0";
@@ -268,7 +274,11 @@ export function setupData(map, { toast, reloadTiles } = {}) {
     say(`Downloading depths for ${fmtArea(area)}…`);
     try {
       await invoke("data_etopo", { area, arcsec: +$("data-etopo-res").value });
-      say("Depths downloaded: drawn under the charts from zoom 4, contours from zoom 7.", "good");
+      // shown at once: the layer may have been turned off in Chart › Layers
+      const lv = $("lv-etopo");
+      const turnedOn = lv && !lv.checked;
+      if (turnedOn) { lv.checked = true; lv.dispatchEvent(new Event("change")); }
+      say(`Depths downloaded${turnedOn ? ", and Detailed depths (ETOPO) turned on in Chart › Layers" : ""}. They show offshore and where there are no charts (the charts' own depth areas cover them), from about 1:15 million, with contours from about 1:2 million.`, "good");
       toast?.("Detailed depths added", 3000);
     } catch (e) {
       say(String(e) === "cancelled" ? "Download cancelled." : `Download failed: ${e}`, String(e) === "cancelled" ? "warn" : "bad");
@@ -345,7 +355,7 @@ export function setupData(map, { toast, reloadTiles } = {}) {
   $("data-cancel").onclick = () => invoke("data_cancel").catch(() => {});
   $("data-linz").onclick = () => invoke("open_url", { url: LDS }).catch(() => {});
   $("data-etopo-res").onchange = plan;
-  map.on("moveend", () => { if (!document.getElementById("data-box").closest(".pane")?.hidden) plan(); });
+  onSettled(map, () => { if (!document.getElementById("data-box").closest(".pane")?.hidden) plan(); }, 10000);
   window.addEventListener("racenav-charts", refresh);
   refresh();
   refreshHires();

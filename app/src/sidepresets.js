@@ -4,7 +4,7 @@
 //
 // A layout is a list of sections:
 //   { id, kind: "readings", title, cols: 1 | 2, items: [reading keys], trend: show a 3-hour trend line under readings that have a history }
-//   { id, kind: "graphic", title, item: "WDIAL" | "HIGHWAY" | "SOUNDER" | "H_<history>" | "COMPASS", h: mm }
+//   { id, kind: "graphic", title, item: "WDIAL" | "HIGHWAY" | "SOUNDER" | "H_<history>" | "COMPASS" | "RUDDER", h: mm }
 //   { id, kind: "marks", title, n }   the route's next n marks, with distance and ETA
 //   { id, kind: "targets", title, n } the n AIS targets that matter most (distress, danger, CPA)
 // The own-ship block (top), the MOB section and the alerts (bottom) are not in the list: they
@@ -119,7 +119,8 @@ export function fromFloating(panels, items) {
 }
 
 /** Widths in millimetres (scaled by the text size), from the screen calibration. */
-export const WIDTHS_MM = { narrow: 52, normal: 66, wide: 86 };
+// slim: about two thirds of narrow, one column throughout (sidepanel.js sp-1col / sp-slim)
+export const WIDTHS_MM = { slim: 36, narrow: 52, normal: 66, wide: 86 };
 /** The width nearest a dragged one (px), as a width name. */
 export function snapWidth(px, pxPerMm, scale = 1) {
   let best = "normal", d = Infinity;

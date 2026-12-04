@@ -6,8 +6,8 @@ How to use TweedPlot's sea and weather tools to decide where to fish. The **Refe
 
 ## The short version
 
-1. In **Weather › Download GRIBs** fetch, for your area: **MUR sea temperature**, **Chlorophyll-a**, and **HYCOM** with **Surface currents**, **Sea surface height** and **Temperature and salinity at a depth** ticked. Add a wind GRIB (ECMWF or GFS) for the day's weather.
-2. Press the **Weather** button in the toolbar. The data panel opens its **Weather** controls.
+1. In **Weather and tides › Download GRIBs** fetch, for your area: **MUR sea temperature**, **Chlorophyll-a**, and **HYCOM** with **Surface currents**, **Sea surface height** and **Temperature and salinity at a depth** ticked. Add a wind GRIB (ECMWF or GFS) for the day's weather.
+2. Switch to the **Environment** view (**F6**, or its icon in the top bar). The panel on the left shows the **Weather layers and filters**.
 3. In the panel choose the **Fishing** preset (sea temperature shaded, current arrows, contours and temperature breaks on). Drag the filter's three pointers to bracket the water you want, with the target in the middle.
 4. Click through the other layers (chlorophyll, sea surface height, temperature at depth) and look for places where several of them agree.
 5. Mark the candidate spots, go, and let the **Sounder history** and the **Sea at cursor** readings tell you what the water is actually doing.
@@ -26,16 +26,16 @@ How to use TweedPlot's sea and weather tools to decide where to fish. The **Refe
 
 HYCOM's server is slow, especially for many time steps: a day's data can take a minute or two. Ask for a short forecast, every 3 or 6 hours, to keep it quick. Nothing is downloaded until you press Download, and the size estimate is shown first.
 
-**Several sources of the same thing are fine.** Load MUR and Himawari together and the Weather panel's Show list offers both, with a drop-down to pick which file feeds each layer.
+**Several sources of the same thing are fine.** Load MUR and Himawari together and **Weather layers and filters** offers both, with a drop-down to pick which file feeds each layer.
 
-## The Weather panel
+## The weather layers and filters
 
-The toolbar's Weather button opens the data panel's Weather layers and filters section. **Hide weather** and **Show weather** switch all weather layers off and on without unloading the files. In the panel:
+The **Environment** view (**F6**) shows the weather, with the **Weather layers and filters** in the panel on the left; the weather and ocean overlays are off in the Navigation view. **Hide weather** and **Show weather** switch all weather layers off and on without unloading the files. In the panel:
 
 - The **time slider** moves everything together. Today's analyses are shown for a few days after their date, so your slider's "now" works for all of them.
 - The **colour bar with its three pointers** is your *filter*. For whatever layer is shaded, drag the outer pointers to the lowest and highest values you want and nothing outside them is coloured. Drag the middle pointer to your **target**: the colours run from the low limit to the target over the cool half and from the target to the high limit over the warm half, so the water you are after is always the same colour in the middle and has its own bold contour. The track refits around the selected range when you release a pointer; push an outer pointer to an edge to make room to widen it. **Fit** restores the full grid range at chart time; it then follows the range as chart time changes. Manually set limits stay fixed. Click a pointer's number to type a value. Each layer keeps its own filter.
-- **At the cursor** lists every value in the loaded files at the cursor: sea temperature, temperature at depth, salinity, chlorophyll, sea surface height, current speed and set, with the wind, waves and pressure. The rows are fixed, so it does not jump about as you move.
-- **Show on the chart** picks what is shaded; **Overlays** adds wind barbs, wave direction, current arrows, isobars, temperature breaks and contours.
+- **Readout** in the toolbar (**Q**) lists the values in the loaded files at the cursor, in a small panel over the chart: sea temperature, temperature at depth, salinity, chlorophyll, sea surface height, current speed and set, with the wind, waves and pressure. You choose the rows, and they stay put, so it does not jump about as you move.
+- **Showing** picks **Weather**, **Ocean** or **Seabed**, and the chips under it the layer that is shaded; **Overlays** adds wind barbs, wave direction, current arrows, isobars, temperature breaks and contours.
 - **Presets** keep a set of choices: *Fishing* (sea temperature, current arrows, contours, temperature breaks), *Passage* and *Anchorage*. **Save…** keeps your own.
 
 ## Reading each layer
@@ -49,7 +49,7 @@ Many fish and the bait they eat gather where water masses meet. A **temperature 
 - Narrow the filter around the temperature you are looking for (a few degrees wide, with the target in the middle) so the colours spread out and the break stands out. A wide filter makes everything look similar.
 - A break that *moves* is as interesting as one that sits still. Step the slider through the days: breaks pushed against a coast or against an eddy often hold fish longer.
 - Compare MUR and Himawari. If they agree, trust the pattern. If Himawari is warmer in the afternoon on a calm day, that is the sun on the skin, not the water.
-- **Which product to trust where you fish:** Environment › Explore › Weather layers and filters › Compare GRIBs › **Sea temp v boat…** scores every sea temperature product (MUR, ACSPO, Geo-Polar, HYCOM, Copernicus) against the water temperature your boat logged along its tracks. See Reference › Sea temp v boat.
+- **Which product to trust where you fish:** Weather and tides › Advanced display and verification › **Sea temp v boat…** scores every sea temperature product (MUR, ACSPO, Geo-Polar, HYCOM, Copernicus) against the water temperature your boat logged along its tracks. See Reference › Sea temp v boat.
 
 ### Cold water at depth
 
@@ -77,7 +77,7 @@ Sea surface height (SSH) is how high the sea surface stands above its long-term 
 - A **red, rounded patch** is a high in the sea surface: a **warm-core eddy**. In the Southern Hemisphere it turns anticlockwise. It pushes warm water deeper, and its edge is a good place to look.
 - A **blue, rounded patch** is a low: a **cold-core eddy**, which pulls cold, nutrient-rich water up. Its rim and the water around it are often more productive.
 - **Currents run along the contours of the surface height.** In the Southern Hemisphere the higher water is on the *left* of the flow looking downstream; in the Northern Hemisphere it is on the right. A steep change in SSH between blue and red is a strong current.
-- Eddies drift slowly, so a pattern in SSH can be trusted for days ahead. Overlay SSH with sea temperature (switch between them in the Weather panel, or use the cursor readout) to see whether the eddy has a warm or cold core.
+- Eddies drift slowly, so a pattern in SSH can be trusted for days ahead. Overlay SSH with sea temperature (switch between them in **Weather layers and filters**, or use the cursor readout) to see whether the eddy has a warm or cold core.
 - Values are small. A change of 0.3 m across an eddy is strong. The model's resolution is about 9 km, so it cannot show small eddies.
 
 ### Currents
@@ -108,7 +108,7 @@ Fresher water is lighter and floats on saltier. Its edge is a **salinity front**
 
 **The evening before**
 
-1. Download fresh data: MUR and chlorophyll are daily, HYCOM and wind and waves come with a forecast. The Weather panel's top line shows the run time; it turns red when the run is more than a day old.
+1. Download fresh data: MUR and chlorophyll are daily, HYCOM and wind and waves come with a forecast. The **Loaded GRIBs** line under Chart time shows the run, and turns amber when the run is old or has no data at the chart time.
 2. Choose the **Fishing** preset. Slide through tomorrow's hours. Is the break moving? Will the current change?
 3. Note two or three candidate areas where the sea temperature break, a chlorophyll edge or an eddy rim line up. Put each in a route as a mark (right-click the chart › **Add mark to route here**) and name it for the reason.
 4. Check the wind and waves for the whole day.
@@ -124,18 +124,18 @@ Fresher water is lighter and floats on saltier. Its edge is a **salinity front**
 
 - Compare the satellite temperature (MUR) with the boat's water temperature. The difference, usually a degree or less, is your *calibration* for the day; it lets you read the rest of the chart in the boat's own numbers.
 - Work the edge: run along the break, not across it, and cross it to find the best side.
-- Press **Drop** to put a mark at the boat's position, stamped with the time, when something works. At the end of the season your marks are your own fishing atlas.
+- Press **Event** to put a mark at the boat's position, stamped with the time, when something works. At the end of the season your marks are your own fishing atlas.
 
 **Afterwards**
 
-- Save the trip in the library. Your own soundings (Chart › Get data › Own soundings) build a seabed picture of your fishing grounds, coloured by depth, that you can show or hide with the seabed button.
+- Save the trip in the library. Your own soundings (Chart › Get data › Own soundings) build a seabed picture of your fishing grounds, coloured by depth, that you can show or hide with **Sndgs** on the toolbar (or Chart › Layers › Own soundings).
 - Come back and compare the chart's picture with where the fish were. This is how you learn what each layer means for *your* fishery.
 
 ## Worked examples
 
 ### 1. Finding a temperature break to troll along
 
-Load MUR and a wind GRIB. Open the panel, choose **Fishing**. The shading is sea temperature; contours are on. Find a place where the contours bunch up: say 17 °C on one side and 19 °C on the other. Narrow the filter to 16–20 °C with the target at 18, so the break appears as a sharp colour change, and turn on **Temperature breaks**. Slide the time forward a day or two to see if it holds. A break that is long, sharp and stays in place across the current is a good first choice. Add a mark at each end of it.
+Load MUR and a wind GRIB. In the Environment view, choose the **Fishing** preset. The shading is sea temperature; contours are on. Find a place where the contours bunch up: say 17 °C on one side and 19 °C on the other. Narrow the filter to 16–20 °C with the target at 18, so the break appears as a sharp colour change, and turn on **Temperature breaks**. Slide the time forward a day or two to see if it holds. A break that is long, sharp and stays in place across the current is a good first choice. Add a mark at each end of it.
 
 ### 2. Following an eddy
 

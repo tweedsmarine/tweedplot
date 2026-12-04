@@ -27,6 +27,13 @@ pub enum SourceTransport {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         send_to: Option<String>,
     },
+    /// NMEA 2000 through an Actisense NGT-1 on a USB serial port (115200 baud, its own BST
+    /// framing), translated into NMEA 0183 sentences (crate n2k). Sent: the command that makes
+    /// the NGT-1 pass every PGN, and onto the bus only ISO requests asking devices to identify
+    /// themselves (address claim, product information).
+    Ngt1 {
+        port: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -43,6 +50,11 @@ pub struct SourceConfig {
     /// "GP-5-2"); None picks the best one automatically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gps_stream: Option<String>,
+    /// An NMEA 2000 input: the device to use for each kind of data (kind id as
+    /// `n2k::translate::Kind::id`, "heading", "depth" …, to the device's key, "N2K-0F0D4A7B");
+    /// a kind not here is automatic. Position is `gps_stream`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub n2k_sources: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -188,6 +200,10 @@ pub struct SourceStatus {
     /// The GPS receivers told apart on this input (see marine_nmea::fixstreams).
     #[serde(default, skip_deserializing)]
     pub gps_streams: Vec<StreamSummary>,
+    /// An NMEA 2000 input: the devices on the bus, the devices sending each kind of data (and
+    /// the one chosen and in use), and any corrections made.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub n2k: Option<n2k::translate::Status>,
 }
 
 static SOURCES: Mutex<Vec<watch::Sender<bool>>> = Mutex::new(Vec::new());
@@ -214,6 +230,22 @@ static POSITION_OBSERVATION: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 static STATUS_DIRTY: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
 /// Sentences heard since the last "nmea-observation" event, per source.
 static RECENT: Mutex<BTreeMap<String, (String, MonitorRing)>> = Mutex::new(BTreeMap::new());
+/// Each input's satellites (GSV, GSA) and when they were last sent to the sky plot.
+static SKIES: Mutex<BTreeMap<String, (marine_nmea::sky::Sky, Option<Instant>)>> = Mutex::new(BTreeMap::new());
+
+/// Satellites in view and in use, for the GNSS status sky plot: sent as "gnss-sky" with the
+/// input's id, at most once a second, when a GSV set completes or the satellites in use change.
+fn sky_sentence(app: &tauri::AppHandle, source: &SourceConfig, sentence: &marine_nmea::Sentence) {
+    let mut skies = SKIES.lock().unwrap_or_else(|e| e.into_inner());
+    let (sky, sent) = skies.entry(source.id.clone()).or_default();
+    if !sky.apply(sentence) || sent.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+        return;
+    }
+    *sent = Some(Instant::now());
+    let satellites = sky.satellites();
+    drop(skies);
+    let _ = app.emit("gnss-sky", serde_json::json!({ "sourceId": source.id, "satellites": satellites }));
+}
 /// AIS messages over NMEA are put together and decoded per source.
 static AIS_DECODERS: Mutex<BTreeMap<String, ais::nmea::Decoder>> = Mutex::new(BTreeMap::new());
 /// Sentences to send out on a connected serial or TCP source (the autopilot output), by source id.
@@ -222,12 +254,78 @@ static OUTBOUND: Mutex<BTreeMap<String, tokio::sync::mpsc::UnboundedSender<Vec<u
 
 fn outbound_open(id: &str) -> tokio::sync::mpsc::UnboundedReceiver<Vec<u8>> {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    OUTBOUND.lock().unwrap().insert(id.to_owned(), tx);
+    OUTBOUND.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned(), tx);
     rx
 }
 
 fn outbound_close(id: &str) {
-    OUTBOUND.lock().unwrap().remove(id);
+    OUTBOUND.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+}
+
+/// An open NGT-1 input's way to the bus (BST frames for the NGT-1 to send), by source id: the
+/// autopilot output on NMEA 2000. Registered while the port is open.
+/// Each open NGT-1 input's channel to its port, with the generation that opened it (so a stopping
+/// input never removes the channel of the one that replaced it).
+static N2K_OUT: Mutex<BTreeMap<String, (u64, std::sync::mpsc::Sender<Vec<u8>>)>> = Mutex::new(BTreeMap::new());
+
+/// What has gone out on each NGT-1 input for the autopilot: the leg (and when), the marks'
+/// numbers, and when the route information last went.
+#[derive(Default)]
+struct N2kNav {
+    leg: Option<(marine_nmea::autopilot::AutopilotNav, Instant)>,
+    numbers: n2k::nav::LegNumbers,
+    route_at: Option<Instant>,
+}
+
+static N2K_NAV: Mutex<BTreeMap<String, N2kNav>> = Mutex::new(BTreeMap::new());
+
+/// The leg as NMEA 2000 on an NGT-1 input: 129283 and 129284 each call (once a second), 129285
+/// for a new leg and every 10 s. `force_route`: 129285 now (a display asked for it).
+fn n2k_autopilot_send(
+    tx: &std::sync::mpsc::Sender<Vec<u8>>,
+    source_id: &str,
+    nav: &marine_nmea::autopilot::AutopilotNav,
+    force_route: bool,
+) -> Result<usize, String> {
+    let mut all = N2K_NAV.lock().unwrap_or_else(|e| e.into_inner());
+    // TWEEDPLOT_N2K_LEGS=restart numbers every leg 0 → 1, as the first (for trying displays)
+    let state = all.entry(source_id.to_owned()).or_insert_with(|| {
+        let mut numbers = n2k::nav::LegNumbers::default();
+        numbers.restart = std::env::var("TWEEDPLOT_N2K_LEGS").is_ok_and(|v| v == "restart");
+        N2kNav { numbers, ..Default::default() }
+    });
+    let (origin, dest, new) = state.numbers.numbers(nav);
+    let sid = state.numbers.sid();
+    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    let mut frames = vec![
+        n2k::actisense::send_command(n2k::nav::PRIO_XTE, 129_283, 255, &n2k::nav::xte(sid, Some(nav))),
+        n2k::actisense::send_command(n2k::nav::PRIO_NAV, 129_284, 255, &n2k::nav::navigation_data(sid, nav, origin, dest, now)),
+    ];
+    if new || force_route || state.route_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
+        frames.push(n2k::actisense::send_command(n2k::nav::PRIO_ROUTE, 129_285, 255, &n2k::nav::route_information(nav, origin, dest, state.numbers.route())));
+        state.route_at = Some(Instant::now());
+    }
+    state.leg = Some((nav.clone(), Instant::now()));
+    let n = frames.len();
+    for f in frames {
+        tx.send(f).map_err(|_| "The NMEA 2000 connection has just closed".to_string())?;
+    }
+    Ok(n)
+}
+
+/// Answer requests from the bus for the navigation PGNs (a display asking for 129285), from the
+/// leg sent in the last 3 s; nothing when not navigating (others on the bus say they can't).
+fn n2k_answer_requests(source_id: &str, translator: &mut n2k::Translator) {
+    let asked = translator.take_requested();
+    if asked.is_empty() {
+        return;
+    }
+    let leg =
+        N2K_NAV.lock().unwrap_or_else(|e| e.into_inner()).get(source_id).and_then(|s| s.leg.clone()).filter(|(_, at)| at.elapsed() < Duration::from_secs(3));
+    let tx = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(source_id).map(|(_, tx)| tx.clone());
+    if let (Some((nav, _)), Some(tx)) = (leg, tx) {
+        let _ = n2k_autopilot_send(&tx, source_id, &nav, asked.contains(&129_285));
+    }
 }
 
 /// Send the autopilot sentences for the leg being navigated out on a connected source: RMB, APB,
@@ -236,15 +334,38 @@ fn outbound_close(id: &str) {
 /// Errors when the source isn't connected (or can't be written to: UDP inputs only listen).
 #[tauri::command]
 pub fn autopilot_send(source_id: String, talker: Option<String>, nav: marine_nmea::autopilot::AutopilotNav) -> Result<usize, String> {
+    // an NMEA 2000 input: 129283, 129284 and 129285 through the NGT-1
+    if let Some(tx) = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(&source_id).map(|(_, tx)| tx.clone()) {
+        return n2k_autopilot_send(&tx, &source_id, &nav, false);
+    }
     let talker = talker.filter(|t| t.len() == 2 && t.bytes().all(|c| c.is_ascii_uppercase())).unwrap_or_else(|| "GP".into());
     let hms = chrono::Utc::now().format("%H%M%S").to_string();
     let lines = marine_nmea::autopilot::sentences(&nav, &talker, &hms);
     let bytes: Vec<u8> = lines.concat().into_bytes();
-    let tx = OUTBOUND.lock().unwrap().get(&source_id).cloned();
+    let tx = OUTBOUND.lock().unwrap_or_else(|e| e.into_inner()).get(&source_id).cloned();
     match tx {
         Some(tx) => tx.send(bytes).map(|_| lines.len()).map_err(|_| "The connection has just closed".into()),
         None => Err("That connection isn't open (a UDP one sends only with a \"send to\" address)".into()),
     }
+}
+
+/// Navigation has stopped (or "Send to the autopilot" was turned off): on an NMEA 2000 input, a
+/// cross-track error saying navigation is terminated, so pilots and displays let the mark go at
+/// once. NMEA 0183 has no such message: sending simply stops. The number sent (0 or 1).
+#[tauri::command]
+pub fn autopilot_stop(source_id: String) -> Result<usize, String> {
+    let Some(tx) = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).get(&source_id).map(|(_, tx)| tx.clone()) else { return Ok(0) };
+    let mut all = N2K_NAV.lock().unwrap_or_else(|e| e.into_inner());
+    let state = all.entry(source_id).or_default();
+    if state.leg.take().is_none() {
+        return Ok(0);
+    }
+    state.numbers.stop();
+    state.route_at = None;
+    let sid = state.numbers.sid();
+    tx.send(n2k::actisense::send_command(n2k::nav::PRIO_XTE, 129_283, 255, &n2k::nav::xte(sid, None)))
+        .map(|_| 1)
+        .map_err(|_| "The NMEA 2000 connection has just closed".into())
 }
 
 /// Acknowledge another piece of equipment's alarm on the connection it came in on: an ACK (for an
@@ -258,7 +379,7 @@ pub fn equipment_ack(source_id: String, body: String) -> Result<String, String> 
         return Err("Not an acknowledgement TweedPlot sends".into());
     }
     let line = marine_nmea::autopilot::frame(&format!("EC{body}"));
-    let tx = OUTBOUND.lock().unwrap().get(&source_id).cloned();
+    let tx = OUTBOUND.lock().unwrap_or_else(|e| e.into_inner()).get(&source_id).cloned();
     match tx {
         Some(tx) => tx.send(line.clone().into_bytes()).map(|_| line.trim_end().to_string()).map_err(|_| "The connection has just closed".into()),
         None => Err("That connection can't send (a UDP one needs a \"send to\" address)".into()),
@@ -326,7 +447,7 @@ impl MonitorRing {
 }
 
 fn record_monitor_frame(source: &SourceConfig, raw: String, checksum_valid: bool, error: Option<String>, gps: Option<String>, ignored: bool, ais: bool) {
-    let mut recent = RECENT.lock().unwrap();
+    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
     let ring = &mut recent.entry(source.id.clone()).or_insert_with(|| (source.name.clone(), MonitorRing::default())).1;
     ring.push(MonitorFrame { received_at: chrono::Utc::now(), raw, checksum_valid, error, gps, ignored }, ais);
 }
@@ -334,7 +455,7 @@ fn record_monitor_frame(source: &SourceConfig, raw: String, checksum_valid: bool
 /// Whether this run of the input is still the current one: after the inputs are restarted a
 /// task that is still winding down must not put its data into the new state.
 fn is_current(id: &str, generation: u64) -> bool {
-    STATUSES.lock().unwrap().get(id).is_some_and(|status| status.generation == generation)
+    STATUSES.lock().unwrap_or_else(|e| e.into_inner()).get(id).is_some_and(|status| status.generation == generation)
 }
 
 fn emit_status(app: &tauri::AppHandle, status: SourceStatus) {
@@ -344,7 +465,7 @@ fn emit_status(app: &tauri::AppHandle, status: SourceStatus) {
 }
 
 fn update_status(app: &tauri::AppHandle, id: &str, generation: u64, state: Option<&str>, detail: Option<String>, valid: bool, sentence: Option<&Sentence>) {
-    let mut statuses = STATUSES.lock().unwrap();
+    let mut statuses = STATUSES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(status) = statuses.get_mut(id) else {
         return;
     };
@@ -378,7 +499,7 @@ fn update_status(app: &tauri::AppHandle, id: &str, generation: u64, state: Optio
     // a sentence counted: published with the next monitor tick, not one event per sentence
     if state.is_none() && sentence.is_some() {
         drop(statuses);
-        STATUS_DIRTY.lock().unwrap().insert(id.to_owned());
+        STATUS_DIRTY.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
         return;
     }
     let status = status.clone();
@@ -390,23 +511,23 @@ fn update_status(app: &tauri::AppHandle, id: &str, generation: u64, state: Optio
 
 /// Publish the source statuses and the sentences heard since the last time.
 fn publish_monitor(app: &tauri::AppHandle) {
-    let dirty = std::mem::take(&mut *STATUS_DIRTY.lock().unwrap());
+    let dirty = std::mem::take(&mut *STATUS_DIRTY.lock().unwrap_or_else(|e| e.into_inner()));
     let statuses: Vec<SourceStatus> = {
-        let all = STATUSES.lock().unwrap();
+        let all = STATUSES.lock().unwrap_or_else(|e| e.into_inner());
         dirty.iter().filter_map(|id| all.get(id).cloned()).collect()
     };
     let now = clock();
     for mut status in statuses {
-        if let Some(fs) = FIX_STREAMS.lock().unwrap().get(&status.id) {
+        if let Some(fs) = FIX_STREAMS.lock().unwrap_or_else(|e| e.into_inner()).get(&status.id) {
             status.gps_streams = if fs.count() > 1 { fs.summary(now) } else { Vec::new() };
         }
         emit_status(app, status);
     }
-    let recent = std::mem::take(&mut *RECENT.lock().unwrap());
+    let recent = std::mem::take(&mut *RECENT.lock().unwrap_or_else(|e| e.into_inner()));
     if recent.is_empty() {
         return;
     }
-    let hub = MULTIPLEXER.lock().unwrap();
+    let hub = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner());
     for (id, (name, ring)) in recent {
         let frames = ring.into_frames();
         let observation = hub.sources.get(&id).map(|s| s.observation.clone()).unwrap_or_default();
@@ -427,7 +548,7 @@ fn publish_monitor(app: &tauri::AppHandle) {
 }
 
 fn invalid_sentence(app: &tauri::AppHandle, source: &SourceConfig, generation: u64, raw: String, error: &marine_nmea::ParseError) {
-    let mut statuses = STATUSES.lock().unwrap();
+    let mut statuses = STATUSES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(status) = statuses.get_mut(&source.id) else {
         return;
     };
@@ -440,7 +561,7 @@ fn invalid_sentence(app: &tauri::AppHandle, source: &SourceConfig, generation: u
     status.last_sentence = Some(raw.clone());
     drop(statuses);
     record_monitor_frame(source, raw, false, Some(error.to_string()), None, false, false);
-    STATUS_DIRTY.lock().unwrap().insert(source.id.clone());
+    STATUS_DIRTY.lock().unwrap_or_else(|e| e.into_inner()).insert(source.id.clone());
     let _ = app;
 }
 
@@ -654,7 +775,7 @@ fn multiplexed_vessel(hub: &Multiplexer, selected: &BTreeMap<DataGroup, Option<S
 fn publish_multiplexed(app: &tauri::AppHandle, force: bool) {
     let now = Instant::now();
     let (vessel, group_sources, switches, changed) = {
-        let mut hub = MULTIPLEXER.lock().unwrap();
+        let mut hub = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner());
         let selected = selected_sources(&mut hub, now);
         let changed = selected != hub.active_sources;
         let switches = DataGroup::ALL
@@ -676,7 +797,7 @@ fn publish_multiplexed(app: &tauri::AppHandle, force: bool) {
     };
 
     let group_details = {
-        let hub = MULTIPLEXER.lock().unwrap();
+        let hub = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner());
         DataGroup::ALL
             .iter()
             .filter_map(|group| {
@@ -686,10 +807,10 @@ fn publish_multiplexed(app: &tauri::AppHandle, force: bool) {
             })
             .collect::<Vec<_>>()
     };
-    let any_connected = STATUSES.lock().unwrap().values().any(|status| status.state == "connected" || status.state == "receiving");
+    let any_connected = STATUSES.lock().unwrap_or_else(|e| e.into_inner()).values().any(|status| status.state == "connected" || status.state == "receiving");
     for (group, from, to) in switches {
         let (from_name, to_name) = {
-            let hub = MULTIPLEXER.lock().unwrap();
+            let hub = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner());
             let source_name =
                 |id: &str| hub.source_configs.iter().find(|source| source.id == id).map(|source| source.name.clone()).unwrap_or_else(|| id.to_owned());
             (source_name(&from), source_name(&to))
@@ -750,12 +871,19 @@ fn consume_bytes(app: &tauri::AppHandle, source: &SourceConfig, generation: u64,
     for (raw, parsed) in framer.push_with_raw(bytes) {
         match parsed {
             Ok(sentence) => {
+                // the voyage's raw NMEA, when Record records it
+                crate::voyage::raw(&source.name, &sentence.raw);
                 let ais = matches!(sentence.formatter.as_str(), "VDM" | "VDO");
                 let (verdict, gps) = if ais { (Verdict::Use, None) } else { fix_verdict(app, source, &sentence) };
                 record_monitor_frame(source, sentence.raw.clone(), sentence.checksum_valid, None, gps, verdict == Verdict::Ignore, ais);
                 if ais {
                     // AIS: a target for the chart, not navigation data
-                    let update = AIS_DECODERS.lock().unwrap().entry(source.id.clone()).or_default().push(&sentence.formatter, &sentence.fields);
+                    let update = AIS_DECODERS
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .entry(source.id.clone())
+                        .or_default()
+                        .push(&sentence.formatter, &sentence.fields);
                     if let Some(update) = update {
                         crate::live::merge_ais(update);
                     }
@@ -768,8 +896,11 @@ fn consume_bytes(app: &tauri::AppHandle, source: &SourceConfig, generation: u64,
                 } else if matches!(sentence.formatter.as_str(), "TTM" | "TLL") {
                     radar_target(app, source, &sentence);
                 } else {
+                    if matches!(sentence.formatter.as_str(), "GSV" | "GSA") {
+                        sky_sentence(app, source, &sentence);
+                    }
                     observation.apply(&sentence);
-                    let mut hub = MULTIPLEXER.lock().unwrap();
+                    let mut hub = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner());
                     let source_observation = hub.sources.entry(source.id.clone()).or_default();
                     source_observation.observation = observation.clone();
                     update_depth_seen(source_observation, &sentence, Instant::now());
@@ -794,11 +925,11 @@ fn dsc_sentence(app: &tauri::AppHandle, source: &SourceConfig, sentence: &Senten
     use marine_nmea::dsc;
     let call = if sentence.formatter == "DSC" {
         let Some(call) = dsc::parse_dsc(&sentence.fields) else { return };
-        DSC_LAST.lock().unwrap().insert(call.mmsi.clone(), call.clone());
+        DSC_LAST.lock().unwrap_or_else(|e| e.into_inner()).insert(call.mmsi.clone(), call.clone());
         call
     } else {
         let Some((mmsi, dlat, dlon)) = dsc::parse_dse(&sentence.fields) else { return };
-        let mut last = DSC_LAST.lock().unwrap();
+        let mut last = DSC_LAST.lock().unwrap_or_else(|e| e.into_inner());
         let Some(call) = last.get_mut(&mmsi) else { return };
         let (Some(lat), Some(lon)) = (call.lat, call.lon) else { return };
         let (lat, lon) = dsc::refine(lat, lon, dlat, dlon);
@@ -833,7 +964,7 @@ fn radar_target(app: &tauri::AppHandle, source: &SourceConfig, sentence: &Senten
     let parsed = if sentence.formatter == "TTM" { radar::parse_ttm(&sentence.fields) } else { radar::parse_tll(&sentence.fields) };
     let Some(t) = parsed else { return };
     let merged = {
-        let mut all = RADAR.lock().unwrap();
+        let mut all = RADAR.lock().unwrap_or_else(|e| e.into_inner());
         let entry = all.entry(source.id.clone()).or_default().entry(t.number).or_insert_with(|| t.clone());
         if sentence.formatter == "TTM" {
             // the TTM's movement and the latest TLL position kept together
@@ -859,7 +990,7 @@ fn radar_target(app: &tauri::AppHandle, source: &SourceConfig, sentence: &Senten
 /// Also which receiver it was ("A", "B" …), when there is more than one on the input.
 fn fix_verdict(app: &tauri::AppHandle, source: &SourceConfig, sentence: &Sentence) -> (Verdict, Option<String>) {
     let (verdict, switch, gps) = {
-        let mut all = FIX_STREAMS.lock().unwrap();
+        let mut all = FIX_STREAMS.lock().unwrap_or_else(|e| e.into_inner());
         let fs = all.entry(source.id.clone()).or_insert_with(|| {
             let mut fs = FixStreams::default();
             fs.set_pinned(source.gps_stream.clone());
@@ -887,11 +1018,38 @@ pub fn nmea_gps_stream_set(app: tauri::AppHandle, source_id: String, key: Option
     let source = settings.nmea_sources.iter_mut().find(|s| s.id == source_id).ok_or("No such NMEA input")?;
     source.gps_stream.clone_from(&key);
     crate::settings::settings_save(app, settings)?;
-    if let Some(cfg) = MULTIPLEXER.lock().unwrap().source_configs.iter_mut().find(|s| s.id == source_id) {
+    if let Some(cfg) = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner()).source_configs.iter_mut().find(|s| s.id == source_id) {
         cfg.gps_stream.clone_from(&key);
     }
-    if let Some(fs) = FIX_STREAMS.lock().unwrap().get_mut(&source_id) {
+    if let Some(fs) = FIX_STREAMS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&source_id) {
         fs.set_pinned(key);
+    }
+    Ok(())
+}
+
+/// Choose the NMEA 2000 device for one kind of data on an input (`kind` as
+/// `n2k::translate::Kind::id`; `key` None or empty: automatic). Saved, and used within 2 s.
+#[tauri::command]
+pub fn nmea_n2k_source_set(app: tauri::AppHandle, source_id: String, kind: String, key: Option<String>) -> Result<(), String> {
+    let parsed = n2k::translate::Kind::from_id(&kind).ok_or("No such kind of data")?;
+    if parsed == n2k::translate::Kind::Gnss {
+        return nmea_gps_stream_set(app, source_id, key);
+    }
+    let key = key.filter(|k| !k.is_empty());
+    let apply = |sources: &mut BTreeMap<String, String>| match &key {
+        Some(k) => {
+            sources.insert(kind.clone(), k.clone());
+        }
+        None => {
+            sources.remove(&kind);
+        }
+    };
+    let mut settings = crate::settings::settings_get(app.clone())?;
+    let source = settings.nmea_sources.iter_mut().find(|s| s.id == source_id).ok_or("No such NMEA input")?;
+    apply(&mut source.n2k_sources);
+    crate::settings::settings_save(app, settings)?;
+    if let Some(cfg) = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner()).source_configs.iter_mut().find(|s| s.id == source_id) {
+        apply(&mut cfg.n2k_sources);
     }
     Ok(())
 }
@@ -920,7 +1078,7 @@ pub async fn nmea_capture_begin(app: tauri::AppHandle, header: String, suggest: 
         path.set_extension("txt");
     }
     std::fs::write(&path, header).map_err(|error| format!("Could not write NMEA capture {}: {error}", path.display()))?;
-    *CAPTURE.lock().unwrap() = Some(path.clone());
+    *CAPTURE.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -928,7 +1086,7 @@ pub async fn nmea_capture_begin(app: tauri::AppHandle, header: String, suggest: 
 #[tauri::command]
 pub fn nmea_capture_append(text: String) -> Result<(), String> {
     use std::io::Write;
-    let guard = CAPTURE.lock().unwrap();
+    let guard = CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = guard.as_ref() else { return Err("No NMEA capture is running".into()) };
     let mut f = std::fs::OpenOptions::new().append(true).open(path).map_err(|error| format!("Could not write NMEA capture {}: {error}", path.display()))?;
     f.write_all(text.as_bytes()).map_err(|error| format!("Could not write NMEA capture {}: {error}", path.display()))
@@ -937,7 +1095,7 @@ pub fn nmea_capture_append(text: String) -> Result<(), String> {
 /// End the capture: `discard` deletes the file (a cancelled capture leaves nothing behind).
 #[tauri::command]
 pub fn nmea_capture_end(discard: bool) -> Result<(), String> {
-    let Some(path) = CAPTURE.lock().unwrap().take() else { return Ok(()) };
+    let Some(path) = CAPTURE.lock().unwrap_or_else(|e| e.into_inner()).take() else { return Ok(()) };
     if discard {
         std::fs::remove_file(&path).map_err(|error| format!("Could not delete {}: {error}", path.display()))?;
     }
@@ -954,16 +1112,16 @@ fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitrati
     }
     let mux_enabled = sources.iter().any(|source| source.enabled);
     let navigation_source = mux_enabled.then(|| serde_json::json!({ "id": "nmea-multiplexer", "name": "NMEA multiplexer" }));
-    *NAVIGATION_SOURCE.lock().unwrap() = navigation_source.as_ref().map(|_| "nmea-multiplexer".to_owned());
+    *NAVIGATION_SOURCE.lock().unwrap_or_else(|e| e.into_inner()) = navigation_source.as_ref().map(|_| "nmea-multiplexer".to_owned());
     {
-        let mut hub = MULTIPLEXER.lock().unwrap();
+        let mut hub = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner());
         hub.sources.clear();
-        AIS_DECODERS.lock().unwrap().clear();
-        RECENT.lock().unwrap().clear();
-        STATUS_DIRTY.lock().unwrap().clear();
+        AIS_DECODERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        RECENT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        STATUS_DIRTY.lock().unwrap_or_else(|e| e.into_inner()).clear();
         hub.active_sources.clear();
         hub.source_configs = sources.to_vec();
-        let mut streams = FIX_STREAMS.lock().unwrap();
+        let mut streams = FIX_STREAMS.lock().unwrap_or_else(|e| e.into_inner());
         streams.clear();
         for source in sources.iter().filter(|s| s.enabled) {
             let mut fs = FixStreams::default();
@@ -1001,13 +1159,13 @@ fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitrati
             }
         });
     }
-    let mut running = SOURCES.lock().unwrap();
+    let mut running = SOURCES.lock().unwrap_or_else(|e| e.into_inner());
     for stop in running.drain(..) {
         let _ = stop.send(true);
     }
 
     let enabled = sources.iter().filter(|source| source.enabled);
-    let mut statuses = STATUSES.lock().unwrap();
+    let mut statuses = STATUSES.lock().unwrap_or_else(|e| e.into_inner());
     statuses.clear();
     let mut initial_statuses = Vec::new();
     let mut to_start = Vec::new();
@@ -1027,6 +1185,7 @@ fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitrati
             last_seen: None,
             last_seen_at: None,
             gps_streams: Vec::new(),
+            n2k: None,
         };
         statuses.insert(source.id.clone(), status.clone());
         initial_statuses.push(status);
@@ -1046,7 +1205,7 @@ fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitrati
 }
 
 pub(crate) fn navigation_source_id() -> Option<String> {
-    NAVIGATION_SOURCE.lock().unwrap().clone()
+    NAVIGATION_SOURCE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 async fn run_source(app: tauri::AppHandle, source: SourceConfig, generation: u64, mut stop: watch::Receiver<bool>) {
@@ -1059,6 +1218,9 @@ async fn run_source(app: tauri::AppHandle, source: SourceConfig, generation: u64
         }
         SourceTransport::Udp { bind_address, send_to } => {
             run_udp(&app, &source, generation, bind_address.clone(), send_to.clone(), &mut stop).await;
+        }
+        SourceTransport::Ngt1 { port } => {
+            run_ngt1(&app, &source, generation, port.clone(), &mut stop).await;
         }
     }
     if *stop.borrow() {
@@ -1321,6 +1483,231 @@ async fn run_serial(app: &tauri::AppHandle, source: &SourceConfig, generation: u
     }
 }
 
+/// An NMEA 2000 input's devices and data sources, for its status (sent when they change).
+fn n2k_status(app: &tauri::AppHandle, id: &str, generation: u64, translator: &n2k::Translator, transmit: Option<String>) {
+    let mut st = translator.status();
+    // the NGT-1's transmit list first: whether what TweedPlot sends can reach the bus
+    if let Some(note) = transmit {
+        st.notes.insert(0, note);
+    }
+    let n2k = Some(st);
+    let mut statuses = STATUSES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(status) = statuses.get_mut(id).filter(|s| s.generation == generation) else { return };
+    if status.n2k == n2k {
+        return;
+    }
+    status.n2k = n2k;
+    let status = status.clone();
+    drop(statuses);
+    emit_status(app, status);
+}
+
+/// An NMEA 2000 input's settings into its translator, as they are now (they can change while it
+/// runs): the device chosen for each kind of data, failover, and the GPS receiver pinned (as the
+/// stream its data goes out under). Changes of device in use raise the source-changed alarm.
+fn n2k_settings(app: &tauri::AppHandle, source: &SourceConfig, translator: &mut n2k::Translator) {
+    let (choices, pinned, failover) = {
+        let hub = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner());
+        let cfg = hub.source_configs.iter().find(|s| s.id == source.id);
+        (cfg.map(|c| c.n2k_sources.clone()).unwrap_or_default(), cfg.and_then(|c| c.gps_stream.clone()), hub.arbitration.failover_enabled)
+    };
+    translator.set_choices(choices.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    translator.failover = failover;
+    if let Some(fs) = FIX_STREAMS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&source.id) {
+        fs.set_pinned(pinned.map(|p| translator.stream_for(&p)));
+    }
+    for (kind, from, to) in translator.take_switches() {
+        let payload = serde_json::json!({ "group": format!("n2k-{}-{}", source.id, kind.id()), "label": format!("{} on {}", kind.title(), source.name), "from": from, "to": to });
+        if let Err(error) = app.emit("nmea-failover", payload) {
+            eprintln!("Could not publish an NMEA 2000 source change: {error}");
+        }
+    }
+}
+
+/// An Actisense NGT-1: NMEA 2000 messages, translated into NMEA 0183 sentences that go through
+/// `consume_bytes` like any other input's (so source choice, GPS streams, the monitor, voyage
+/// recording and replay need nothing new), and AIS PGNs straight to the targets.
+async fn run_ngt1(app: &tauri::AppHandle, source: &SourceConfig, generation: u64, port_name: String, stop: &mut watch::Receiver<bool>) {
+    const BAUD: u32 = 115_200;
+    let mut observation = Observation::default();
+    loop {
+        if *stop.borrow() {
+            break;
+        }
+        update_status(app, &source.id, generation, Some("connecting"), Some(format!("Opening {port_name} (NMEA 2000, Actisense NGT-1)")), false, None);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancelled = cancelled.clone();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        // bytes for the NGT-1 (ISO requests), written between reads
+        let (to_ngt, for_port) = std::sync::mpsc::channel::<Vec<u8>>();
+        // the autopilot output on NMEA 2000 sends through it too
+        N2K_OUT.lock().unwrap_or_else(|e| e.into_inner()).insert(source.id.clone(), (generation, to_ngt.clone()));
+        let worker_port = port_name.clone();
+        // diagnostics: with TWEEDPLOT_NGT1_TRACE set, every byte both ways goes to a text file in
+        // the logs' n2k folder, with the time since the port opened ("<" from the NGT-1, ">" to it)
+        let trace_path = std::env::var_os("TWEEDPLOT_NGT1_TRACE")
+            .map(|_| crate::n2kcap::capture_dir(app).join(format!("ngt1-trace-{}.txt", chrono::Local::now().format("%Y%m%d-%H%M%S"))));
+        let worker = tokio::task::spawn_blocking(move || {
+            let opened = Instant::now();
+            let mut trace = trace_path.and_then(|path| {
+                let _ = std::fs::create_dir_all(path.parent()?);
+                std::fs::File::create(path).ok().map(std::io::BufWriter::new)
+            });
+            let mut note = |dir: char, bytes: &[u8]| {
+                if let Some(t) = trace.as_mut() {
+                    let hex: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
+                    let _ = writeln!(t, "{:.3} {dir} {}", opened.elapsed().as_secs_f64(), hex.join(" "));
+                    let _ = t.flush();
+                }
+            };
+            let mut port = match serialport::new(&worker_port, BAUD).timeout(Duration::from_millis(100)).open() {
+                Ok(port) => port,
+                Err(error) => {
+                    let _ = tx
+                        .send(SerialMessage::Failed(format!("Could not open {worker_port}: {error}. Is the NMEA 2000 capture (or another program) using it?")));
+                    return;
+                }
+            };
+            // the NGT-1 passes only its default list of PGNs until told to pass them all
+            note('>', &n2k::actisense::rx_all_command());
+            if let Err(error) = port.write_all(&n2k::actisense::rx_all_command()) {
+                let _ = tx.send(SerialMessage::Failed(format!("Could not set up the NGT-1 on {worker_port}: {error}")));
+                return;
+            }
+            let _ = tx.send(SerialMessage::Opened);
+            let mut buf = [0u8; 4096];
+            while !worker_cancelled.load(Ordering::Relaxed) {
+                while let Ok(bytes) = for_port.try_recv() {
+                    note('>', &bytes);
+                    if let Err(error) = port.write_all(&bytes) {
+                        let _ = tx.send(SerialMessage::Failed(format!("Write failed on {worker_port}: {error}")));
+                        return;
+                    }
+                }
+                match port.read(&mut buf) {
+                    Ok(0) => {}
+                    Ok(n) => {
+                        note('<', &buf[..n]);
+                        if tx.send(SerialMessage::Data(buf[..n].to_vec())).is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {}
+                    Err(error) => {
+                        let _ = tx.send(SerialMessage::Failed(format!("Read failed on {worker_port}: {error}")));
+                        break;
+                    }
+                }
+            }
+        });
+
+        let mut bst = n2k::actisense::Framer::default();
+        let mut framer = Framer::default();
+        let mut translator = n2k::Translator::new();
+        // the PGNs TweedPlot sends, added to the NGT-1's transmit list if they aren't in it
+        // (not followed by another operating mode command: on Morgane's NGT-1 that put the
+        // transmit list back as it was, and the autopilot PGNs stopped going out)
+        let mut txlist = n2k::txlist::TxList::new(&n2k::txlist::SENT_PGNS);
+        let started = Instant::now();
+        let mut summary_at = Instant::now();
+        let mut messages = Vec::new();
+        // ISO requests the translator wants sent (who is on the bus): when the port opens, then
+        // on each status tick
+        let ask = |translator: &mut n2k::Translator| {
+            for (pgn, dst) in translator.requests(started.elapsed().as_secs_f64()) {
+                let _ = to_ngt.send(n2k::iso_request(pgn, dst));
+            }
+        };
+        loop {
+            tokio::select! {
+                changed = stop.changed() => {
+                    if changed.is_err() || *stop.borrow() {
+                        cancelled.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+                message = rx.recv() => match message {
+                    Some(SerialMessage::Opened) => {
+                        update_status(app, &source.id, generation, Some("connected"), Some(format!("Connected to {port_name} (NMEA 2000); waiting for data from the bus")), false, None);
+                        n2k_settings(app, source, &mut translator);
+                        for bytes in txlist.start(started.elapsed().as_secs_f64()) {
+                            let _ = to_ngt.send(bytes);
+                        }
+                        ask(&mut translator);
+                    }
+                    Some(SerialMessage::Data(bytes)) => {
+                        messages.clear();
+                        bst.feed(&bytes, &mut messages);
+                        let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+                        let mono = started.elapsed().as_secs_f64();
+                        for m in &messages {
+                            if !m.ok {
+                                // a message with a bad checksum: counted as invalid, published with the next monitor tick
+                                if let Some(status) = STATUSES.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&source.id).filter(|s| s.generation == generation) {
+                                    status.invalid_sentences += 1;
+                                }
+                                STATUS_DIRTY.lock().unwrap_or_else(|e| e.into_inner()).insert(source.id.clone());
+                                continue;
+                            }
+                            if let Some(bem) = n2k::txlist::bem_of(m) {
+                                // the NGT-1 itself is on the bus too: not asked who it is
+                                translator.gateway = Some(bem.serial & 0x1F_FFFF);
+                                for bytes in txlist.on_bem(&bem, mono) {
+                                    let _ = to_ngt.send(bytes);
+                                }
+                                continue;
+                            }
+                            let Some(msg) = n2k::actisense::n2k_of(m) else { continue };
+                            for out in translator.push(&msg, now, mono) {
+                                match out {
+                                    n2k::Out::Sentence(text) => {
+                                        let line = format!("{text}\r\n");
+                                        consume_bytes(app, source, generation, &mut framer, &mut observation, line.as_bytes());
+                                    }
+                                    n2k::Out::Ais(update) => crate::live::merge_ais(update),
+                                }
+                            }
+                        }
+                        if summary_at.elapsed() >= Duration::from_secs(2) {
+                            summary_at = Instant::now();
+                            ask(&mut translator);
+                            for bytes in txlist.tick(mono) {
+                                let _ = to_ngt.send(bytes);
+                            }
+                            n2k_answer_requests(&source.id, &mut translator);
+                            n2k_settings(app, source, &mut translator);
+                            n2k_status(app, &source.id, generation, &translator, txlist.note());
+                        }
+                    }
+                    Some(SerialMessage::Failed(error)) => {
+                        update_status(app, &source.id, generation, Some("error"), Some(error), false, None);
+                        cancelled.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                    None => {
+                        update_status(app, &source.id, generation, Some("error"), Some("Serial reader closed unexpectedly".into()), false, None);
+                        break;
+                    }
+                }
+            }
+        }
+        cancelled.store(true, Ordering::Relaxed);
+        {
+            let mut out = N2K_OUT.lock().unwrap_or_else(|e| e.into_inner());
+            if out.get(&source.id).is_some_and(|(g, _)| *g == generation) {
+                out.remove(&source.id);
+                N2K_NAV.lock().unwrap_or_else(|e| e.into_inner()).remove(&source.id);
+            }
+        }
+        if let Err(error) = worker.await {
+            update_status(app, &source.id, generation, Some("error"), Some(format!("Serial reader failed: {error}")), false, None);
+        }
+        if *stop.borrow() || wait_or_stop(stop, Duration::from_secs(2)).await {
+            break;
+        }
+    }
+}
+
 #[tauri::command]
 pub fn nmea_ports() -> Result<Vec<serde_json::Value>, String> {
     serialport::available_ports()
@@ -1389,6 +1776,7 @@ mod tests {
             use_for_navigation: false,
             transport: SourceTransport::Tcp { address: "127.0.0.1:10110".into() },
             gps_stream: None,
+            n2k_sources: BTreeMap::new(),
         }
     }
 
@@ -1413,6 +1801,19 @@ mod tests {
         .unwrap();
         assert_eq!(source.transport, SourceTransport::Serial { port: "COM4".into(), baud_rate: 4800 });
         assert!(source.use_for_navigation);
+    }
+
+    #[test]
+    fn an_ngt1_source_is_saved_as_its_port() {
+        let source: SourceConfig = serde_json::from_value(serde_json::json!({
+            "id": "n2k", "name": "NMEA 2000", "enabled": true,
+            "transport": { "type": "ngt1", "port": "COM7" },
+            "n2kSources": { "heading": "N2K-E7ED4A7B" }
+        }))
+        .unwrap();
+        assert_eq!(source.transport, SourceTransport::Ngt1 { port: "COM7".into() });
+        assert_eq!(source.n2k_sources.get("heading").map(String::as_str), Some("N2K-E7ED4A7B"));
+        assert_eq!(serde_json::to_value(&source.transport).unwrap(), serde_json::json!({ "type": "ngt1", "port": "COM7" }));
     }
 
     #[test]
@@ -1462,6 +1863,7 @@ mod tests {
             fields: vec!["120000".into(), "V".into(), "4100.0".into(), "S".into(), "17300.0".into(), "E".into(), "5.0".into(), "90.0".into()],
             raw: "$GPRMC,...".into(),
             checksum_valid: true,
+            source: None,
         };
         let observation = Observation { lat: Some(-41.0), lon: Some(173.0), sog: Some(5.0), cog: Some(90.0), ..Default::default() };
         assert!(sentence_groups(&sentence, &observation).is_empty());
@@ -1476,6 +1878,7 @@ mod tests {
             fields: fields.iter().map(|s| (*s).into()).collect(),
             raw: String::new(),
             checksum_valid: true,
+            source: None,
         };
         for fields in [
             vec!["120000", "A"],
@@ -1516,6 +1919,7 @@ mod tests {
             fields: fields.iter().map(|s| (*s).into()).collect(),
             raw: String::new(),
             checksum_valid: true,
+            source: None,
         };
         let dpt = sentence("DPT", &["5.0"]);
         let keel = sentence("DBK", &["10", "f", "3", "M"]);

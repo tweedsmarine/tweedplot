@@ -17,6 +17,7 @@ import { rhumb, rhumbDestination, fmtNm } from "./navmath.js";
 import { infoBox } from "./infobox.js";
 import { setDrift } from "./setdrift.js";
 import { circle, destination, parseSpacing, fmtRange, fmtSpacing, displayScale, metresPerPixel, scaleBar, vectorMarks, trackMarks } from "./marinermath.js";
+import { onSettled, isFollow } from "./settle.js";
 
 const empty = { type: "FeatureCollection", features: [] };
 /** TweedPlot's colours for the tokens, used with the paper-chart symbols. */
@@ -557,19 +558,23 @@ export function setupMariner(map, { settings, saveSettings, colours, usingS52, l
 
   // ---------- redraws -------------------------------------------------------------------------
   let moveQueued = false;
-  map.on("move", () => {
+  let followMove = false;
+  map.on("move", (e) => {
+    followMove = isFollow(e);
     if (moveQueued) return;
     moveQueued = true;
     requestAnimationFrame(() => {
       moveQueued = false;
       drawScale();
-      // screen-sized parts (vector marks and arrowheads, lines to the edge) follow the view
-      if (boat && (iho() || settings.beamLine)) drawOwn();
+      // screen-sized parts (vector marks and arrowheads, lines to the edge) follow the view (not while
+      // following the boat: each fix draws the own ship anyway, and the ease only moves it a few pixels)
+      if (boat && !followMove && (iho() || settings.beamLine)) drawOwn();
       if (ebls.length) drawEbls();
     });
   });
   let overTimer = null;
-  map.on("moveend", () => {
+  // following the boat only shifts the chart: the ticks and rings stay as they are (redrawn every 10 s)
+  onSettled(map, () => {
     drawTrack();
     drawRings(); // round at any zoom
     // the chart's scale at the centre: once the chart has stopped (following the boat moves it each fix)

@@ -130,7 +130,7 @@ test("width snaps to the nearest of narrow, normal and wide", () => {
   const px = 3.78;
   assert.equal(snapWidth(WIDTHS_MM.narrow * px + 5, px), "narrow");
   assert.equal(snapWidth(WIDTHS_MM.wide * px * 1.5, px, 1.5), "wide");
-  assert.equal(snapWidth(10, px), "narrow");
+  assert.equal(snapWidth(10, px), "slim");
 });
 
 test("Navigation · Fishing starts without the sounder", () => {

@@ -14,6 +14,8 @@ mod grib_cmd;
 mod imagery_cmd;
 mod library_cmd;
 mod live;
+mod lookahead;
+mod n2kcap;
 mod nmea;
 mod pbathy;
 mod plugin;
@@ -24,6 +26,7 @@ mod s63_cmd;
 mod screenshot;
 mod settings;
 mod stations_cmd;
+mod voyage;
 mod webmap;
 use grib_cmd::*;
 use library_cmd::*;
@@ -85,20 +88,20 @@ pub fn migrate_from_racenav() {
 }
 
 fn charts() -> Option<Arc<chart::ChartStore>> {
-    CHARTS.read().unwrap().clone()
+    CHARTS.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// The downloaded high-resolution depths (LINZ coastal elevation tiles), drawn as images.
 static HIRES: std::sync::RwLock<Option<Arc<chart::hires::Hires>>> = std::sync::RwLock::new(None);
 
 fn hires() -> Option<Arc<chart::hires::Hires>> {
-    HIRES.read().unwrap().clone()
+    HIRES.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// (Re)open the high-resolution depth tiles (quick: only their headers are read).
 fn open_hires(app: &tauri::AppHandle) {
     let h = chart::hires::Hires::open(&hires_dir(app));
-    *HIRES.write().unwrap() = Some(Arc::new(h));
+    *HIRES.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(h));
 }
 
 /// High-resolution depths (LINZ coastal elevation GeoTIFFs): `RACENAV_HIRES_DIR`, else
@@ -118,11 +121,11 @@ fn hires_dir(app: &tauri::AppHandle) -> PathBuf {
 static NZBATHY: std::sync::RwLock<Option<Arc<chart::nzbathy::NzBathy>>> = std::sync::RwLock::new(None);
 
 fn nzbathy() -> Option<Arc<chart::nzbathy::NzBathy>> {
-    NZBATHY.read().unwrap().clone()
+    NZBATHY.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn open_nzbathy(app: &tauri::AppHandle) {
-    *NZBATHY.write().unwrap() = chart::nzbathy::NzBathy::open(&nzbathy_dir(app)).map(Arc::new);
+    *NZBATHY.write().unwrap_or_else(|e| e.into_inner()) = chart::nzbathy::NzBathy::open(&nzbathy_dir(app)).map(Arc::new);
 }
 
 /// NIWA bathymetry store: `RACENAV_NZBATHY_DIR`, else `<dev data>\nzbathy`, else `<app data>\nzbathy`.
@@ -159,7 +162,7 @@ async fn nzbathy_import(app: tauri::AppHandle, path: String) -> Result<serde_jso
     let dir = nzbathy_dir(&app);
     let h = app.clone();
     let r = tauri::async_runtime::spawn_blocking(move || {
-        *NZBATHY.write().unwrap() = None; // the old store is replaced
+        *NZBATHY.write().unwrap_or_else(|e| e.into_inner()) = None; // the old store is replaced
         let progress = |stage: &str, done: u64, total: u64| {
             let _ = h.emit("data-progress", serde_json::json!({ "stage": stage, "done": done, "total": total }));
         };
@@ -185,7 +188,7 @@ fn nzbathy_status(app: tauri::AppHandle) -> serde_json::Value {
 
 #[tauri::command]
 fn nzbathy_delete(app: tauri::AppHandle) -> Result<(), String> {
-    *NZBATHY.write().unwrap() = None; // the file is open
+    *NZBATHY.write().unwrap_or_else(|e| e.into_inner()) = None; // the file is open
     let p = nzbathy_dir(&app).join(chart::nzbathy::FILE);
     let r = if p.exists() { std::fs::remove_file(&p).map_err(|e| e.to_string()) } else { Ok(()) };
     open_nzbathy(&app);
@@ -219,7 +222,7 @@ pub(crate) static SK_STATUS: Mutex<Option<(bool, String)>> = Mutex::new(None);
 
 #[tauri::command]
 fn sk_status() -> serde_json::Value {
-    match SK_STATUS.lock().unwrap().clone() {
+    match SK_STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         Some((connected, detail)) => {
             serde_json::json!({ "connected": connected, "detail": detail })
         }
@@ -275,14 +278,14 @@ static JOBS: OnceLock<Mutex<std::collections::HashMap<String, Arc<std::sync::ato
 fn job_begin(job: &str) -> Arc<std::sync::atomic::AtomicBool> {
     let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     if !job.is_empty() {
-        JOBS.get_or_init(Default::default).lock().unwrap().insert(job.to_string(), flag.clone());
+        JOBS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()).insert(job.to_string(), flag.clone());
     }
     flag
 }
 
 fn job_end(job: &str) {
     if let Some(m) = JOBS.get() {
-        m.lock().unwrap().remove(job);
+        m.lock().unwrap_or_else(|e| e.into_inner()).remove(job);
     }
 }
 
@@ -308,7 +311,7 @@ fn job_progress(app: &tauri::AppHandle, job: &str) -> impl FnMut(&str, usize, us
 /// Stop a job (it finishes what it's doing and keeps what's done).
 #[tauri::command]
 fn job_cancel(job: String) {
-    if let Some(f) = JOBS.get().and_then(|m| m.lock().unwrap().get(&job).cloned()) {
+    if let Some(f) = JOBS.get().and_then(|m| m.lock().unwrap_or_else(|e| e.into_inner()).get(&job).cloned()) {
         f.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
@@ -336,7 +339,7 @@ fn activity_log(app: tauri::AppHandle, line: String) -> Result<(), String> {
 }
 
 /// The last `n` lines of the activity log, and where it is.
-#[tauri::command]
+#[tauri::command(async)]
 fn activity_log_read(app: tauri::AppHandle, n: usize) -> serde_json::Value {
     let p = activity_log_path(&app);
     let text = std::fs::read_to_string(&p).unwrap_or_default();
@@ -362,24 +365,36 @@ fn new_log_track() -> library::Track {
 }
 
 /// Start recording: carry on with `resume` if given (and it exists), else a new track.
+#[allow(dead_code)]
 fn rec_begin(resume: Option<&str>) -> Result<library::TrackSummary, String> {
+    rec_begin_named(resume, "")
+}
+
+/// The same, a new track named `name` (a voyage's day; empty: "Log 29 Nov 2026 09:40").
+pub(crate) fn rec_begin_named(resume: Option<&str>, name: &str) -> Result<library::TrackSummary, String> {
     let l = lib()?;
     let mut t = match resume.and_then(|id| l.track(id).ok()) {
         Some(t) => t,
         // a new track is written with its first fix, so a session without Signal K leaves no empty track
-        None => library::Track { id: l.new_track_id(), ..new_log_track() },
+        None => {
+            let mut t = library::Track { id: l.new_track_id(), ..new_log_track() };
+            if !name.is_empty() {
+                t.name = name.to_string();
+            }
+            t
+        }
     };
     t.source = "log".into();
     let sum = t.summary();
     rec_settings_save(true, &t.id);
-    *REC.lock().unwrap() = Some(library::Recorder::new(t));
+    *REC.lock().unwrap_or_else(|e| e.into_inner()) = Some(library::Recorder::new(t));
     Ok(sum)
 }
 
 /// Save the recording track now (if it has new fixes).
-fn rec_flush() {
+pub(crate) fn rec_flush() {
     let snapshot = {
-        let mut g = REC.lock().unwrap();
+        let mut g = REC.lock().unwrap_or_else(|e| e.into_inner());
         match g.as_mut() {
             Some(r) if r.is_dirty() => {
                 r.mark_saved(chrono_now());
@@ -397,6 +412,7 @@ fn rec_flush() {
 
 /// Carry on recording if it was on when the app closed: the same track if its last fix
 /// is under 2 h old, else a new one.
+#[allow(dead_code)]
 fn rec_resume() {
     let st = lib().ok().and_then(|l| std::fs::read_to_string(l.dir().join(REC_FILE)).ok());
     let Some(v) = st.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else { return };
@@ -413,19 +429,21 @@ fn rec_resume() {
 /// Offer a Signal K fix to the recorder; saves every 30 s.
 /// The track being recorded now, if any.
 pub(crate) fn rec_track_id() -> Option<String> {
-    REC.lock().unwrap().as_ref().map(|r| r.track.id.clone())
+    REC.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.track.id.clone())
 }
 
 pub(crate) fn rec_vessel(app: &tauri::AppHandle, v: &signalk::VesselState) {
     // own soundings, live (when on): every depth update, not only the track's fixes
     pbathy::live_vessel(app, v);
+    // the voyage being recorded: instruments, AIS, the hourly entry, a new track each day
+    voyage::on_vessel(app, v);
     let (Some(lat), Some(lon)) = (v.lat, v.lon) else {
         return;
     };
     let now = chrono_now();
     let t = v.datetime.as_deref().and_then(library::tracks::parse_iso).unwrap_or(now);
     let (kept, due, stats) = {
-        let mut g = REC.lock().unwrap();
+        let mut g = REC.lock().unwrap_or_else(|e| e.into_inner());
         let Some(r) = g.as_mut() else { return };
         // the track says what its depths are measured below: the transducer when the source
         // gives that (with the transducer's depth from Settings › Vessel), else the surface
@@ -455,7 +473,7 @@ pub(crate) fn rec_vessel(app: &tauri::AppHandle, v: &signalk::VesselState) {
 
 #[tauri::command]
 fn rec_status() -> serde_json::Value {
-    let g = REC.lock().unwrap();
+    let g = REC.lock().unwrap_or_else(|e| e.into_inner());
     match g.as_ref() {
         Some(r) => {
             serde_json::json!({ "on": true, "id": r.track.id, "name": r.track.name, "stats": r.track.stats })
@@ -464,31 +482,28 @@ fn rec_status() -> serde_json::Value {
     }
 }
 
-/// Start recording; `fresh` starts a new track, else the last one carries on.
+/// Start recording (Library › Tracks): the voyage, as the Record button does; `fresh` starts a
+/// new voyage, else the current one carries on.
 #[tauri::command]
-fn rec_start(fresh: bool) -> Result<serde_json::Value, String> {
-    rec_flush();
-    let last = if fresh {
-        None
-    } else {
-        std::fs::read_to_string(lib()?.dir().join(REC_FILE))
-            .ok()
-            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-            .and_then(|v| v["track"].as_str().map(str::to_string))
-    };
-    rec_begin(last.as_deref())?;
+fn rec_start(app: tauri::AppHandle, fresh: bool) -> Result<serde_json::Value, String> {
+    voyage::start_for(&app, fresh, None)?;
     Ok(rec_status())
 }
 
 #[tauri::command]
-fn rec_stop() -> serde_json::Value {
-    rec_flush();
-    let id = REC.lock().unwrap().take().map(|r| r.track.id).unwrap_or_default();
-    rec_settings_save(false, &id);
+fn rec_stop(app: tauri::AppHandle) -> serde_json::Value {
+    voyage::stop_for(&app);
     rec_status()
 }
 
-#[tauri::command]
+/// Stop the track recorder (the voyage stopping, or its track switched off).
+pub(crate) fn rec_stop_quiet() {
+    rec_flush();
+    let id = REC.lock().unwrap_or_else(|e| e.into_inner()).take().map(|r| r.track.id).unwrap_or_default();
+    rec_settings_save(false, &id);
+}
+
+#[tauri::command(async)]
 fn tracks_list() -> Result<Vec<library::TrackSummary>, String> {
     rec_flush();
     lib()?.tracks().map_err(es)
@@ -496,9 +511,13 @@ fn tracks_list() -> Result<Vec<library::TrackSummary>, String> {
 
 /// A track's points for drawing: segments of [lon, lat, t, sog, cog].
 #[tauri::command]
-fn track_get(id: String) -> Result<serde_json::Value, String> {
+async fn track_get(id: String) -> Result<serde_json::Value, String> {
+    crate::blocking_res(move || track_get_now(id)).await
+}
+
+fn track_get_now(id: String) -> Result<serde_json::Value, String> {
     let t = {
-        let g = REC.lock().unwrap();
+        let g = REC.lock().unwrap_or_else(|e| e.into_inner());
         match g.as_ref().filter(|r| r.track.id == id) {
             Some(r) => r.track.clone(),
             None => {
@@ -516,7 +535,7 @@ fn track_get(id: String) -> Result<serde_json::Value, String> {
 fn track_update(id: String, name: String, notes: String, colour: String) -> Result<library::TrackSummary, String> {
     rec_flush();
     let s = lib()?.update_track_info(&id, &name, &notes, &colour).map_err(es)?;
-    if let Some(r) = REC.lock().unwrap().as_mut().filter(|r| r.track.id == id) {
+    if let Some(r) = REC.lock().unwrap_or_else(|e| e.into_inner()).as_mut().filter(|r| r.track.id == id) {
         r.track.name = s.name.clone();
         r.track.notes = s.notes.clone();
         r.track.colour = s.colour.clone();
@@ -524,18 +543,10 @@ fn track_update(id: String, name: String, notes: String, colour: String) -> Resu
     Ok(s)
 }
 
-#[tauri::command]
-fn track_delete(id: String) -> Result<(), String> {
-    if REC.lock().unwrap().as_ref().is_some_and(|r| r.track.id == id) {
-        return Err("This track is being recorded: stop recording first.".into());
-    }
-    lib()?.delete_track(&id).map_err(es)
-}
-
 /// Delete many tracks (not the one being recorded); returns how many went.
 #[tauri::command]
 fn tracks_delete(ids: Vec<String>) -> Result<usize, String> {
-    let recording = REC.lock().unwrap().as_ref().map(|r| r.track.id.clone());
+    let recording = REC.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.track.id.clone());
     let l = lib()?;
     let mut n = 0;
     for id in ids.iter().filter(|id| Some(*id) != recording.as_ref()) {
@@ -544,15 +555,6 @@ fn tracks_delete(ids: Vec<String>) -> Result<usize, String> {
         }
     }
     Ok(n)
-}
-
-/// Write a track as GPX into the library's export folder; returns the path.
-#[tauri::command]
-fn track_export(id: String) -> Result<String, String> {
-    rec_flush();
-    let l = lib()?;
-    let t = l.track(&id).map_err(es)?;
-    Ok(l.write_export(&t.name, &t.to_gpx()).map_err(es)?.to_string_lossy().into_owned())
 }
 
 // ---------- tides (LINZ) ----------
@@ -575,7 +577,7 @@ fn tide_dir(app: &tauri::AppHandle) -> PathBuf {
 }
 
 pub(crate) fn tide_db() -> Arc<tides::TideDb> {
-    let mut g = TIDES.lock().unwrap();
+    let mut g = TIDES.lock().unwrap_or_else(|e| e.into_inner());
     if g.is_none() {
         let dir = TIDE_DIR.get().cloned().unwrap_or_else(|| PathBuf::from("tides"));
         *g = Some(Arc::new(tides::TideDb::open(&dir)));
@@ -597,7 +599,7 @@ fn tides_info() -> serde_json::Value {
 }
 
 /// Every tide station as GeoJSON points (`kind`: daily, secondary, levels).
-#[tauri::command]
+#[tauri::command(async)]
 fn tides_stations() -> serde_json::Value {
     let db = tide_db();
     let features: Vec<serde_json::Value> = db
@@ -621,7 +623,11 @@ fn tides_stations() -> serde_json::Value {
 /// Tides at a station from `t0` to `t1` (Unix seconds): highs and lows, the curve
 /// every 10 minutes, mean levels, and how the prediction is made.
 #[tauri::command]
-fn tides_curve(id: String, t0: i64, t1: i64) -> Result<serde_json::Value, String> {
+async fn tides_curve(id: String, t0: i64, t1: i64) -> Result<serde_json::Value, String> {
+    crate::blocking_res(move || tides_curve_now(id, t0, t1)).await
+}
+
+fn tides_curve_now(id: String, t0: i64, t1: i64) -> Result<serde_json::Value, String> {
     let db = tide_db();
     let s = db.station(&id).ok_or("No such tide station.")?;
     let ext = db.extremes(&id, t0, t1).unwrap_or_default();
@@ -656,7 +662,11 @@ fn tides_curve(id: String, t0: i64, t1: i64) -> Result<serde_json::Value, String
 /// Where the tide is at every station at `t` (the gauges beside the tide diamonds):
 /// [{id, f: 0 low .. 1 high, rising}], for stations with predictions.
 #[tauri::command]
-fn tides_phase(t: i64) -> Vec<serde_json::Value> {
+async fn tides_phase(t: i64) -> Vec<serde_json::Value> {
+    crate::blocking(move || tides_phase_now(t)).await
+}
+
+fn tides_phase_now(t: i64) -> Vec<serde_json::Value> {
     let db = tide_db();
     db.stations
         .iter()
@@ -735,7 +745,7 @@ async fn tides_download(app: tauri::AppHandle, years: Vec<i32>) -> Result<serde_
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    *TIDES.lock().unwrap() = None; // re-read on next use
+    *TIDES.lock().unwrap_or_else(|e| e.into_inner()) = None; // re-read on next use
     Ok(serde_json::json!({ "written": n, "info": tides_info() }))
 }
 
@@ -764,7 +774,7 @@ fn tracking_dir(app: &tauri::AppHandle) -> PathBuf {
 
 fn with_race<T>(key: &str, f: impl FnOnce(&mut tracking::Race) -> Result<T, String>) -> Result<T, String> {
     let key = tracking::clean_key(key).map_err(|e| e.to_string())?;
-    let mut races = RACES.lock().unwrap();
+    let mut races = RACES.lock().unwrap_or_else(|e| e.into_inner());
     if !races.contains_key(&key) {
         let dir = TRACKING_DIR.get().ok_or("no tracking folder")?;
         races.insert(key.clone(), tracking::Race::open(dir, &key).map_err(|e| e.to_string())?);
@@ -941,7 +951,7 @@ fn s52_attach(app: &tauri::AppHandle, store: &chart::ChartStore) {
     match chart::s52::S52::open(&dir.join("s101-pc"), &dir.join("s101-fc").join(S101_FC)) {
         Ok(s) => {
             store.set_s52(Some(s));
-            for (k, v) in S52_CONTEXT.lock().unwrap().iter() {
+            for (k, v) in S52_CONTEXT.lock().unwrap_or_else(|e| e.into_inner()).iter() {
                 store.set_s52_context(k, v);
             }
         }
@@ -970,11 +980,11 @@ fn s52_warm(app: tauri::AppHandle, store: Arc<chart::ChartStore>) {
 #[tauri::command]
 fn chart_s52_context(app: tauri::AppHandle, id: String, value: String) {
     {
-        let mut c = S52_CONTEXT.lock().unwrap();
+        let mut c = S52_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         c.retain(|(k, _)| *k != id);
         c.push((id.clone(), value.clone()));
     }
-    let store = CHARTS.read().unwrap().clone();
+    let store = CHARTS.read().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(store) = store {
         if store.set_s52_context(&id, &value) {
             s52_warm(app, store);
@@ -1003,22 +1013,22 @@ async fn s52_cached(
     key: String,
     make: impl FnOnce(&portrayal::Catalogue) -> serde_json::Value + Send + 'static,
 ) -> Result<serde_json::Value, String> {
-    if let Some(v) = S52_CACHE.lock().unwrap().1.get(&key) {
+    if let Some(v) = S52_CACHE.lock().unwrap_or_else(|e| e.into_inner()).1.get(&key) {
         return Ok((**v).clone());
     }
     let dir = s101_dir(&app).ok_or("the S-101 portrayal catalogue is not installed")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let cached = S52_CACHE.lock().unwrap().0.clone();
+        let cached = S52_CACHE.lock().unwrap_or_else(|e| e.into_inner()).0.clone();
         let cat = match cached {
             Some(c) => c,
             None => {
                 let c = Arc::new(portrayal::Catalogue::open(&dir.join("s101-pc")).map_err(|e| e.to_string())?);
-                S52_CACHE.lock().unwrap().0 = Some(c.clone());
+                S52_CACHE.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(c.clone());
                 c
             }
         };
         let v = Arc::new(make(&cat));
-        S52_CACHE.lock().unwrap().1.insert(key, v.clone());
+        S52_CACHE.lock().unwrap_or_else(|e| e.into_inner()).1.insert(key, v.clone());
         Ok((*v).clone())
     })
     .await
@@ -1070,8 +1080,10 @@ pub(crate) fn open_charts(handle: tauri::AppHandle) {
 }
 
 fn open_charts_started(handle: tauri::AppHandle) {
+    // files marked for deletion that couldn't be deleted while they were open
+    chart::purge_deleted(&bathy_dir(&handle));
     CHARTS_READY.store(false, std::sync::atomic::Ordering::Release);
-    *CHART_ERROR.lock().unwrap() = None;
+    *CHART_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let dir = chart_dir(&handle);
     let sets_off = chart_sets_off(&handle);
     // the LINZ open data charts (TweedPlot's own chart) can be left out like an ENC set, so only
@@ -1180,13 +1192,13 @@ fn open_store(handle: tauri::AppHandle, dirs: Vec<PathBuf>, dir: PathBuf, prepar
             let world = store.has_world_land();
             s52_attach(&handle, &store);
             let store = Arc::new(store);
-            *CHARTS.write().unwrap() = Some(store.clone());
+            *CHARTS.write().unwrap_or_else(|e| e.into_inner()) = Some(store.clone());
             CHARTS_READY.store(true, std::sync::atomic::Ordering::Release);
             let _ = handle.emit("chart-ready", serde_json::json!({ "ready": true, "tables": n, "dir": dir, "world_land": world, "s52": store.s52_on() }));
             s52_warm(handle.clone(), store);
         }
         Err(e) => {
-            *CHART_ERROR.lock().unwrap() = Some(e.to_string());
+            *CHART_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
             CHARTS_READY.store(true, std::sync::atomic::Ordering::Release);
             let _ = handle.emit("chart-ready", serde_json::json!({ "ready": true, "tables": 0, "dir": dir, "error": e.to_string() }));
         }
@@ -1278,7 +1290,7 @@ fn data_status(app: tauri::AppHandle) -> serde_json::Value {
     if let Ok(rd) = std::fs::read_dir(&bdir) {
         for e in rd.flatten() {
             let p = e.path();
-            if p.extension().is_some_and(|x| x == "gpkg") {
+            if p.extension().is_some_and(|x| x == "gpkg") && !chart::deleted_marker(&p).exists() {
                 if let Some((area, source, spacing)) = chart::bathy::area_info(&p) {
                     let size = e.metadata().map(|m| m.len()).unwrap_or(0);
                     etopo.push(serde_json::json!({ "file": p, "name": p.file_name().map(|n| n.to_string_lossy().into_owned()), "area": area, "source": source, "spacing": spacing, "bytes": size, "old": chart::bathy::file_format(&p) < chart::bathy::FORMAT }));
@@ -1333,7 +1345,11 @@ fn data_status(app: tauri::AppHandle) -> serde_json::Value {
 
 /// Points and stride an ETOPO download of `area` at `arcsec` would fetch.
 #[tauri::command]
-fn data_etopo_plan(area: [f64; 4], arcsec: u32) -> serde_json::Value {
+async fn data_etopo_plan(area: [f64; 4], arcsec: u32) -> serde_json::Value {
+    crate::blocking(move || data_etopo_plan_now(area, arcsec)).await
+}
+
+fn data_etopo_plan_now(area: [f64; 4], arcsec: u32) -> serde_json::Value {
     let (points, stride) = gribdl::data::etopo_plan(area, arcsec);
     serde_json::json!({ "points": points, "spacing": 15 * stride, "bytes": points * 4 })
 }
@@ -1415,12 +1431,16 @@ async fn data_mpi(app: tauri::AppHandle) -> Result<gribdl::marine::MpiSummary, S
 /// The fishing rules at each of `points` ([lon, lat]): rule id and flags (see
 /// `chart::marine`). For the closed-area alarm and the rules at the cursor.
 #[tauri::command]
-fn rules_at(points: Vec<[f64; 2]>) -> Vec<Vec<chart::marine::RuleHit>> {
+async fn rules_at(points: Vec<[f64; 2]>) -> Vec<Vec<chart::marine::RuleHit>> {
+    crate::blocking(move || rules_at_now(points)).await
+}
+
+fn rules_at_now(points: Vec<[f64; 2]>) -> Vec<Vec<chart::marine::RuleHit>> {
     charts().map(|s| s.rules_at(&points)).unwrap_or_else(|| vec![Vec::new(); points.len()])
 }
 
 /// One fishing rule's details: the MPI layers it's in and all its attributes.
-#[tauri::command]
+#[tauri::command(async)]
 fn rule_info(rid: i64) -> Option<serde_json::Value> {
     let (layers, attrs) = charts()?.rule_info(rid)?;
     Some(serde_json::json!({ "layers": layers, "attrs": attrs }))
@@ -1497,7 +1517,7 @@ fn hires_delete(app: tauri::AppHandle, name: String) -> Result<(), String> {
     if name.contains(['/', '\\']) || name.contains("..") {
         return Err("bad name".into());
     }
-    *HIRES.write().unwrap() = None; // the files are open
+    *HIRES.write().unwrap_or_else(|e| e.into_inner()) = None; // the files are open
     let mut err = None;
     for e in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
         let p = e.path();
@@ -1510,12 +1530,6 @@ fn hires_delete(app: tauri::AppHandle, name: String) -> Result<(), String> {
     }
     open_hires(&app);
     err.map_or(Ok(()), Err)
-}
-
-/// Height (m above NZVD2016) from the high-resolution depths at a place.
-#[tauri::command]
-fn hires_height(lon: f64, lat: f64) -> Option<f32> {
-    hires()?.height_at(lon, lat)
 }
 
 /// Download ETOPO 2022 depths for `area` at `arcsec` (15, 30, 60), write depth
@@ -1556,13 +1570,25 @@ fn data_etopo_delete(app: tauri::AppHandle, file: String) -> Result<(), String> 
     if p.parent().map(|d| d.canonicalize().ok()) != Some(dir.canonicalize().ok()) || p.extension().is_none_or(|x| x != "gpkg") {
         return Err("not a downloaded depth area".into());
     }
-    // the store has the file open: reopen without it first, then delete
-    *CHARTS.write().unwrap() = None;
-    if let Err(e) = std::fs::remove_file(&p) {
-        open_charts_started(app);
-        return Err(e.to_string());
+    // Windows won't delete a file the chart store (or a tile still being drawn) has open. Mark
+    // it, reopen the store without it, and delete it once nothing holds it: tried here for half
+    // a minute, and again at the next start if it is still there.
+    if !p.exists() {
+        return Ok(()); // already gone (a second click)
     }
+    std::fs::write(chart::deleted_marker(&p), b"").map_err(|e| e.to_string())?;
+    *CHARTS.write().unwrap_or_else(|e| e.into_inner()) = None;
     open_charts_started(app);
+    let d = dir.clone();
+    std::thread::spawn(move || {
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            chart::purge_deleted(&d);
+            if !chart::deleted_marker(&p).exists() {
+                return;
+            }
+        }
+    });
     Ok(())
 }
 
@@ -1625,6 +1651,7 @@ fn data_folders(app: &tauri::AppHandle) -> Vec<(&'static str, String, &'static s
         ("Tides", dir(tide_dir(app)), "Tide station data"),
         ("Library", dir(library_dir(app)), "Marks, routes, tracks, trips, the catch log, routings and barriers (library.gpkg), exports and backups"),
         ("Race tracking", dir(tracking_dir(app)), "YB race tracking data, one folder per race"),
+        ("NMEA 2000 captures", dir(n2kcap::capture_dir(app)), "Captures from an Actisense NGT-1 (Settings › Connections › NMEA 2000 capture): .csv and raw .ngt"),
         ("Logs", dir(activity_log_path(app).parent().map(|p| p.to_path_buf()).unwrap_or_default()), "Activity log"),
     ]
 }
@@ -1683,8 +1710,11 @@ fn open_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
 #[tauri::command]
 async fn chart_scale_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
     tauri::async_runtime::spawn_blocking(move || {
-        let (band, table, ..) = charts()?.depth_area_at(lon, lat)?;
-        let enc = table.to_ascii_lowercase().contains("_enc_b");
+        let store = charts()?;
+        let (band, table, ..) = store.depth_area_at(lon, lat)?;
+        // covered by a finer chart with no depth area here: the table is empty, so the band says
+        // which kind of chart it is (an ENC band read as a LINZ one gave "Overscale ×171")
+        let enc = if table.is_empty() { store.band_is_enc(band) } else { table.to_ascii_lowercase().contains("_enc_b") };
         let scale: u32 = if enc {
             match band {
                 0..=2 => 1_500_000,
@@ -1712,10 +1742,15 @@ async fn chart_scale_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
 /// The charted depth at a place (a click on open water): the depth area or dredged area of the
 /// largest-scale chart there, as a feature report.
 #[tauri::command]
-fn chart_depth_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
+async fn chart_depth_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
+    crate::blocking(move || chart_depth_at_now(lon, lat)).await
+}
+
+fn chart_depth_at_now(lon: f64, lat: f64) -> Option<serde_json::Value> {
     let (band, table, d1, d2, dredged) = charts()?.depth_area_at(lon, lat)?;
     let m = |v: f64| format!("{} m", (v * 10.0).round() / 10.0);
-    let scale = if table.to_ascii_lowercase().contains("_enc_b") {
+    let enc = if table.is_empty() { charts()?.band_is_enc(band) } else { table.to_ascii_lowercase().contains("_enc_b") };
+    let scale = if enc {
         format!("ENC, usage band {band}")
     } else {
         match band {
@@ -1765,7 +1800,11 @@ fn chart_depth_at(lon: f64, lat: f64) -> Option<serde_json::Value> {
 
 /// All attributes of a chart feature (table index and fid from the tiles), in words.
 #[tauri::command]
-fn chart_feature(t: usize, fid: i64) -> Option<serde_json::Value> {
+async fn chart_feature(t: usize, fid: i64) -> Option<serde_json::Value> {
+    crate::blocking(move || chart_feature_now(t, fid)).await
+}
+
+fn chart_feature_now(t: usize, fid: i64) -> Option<serde_json::Value> {
     let f = charts()?.feature(t, fid)?;
     Some(serde_json::json!({
         "code": f.code, "name": f.class_name, "band": f.band, "position": f.position,
@@ -1841,46 +1880,28 @@ async fn monitor_close(app: tauri::AppHandle, label: String) -> Result<(), Strin
 
 /// Charted vertical clearances (bridges, overhead cables) within `radius_m` of a point, nearest first.
 #[tauri::command]
-fn chart_clearances(lat: f64, lon: f64, radius_m: f64) -> Vec<chart::Clearance> {
+async fn chart_clearances(lat: f64, lon: f64, radius_m: f64) -> Vec<chart::Clearance> {
+    crate::blocking(move || chart_clearances_now(lat, lon, radius_m)).await
+}
+
+fn chart_clearances_now(lat: f64, lon: f64, radius_m: f64) -> Vec<chart::Clearance> {
     charts().map(|s| s.clearances([lon, lat], radius_m.min(20_000.0))).unwrap_or_default()
 }
 
-/// How far ahead (metres) along `cog` (°T), within `dist_m`, the water first gets
-/// shallower than `depth` m, or the land starts, from the chart's depth areas (the
-/// routing's raster, 20 m cells). None: clear. For the safety contour alarm.
+/// The look-ahead zone checked against the charts (lookahead.rs): `path` is the zone's centre
+/// line from the boat outwards, [lon, lat, heading °T, half-width m] (lookahead.js); `contour`
+/// the safety contour, m; `areas`: the IMO areas too.
 #[tauri::command]
-async fn chart_shallow_ahead(lat: f64, lon: f64, cog: f64, dist_m: f64, depth: f64) -> Option<f64> {
-    let store = charts()?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let dist = dist_m.clamp(50.0, 20_000.0);
-        let k = lat.to_radians().cos().max(0.01);
-        let (s, c) = cog.to_radians().sin_cos();
-        let at = |m: f64| [lon + m * s / (111_320.0 * k), lat + m * c / 111_320.0];
-        let end = at(dist);
-        let pad = 300.0 / 111_320.0;
-        let bbox = [lon.min(end[0]) - pad / k, lat.min(end[1]) - pad, lon.max(end[0]) + pad / k, lat.max(end[1]) + pad];
-        let r = routing::Raster::from_chart(&store, bbox, depth, 20.0, 2_000_000);
-        // start a little ahead: the boat may already be over the contour's edge
-        let mut m = 40.0;
-        while m <= dist {
-            let p = at(m);
-            if r.blocked(p[1], p[0]) {
-                return Some(m);
-            }
-            m += 10.0;
-        }
-        None
-    })
-    .await
-    .ok()
-    .flatten()
+async fn chart_look_ahead(path: Vec<[f64; 4]>, contour: f64, areas: bool) -> lookahead::LookAhead {
+    let Some(store) = charts() else { return lookahead::LookAhead::default() };
+    tauri::async_runtime::spawn_blocking(move || lookahead::check(&store, &path, contour, areas)).await.unwrap_or_default()
 }
 
 /// Summary of the chart folder.
 #[tauri::command]
 fn chart_info() -> serde_json::Value {
     let ready = CHARTS_READY.load(std::sync::atomic::Ordering::Acquire);
-    let error = CHART_ERROR.lock().unwrap().clone();
+    let error = CHART_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match charts() {
         Some(s) => serde_json::json!({
             "ready": ready,
@@ -1893,6 +1914,18 @@ fn chart_info() -> serde_json::Value {
         }),
         None => serde_json::json!({ "ready": ready, "tables": 0, "error": error }),
     }
+}
+
+/// Runs a command's work on the blocking pool. A `#[tauri::command] fn` that isn't async runs
+/// on the main thread, which also hands the WebView its chart tiles and every other reply, so
+/// anything that reads files, the chart store or whole GRIB grids goes through here.
+pub(crate) async fn blocking<T: Send + Default + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    tauri::async_runtime::spawn_blocking(f).await.unwrap_or_default()
+}
+
+/// [`blocking`] for commands that answer with a Result.
+pub(crate) async fn blocking_res<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("stopped: {e}"))?
 }
 
 fn tile_response(path: &str) -> Response<Vec<u8>> {
@@ -1996,7 +2029,17 @@ struct TileJobs {
     responders: std::collections::HashMap<String, Vec<tauri::UriSchemeResponder>>,
 }
 
+/// Two pools: the chart's own (vector) tiles, and the pictures drawn over or under it (images,
+/// own soundings, the depth images). Each picture layer shown adds a screenful of tiles that take
+/// longer to draw than the chart's, and in one queue the chart waited behind them.
 static TILE_QUEUE: OnceLock<Arc<(Mutex<TileJobs>, std::sync::Condvar)>> = OnceLock::new();
+static RASTER_QUEUE: OnceLock<Arc<(Mutex<TileJobs>, std::sync::Condvar)>> = OnceLock::new();
+
+/// Whether a chart:// path is one of the pictures (served by the second pool).
+fn is_raster_path(path: &str) -> bool {
+    let p = path.trim_start_matches('/');
+    ["img/", "imgd/", "imgp/", "pbathy/", "hires/", "depthpack/", "nzbathy/"].iter().any(|k| p.starts_with(k))
+}
 static TILE_LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 static TILE_LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -2026,7 +2069,9 @@ fn log_chart_tile(message: &str) {
 }
 
 fn queue_tile(path: String, responder: tauri::UriSchemeResponder) {
-    let q = TILE_QUEUE.get_or_init(|| {
+    let raster = is_raster_path(&path);
+    let (cell, name) = if raster { (&RASTER_QUEUE, "pictures") } else { (&TILE_QUEUE, "tiles") };
+    let q = cell.get_or_init(|| {
         let q = Arc::new((
             Mutex::new(TileJobs {
                 queued: std::collections::VecDeque::new(),
@@ -2035,13 +2080,15 @@ fn queue_tile(path: String, responder: tauri::UriSchemeResponder) {
             }),
             std::sync::Condvar::new(),
         ));
-        let n = std::thread::available_parallelism()
-            .map_or(2, |n| n.get().saturating_sub(1).clamp(1, 3));
-        log_chart_tile(&format!("chart tiles: starting {n} workers"));
+        // chart: all but one core, up to 4; pictures: half the cores, up to 4. While both are busy
+        // they share the cores; the chart no longer queues behind the pictures.
+        let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let n = if raster { (cores / 2).clamp(1, 4) } else { cores.saturating_sub(1).clamp(1, 4) };
+        log_chart_tile(&format!("chart {name}: starting {n} workers"));
         for i in 0..n {
             let q = q.clone();
             std::thread::Builder::new()
-                .name(format!("tiles-{i}"))
+                .name(format!("{name}-{i}"))
                 .spawn(move || loop {
                     let (job, enqueued_at, queued_at_start) = {
                         let mut jobs = q.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -2132,7 +2179,7 @@ pub fn run() {
             s52_symbols,
             s52_styles,
             chart_clearances,
-            chart_shallow_ahead,
+            chart_look_ahead,
             monitor_open,
             monitor_list,
             monitor_focus,
@@ -2143,7 +2190,6 @@ pub fn run() {
             hires_download,
             hires_status,
             hires_delete,
-            hires_height,
             depthpacks::depthpack_status,
             depthpacks::depthpack_surveys,
             depthpacks::depthpack_height,
@@ -2168,7 +2214,6 @@ pub fn run() {
             imagery_cmd::images_reorder,
             imagery_cmd::images_order_by_scale,
             imagery_cmd::images_remove,
-            imagery_cmd::images_folder,
             imagery_cmd::s2_search,
             imagery_cmd::s2_thumbnail,
             imagery_cmd::s2_download,
@@ -2219,11 +2264,17 @@ pub fn run() {
             settings::settings_get,
             settings::settings_save,
             nmea::nmea_ports,
+            n2kcap::n2k_capture_start,
+            n2kcap::n2k_capture_stop,
+            n2kcap::n2k_capture_note,
+            n2kcap::n2k_capture_status,
             nmea::autopilot_send,
+            nmea::autopilot_stop,
             nmea::equipment_ack,
             nmea::nmea_sources_get,
             nmea::nmea_sources_set,
             nmea::nmea_gps_stream_set,
+            nmea::nmea_n2k_source_set,
             nmea::nmea_capture_begin,
             nmea::nmea_capture_append,
             nmea::nmea_capture_end,
@@ -2232,7 +2283,6 @@ pub fn run() {
             polar_save,
             polar_import,
             polar_open_folder,
-            polar_speed,
             polar_vmg_angles,
             route_compute,
             sk_status,
@@ -2241,14 +2291,12 @@ pub fn run() {
             live::ais_targets,
             live::ais_online,
             live::ow_register,
-            live::ais_status,
             live::ais_set_own,
             live::ais_tracks,
             live::replay_logs,
             live::replay_start,
             live::replay_control,
             live::replay_stop,
-            lib_info,
             marks_list,
             mark_save,
             mark_delete,
@@ -2264,7 +2312,6 @@ pub fn run() {
             routing_delete,
             gpx_export,
             gpx_write,
-            gpx_import,
             marks_delete,
             symbols_list,
             setter_open,
@@ -2295,7 +2342,6 @@ pub fn run() {
             library_undo_import,
             library_export,
             symbol_set,
-            marks_in,
             library_pick_file,
             library_import_path,
             library_current,
@@ -2326,12 +2372,19 @@ pub fn run() {
             rec_status,
             rec_start,
             rec_stop,
+            voyage::voyage_status,
+            voyage::voyage_start,
+            voyage::voyage_stop,
+            voyage::voyage_streams,
+            voyage::voyages_list,
+            voyage::voyage_update,
+            voyage::voyage_delete,
+            voyage::voyage_open,
+            voyage::voyage_event,
             tracks_list,
             track_get,
             track_update,
-            track_delete,
             tracks_delete,
-            track_export,
             yb_open,
             yb_refresh,
             yb_races,
@@ -2432,7 +2485,8 @@ pub fn run() {
                             let _ = h.emit("library-converted", serde_json::json!({ "ok": r.is_ok(), "text": r.unwrap_or_else(|e| e) }));
                             library_changed(&h);
                         }
-                        rec_resume();
+                        // recording carries on if it was on (the voyage: rec_resume is its track's old way)
+                        voyage::resume(&h);
                         // the library follows the app's one TimeZero symbol table
                         match symbols_sync(&h) {
                             Ok(n) if n > 0 => library_changed(&h),
@@ -2477,7 +2531,7 @@ pub fn run() {
         .run(|_app, event| {
             // save the track being recorded on the way out
             if let tauri::RunEvent::Exit = event {
-                rec_flush();
+                voyage::shutdown();
             }
         });
 }

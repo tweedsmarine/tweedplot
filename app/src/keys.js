@@ -22,7 +22,6 @@ export const KEYS = [
   { group: "Views", keys: "F3", label: "Planning view", run: (c) => c.views.set("plan") },
   { group: "Views", keys: "F4", label: "Instruments view", run: (c) => c.views.set("inst") },
   { group: "Views", keys: "F6", label: "Environment view", run: (c) => c.views.set("env") },
-  { group: "Views", keys: "P", label: "Show or hide the rail and drawers", btn: "tools-btn", run: click("tools-btn") },
   { group: "Views", keys: "O", label: "Show the data panel beside the chart, or hide it to a line under the chart", btn: "side-btn", run: click("side-btn") },
   { group: "Views", keys: "Esc", label: "In the Instruments or Live data view: back to the view you came from", own: true },
   { group: "Views", keys: "F11", label: "Full screen", own: true },
@@ -32,8 +31,9 @@ export const KEYS = [
   { group: "Drawers (the same key again closes it)", keys: "G", label: "Weather routing", pane: "routing" },
   { group: "Drawers (the same key again closes it)", keys: "L", label: "Library", pane: "library" },
   { group: "Drawers (the same key again closes it)", keys: "C", label: "Chart", pane: "chart" },
-  { group: "Drawers (the same key again closes it)", keys: "I", label: "Instruments (the data panel, the Instruments view, history)", pane: "inst" },
+  { group: "Drawers (the same key again closes it)", keys: "I", label: "Data panel and instruments", pane: "inst" },
   { group: "Drawers (the same key again closes it)", keys: "A", label: "Alarms", pane: "alarms" },
+  { group: "Drawers (the same key again closes it)", keys: "X", label: "Search patterns", pane: "search" },
   { group: "Drawers (the same key again closes it)", keys: "S", label: "Settings", pane: "settings" },
   { group: "Drawers (the same key again closes it)", keys: "Esc", label: "Close the drawer (or the menu, box or mode that is open)", own: true },
 
@@ -59,8 +59,8 @@ export const KEYS = [
 
   { group: "Marks and library", keys: "D", label: "Record own soundings on or off", btn: "pb-rec", map: true, run: click("pb-rec") },
   { group: "Marks and library", keys: "K", label: "Drop anchor, or weigh it when anchored (press twice)", btn: "anchor-btn", map: true, run: click("anchor-btn") },
-  { group: "Marks and library", keys: "E", label: "Drop a mark at the boat (event mark, no alarm)", btn: "drop-btn", run: click("drop-btn") },
-  { group: "Marks and library", keys: "1 … 0", label: "Drop the mark set for that key (Settings › Number-key marks)", own: true },
+  { group: "Marks and library", keys: "E", label: "Event mark at the boat (no alarm)", btn: "drop-btn", run: click("drop-btn") },
+  { group: "Marks and library", keys: "1 … 0", label: "Drop the mark set for that key (Settings › Display › Number-key marks)", own: true },
   { group: "Marks and library", keys: "Ctrl+F", label: "Find in the library", run: (c) => c.findInLibrary() },
 
   { group: "Safety", keys: "Ctrl+M", label: "Man overboard", btn: "mob-btn", run: click("mob-btn") },

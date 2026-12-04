@@ -144,10 +144,10 @@ fn get(c: &reqwest::blocking::Client, url: &str, range: Option<(u64, u64)>, canc
             rq = rq.header("Range", format!("bytes={}-{}", o, o + n - 1));
         }
         match rq.send() {
-            Ok(r) if r.status().is_success() => return r.bytes().map(|b| b.to_vec()).map_err(|e| Error::Http(e.to_string())),
+            Ok(r) if r.status().is_success() => return r.bytes().map(|b| b.to_vec()).map_err(|e| Error::Http(crate::chain(&e))),
             Ok(r) if r.status().as_u16() == 404 => return Err(Error::Http(format!("not published yet ({url})"))),
             Ok(r) if attempt == 3 => return Err(Error::Http(format!("ECMWF answered HTTP {}", r.status().as_u16()))),
-            Err(e) if attempt == 3 => return Err(Error::Http(e.to_string())),
+            Err(e) if attempt == 3 => return Err(Error::Http(crate::chain(&e))),
             _ => {}
         }
         std::thread::sleep(Duration::from_secs(wait));
@@ -384,7 +384,7 @@ pub fn download(req: &Request, run: &Run, dir: &Path, progress: Progress, cancel
                     }
                     Err(_) => stop.store(true, Ordering::Relaxed),
                 }
-                results.lock().unwrap()[i] = Some(r.map(|x| (x.0, x.2)));
+                results.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(r.map(|x| (x.0, x.2)));
             });
         }
     });

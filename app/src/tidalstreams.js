@@ -7,9 +7,11 @@
 import { placing } from "./modes.js";
 import { invoke } from "@tauri-apps/api/core";
 import { infoBox } from "./infobox.js";
+import { onSettled } from "./settle.js";
+import { hoverCursor } from "./hover.js";
 
 const MAGENTA = "#b5359a";
-const MINZOOM = 9;
+const MINZOOM = 10; // about 1:400,000 in NZ: further out the diamonds crowded the chart
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 /** Images: "tsd:<letter>" the chart's tidal diamond; "tsa" the predicted stream (pointing
@@ -145,12 +147,11 @@ export function setupTidalStreams(map, { before, getTime, onTime, isOn, status =
   }
   for (const l of ["ts-diamond", "ts-arrow"]) {
     map.on("click", l, (e) => { if (placing()) return; const f = e.features?.[0]; if (f) showPanel(f.properties.i); });
-    map.on("mouseenter", l, () => { if (!placing()) map.getCanvas().style.cursor = "pointer"; });
-    map.on("mouseleave", l, () => { if (!placing()) map.getCanvas().style.cursor = ""; });
+    hoverCursor(map, l, "pointer", () => !placing());
   }
 
   let t0 = null;
-  map.on("moveend", () => { clearTimeout(t0); t0 = setTimeout(refresh, 300); });
+  onSettled(map, () => { clearTimeout(t0); t0 = setTimeout(refresh, 300); }, 10000);
   onTime?.(() => { clearTimeout(t0); t0 = setTimeout(refresh, 250); });
   window.addEventListener("racenav-charts", (e) => { if (e.detail?.ready !== false) { counted = false; setTimeout(() => { refresh(); count(); }, 500); } });
   setInterval(refresh, 60_000);

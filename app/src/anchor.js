@@ -1,6 +1,6 @@
 // The anchor: a library mark (type Anchor, in the Anchorages group) with a watch on it.
 //
-// Drop it from the anchor button beside MOB and Drop, the chart's right-click menu (here, or at the
+// Drop it from the anchor button beside MOB and Event, the chart's right-click menu (here, or at the
 // boat) or Alarms › Anchor watch. It goes at the bow (the GPS position moved forward by the
 // antenna's distance from the bow, along the heading). Then, during the pull test, drag the
 // anchor to where it really lies: the readout gives its distance and bearing from the bow.
@@ -16,6 +16,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createInfoBox } from "./infobox.js";
 import { rhumb, rhumbDestination, fmtBrg, ddm, bowOf } from "./navmath.js";
+import { hoverCursor } from "./hover.js";
 
 export const ANCHOR_GROUP = "Anchorages";
 const ORANGE = "#c45500";
@@ -82,13 +83,17 @@ export function setupAnchor(map, { library, alarms, getBoat, getVessel, getAnten
   }
 
   // ---------- drawing ----------------------------------------------------------------
+  let cleared = false; // no anchor watch and the layers already empty: nothing to redraw each second
   function draw() {
     const a = alarms.anchor.get();
     library.exclude(a?.id ? [a.id] : []);
     if (!a) {
+      if (cleared && drag == null) return;
       for (const id of ["anc-circle", "anc-line", "anc-pt"]) map.getSource(id).setData(empty);
+      cleared = true;
       return;
     }
+    cleared = false;
     const p = drag ?? [a.lon, a.lat];
     map.getSource("anc-pt").setData({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: p } });
     const radius = preview ?? a.radius;
@@ -192,8 +197,7 @@ export function setupAnchor(map, { library, alarms, getBoat, getVessel, getAnten
     toast(`Anchor ${fromBow(p) || `at ${ddm(p[1], "N", "S")} ${ddm(p[0], "E", "W")}`}.`, 4000);
     draw(); refreshCard();
   }
-  map.on("mouseenter", "anc-sym", () => { if (!drag) map.getCanvas().style.cursor = "grab"; });
-  map.on("mouseleave", "anc-sym", () => { if (!drag) map.getCanvas().style.cursor = ""; });
+  hoverCursor(map, "anc-sym", "grab", () => !drag);
   let downAt = null;
   map.on("mousedown", "anc-sym", (e) => { downAt = [e.point.x, e.point.y]; });
   map.on("click", "anc-sym", (e) => {

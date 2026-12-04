@@ -396,7 +396,7 @@ export function setupPbathy(map, { ui } = {}) {
     recording = !!st?.on;
     const b = $("pb-rec");
     if (!b) return;
-    b.classList.toggle("rec", recording);
+    b.classList.toggle("on", recording); // a switched-on tool, not red: red is for alarms
     b.querySelector(".tb-count").textContent = recording ? shortCount(st.added || 0) : "";
     b.title = recording
       ? `Recording own soundings: ${fmt(st.added || 0)} added today${(st.warnings || []).length ? ` (${st.warnings.join(" ")})` : ""}. Click to stop (D)`
@@ -407,7 +407,18 @@ export function setupPbathy(map, { ui } = {}) {
   liveRefresh = async () => { await liveRefreshPlain(); try { recSync(await invoke("pbathy_live_status")); } catch { /* not in Tauri */ } };
   liveRefresh();
   $("pb-rec")?.addEventListener("click", () => record(!recording));
-  $("pb-rec")?.addEventListener("contextmenu", (e) => { e.preventDefault(); ui?.openTab?.("chart", null); document.getElementById("pb-live")?.scrollIntoView({ block: "center" }); });
+  // right-click: the live soundings settings, with every section round them opened
+  $("pb-rec")?.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    ui?.openTab?.("chart", null);
+    setTimeout(() => {
+      const el = document.getElementById("pb-live");
+      for (let d = el?.parentElement; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;
+      el?.closest(".wx-row")?.scrollIntoView({ block: "center" });
+      el?.closest(".wx-row")?.classList.add("flash-row");
+      setTimeout(() => el?.closest(".wx-row")?.classList.remove("flash-row"), 1600);
+    }, 80);
+  });
   try { if (localStorage.getItem("racenav.recAll") === "1") document.documentElement.dataset.recAll = ""; } catch { /* storage unavailable */ }
   const recAll = $("set-rec-all");
   if (recAll) {
@@ -472,6 +483,7 @@ function makeCard(opts) {
     grad.style.left = pc(s.shallow);
     grad.style.width = `calc(${pc(s.deep)} - ${pc(s.shallow)})`;
     grad.style.background = `linear-gradient(to right, ${sc.map(([v, c]) => `${c} ${((v - s.shallow) / w) * 100}%`).join(", ")})`;
+    grad.classList.add("data-ramp"); // dimmed with the chart at dusk and night (style.css)
     el.querySelector(".h.lo").style.left = pc(s.shallow);
     el.querySelector(".h.hi").style.left = pc(s.deep);
     const th = el.querySelector(".h.tg");
@@ -479,7 +491,7 @@ function makeCard(opts) {
     th.classList.toggle("off", tg == null);
     el.querySelector(".v.min").textContent = `${fmtM(min)} m`;
     el.querySelector(".v.lo").textContent = `${fmtM(s.shallow)} m`;
-    el.querySelector(".v.tg").textContent = tg == null ? "no target" : `target ${fmtM(tg)} m`;
+    el.querySelector(".v.tg").textContent = tg == null ? "" : `target ${fmtM(tg)} m`;
     el.querySelector(".v.hi").textContent = `${fmtM(s.deep)} m`;
     el.querySelector(".v.max").textContent = `${fmtM(max)} m`;
   }

@@ -17,6 +17,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./clock24.js";
 import { setWindowDark } from "./winchrome.js";
+// the OpenBridge palette for each colour mode (as palette.js)
+const OBC_THEME = { bright: "bright", day: "day", dusk: "dusk", "iho-night": "night", "night-red": "day", "night-green": "day" };
 
 const $ = (id) => document.getElementById(id);
 const KEY = "racenav.setter";
@@ -31,8 +33,9 @@ function palette() {
   try {
     const p = JSON.parse(localStorage.getItem("racenav.palette") || "{}");
     document.documentElement.dataset.palette = p.mode || "day";
+    document.documentElement.dataset.obcTheme = OBC_THEME[p.mode] || "day";
     document.documentElement.style.setProperty("--pal-dim", String((p.dim?.[p.mode] ?? 100) / 100));
-    setWindowDark((p.mode || "day") !== "day"); // the title bar too
+    setWindowDark(!["day", "bright"].includes(p.mode || "day")); // the title bar too
   } catch { /* day */ }
 }
 palette();
@@ -366,7 +369,20 @@ $("st-pause").onclick = pause;
 $("st-back").onclick = () => shift(-1);
 $("st-fwd").onclick = () => shift(1);
 $("st-last").onclick = () => { if (run) { run.last = !run.last; setButtons(); } };
-$("st-finish").onclick = () => { const b = $("st-finish"); if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Finish now?"; setTimeout(() => { delete b.dataset.armed; b.textContent = "Finish"; }, 3000); return; } delete b.dataset.armed; b.textContent = "Finish"; finish(); };
+// Finish asks twice: the first press arms it ("Finish now?") for five seconds, time enough to reach
+// for it again on a moving deck (three was too short). The timer is cleared on each press, so an
+// earlier arming's timer can't disarm a later one before its time. Once finished it is greyed out.
+let finishTimer = 0;
+$("st-finish").onclick = () => {
+  const b = $("st-finish");
+  clearTimeout(finishTimer);
+  if (!b.dataset.armed) {
+    b.dataset.armed = "1"; b.textContent = "Finish now?";
+    finishTimer = setTimeout(() => { delete b.dataset.armed; b.textContent = "Finish"; }, 5000);
+    return;
+  }
+  delete b.dataset.armed; b.textContent = "Finish"; finish();
+};
 $("st-buoy").onclick = () => {
   const row = $("st-buoy");
   // a small box under the buttons (no browser prompts)

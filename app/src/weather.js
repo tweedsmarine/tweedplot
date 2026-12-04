@@ -1,6 +1,8 @@
 // Weather panel: GRIB files, time slider, wind barbs and speed shading,
 // and a table comparing every loaded run at the cursor.
 import { createFlow, fieldFromDirSpeed } from "./flow.js";
+import { onSettled } from "./settle.js";
+import { createShadeLayer } from "./wxshade.js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -80,17 +82,6 @@ const SHEAR = [[0, "#f7f7f7"], [0.05, "#d4b9da"], [0.1, "#c994c7"], [0.2, "#df65
 const CUR = [[0, "#f7fbff"], [0.25, "#c6dbef"], [0.5, "#9ecae1"], [0.75, "#6baed6"], [1, "#4292c6"], [1.5, "#2171b5"], [2, "#08519c"], [3, "#08306b"]];
 // the colours an auto range is spread over ("turbo": dark blue, cyan, green, yellow, red)
 const TURBO = ["#30123b", "#4145ab", "#4675ed", "#39a2fc", "#1bcfd4", "#24eca6", "#61fc6c", "#a4fc3b", "#d1e834", "#f3c63a", "#fe9b2d", "#f36315", "#d93806", "#a51301"];
-
-/** A colour scale over lo..hi (the visible values), with stops at tidy values. */
-export function autoScale(lo, hi) {
-  if (!(hi > lo)) hi = lo + 0.5;
-  const n = TURBO.length;
-  const raw = (hi - lo) / (n - 1);
-  const p = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw) ?? raw;
-  const start = Math.floor(lo / step) * step;
-  return TURBO.map((c, i) => [Math.round((start + i * step) * 1000) / 1000, c]);
-}
 
 /** The colours for a sea filter: lo..target over the cool half of TURBO, target..hi over the warm half.
  * With a highlight band the whole palette runs over the band (target in it, if there is one), and
@@ -294,7 +285,9 @@ export function fronts(gs, min = 0.02) {
 }
 
 // Display settings (per viewer)
-const WX_DEFAULTS = { density: 5, size: 1.0, shading: "2", opacity: 0.45, land: "land", layer: "wind", arrows: true, waveArrows: true, currArrows: true, currFlow: false, isobars: false,
+const WX_DEFAULTS = { density: 5, size: 1.0, shading: "2", opacity: 0.45,
+  // the shading as a picture (shadeCells: the older grid of polygons, for comparing); shadeBlend: smooth between grid points
+  shadeCells: false, shadeBlend: false, land: "land", layer: "wind", arrows: true, waveArrows: true, currArrows: true, currFlow: false, isobars: false,
   // isobar interval (hPa), and whether to widen it when zoomed out
   isoStep: 4, isoAuto: true,
   // contours over sea temperature and salinity (fronts)
@@ -477,7 +470,13 @@ export function setupWeather(map, layers) {
 
   map.addSource("wx-cells", { type: "geojson", data: fc([]) });
   map.addSource("wx-barbs", { type: "geojson", data: fc([]) });
-  const moveShading = () => { map.moveLayer("wx-cells", shadingBefore()); if (map.getLayer("wx-backdrop")) map.moveLayer("wx-backdrop", "wx-cells"); };
+  let shadeImg = null; // the shading picture (made below, after the cells layer it goes under)
+  const moveShading = () => {
+    map.moveLayer("wx-cells", shadingBefore());
+    const pics = shadeImg?.ids() ?? [];
+    for (const id of pics) if (map.getLayer(id)) map.moveLayer(id, "wx-cells");
+    if (map.getLayer("wx-backdrop")) map.moveLayer("wx-backdrop", pics.length ? pics[0] : "wx-cells");
+  };
   map.addLayer({
     id: "wx-cells", type: "fill", source: "wx-cells",
     paint: { "fill-color": shadingExpression(wx.shading === "off" ? "2" : wx.shading, LAYERS[wx.layer] ?? LAYERS.wind), "fill-opacity": wx.opacity, "fill-antialias": false },
@@ -487,6 +486,9 @@ export function setupWeather(map, layers) {
   // through it and shift its colours. Only while a layer is shaded there; the coast, marks and everything
   // drawn above the shading stay.
   map.addLayer({ id: "wx-backdrop", type: "background", paint: { "background-color": "#e3e9ed" }, layout: { visibility: "none" } }, "wx-cells");
+  // the shading as one picture (wxshade.js), between the backdrop and the older polygon cells
+  shadeImg = createShadeLayer(map, "wx-shade", "wx-cells", { smooth: !!wx.shadeBlend, visible: false });
+  let cellsDrawn = false; // the polygon source holds something (emptied once when the picture takes over)
   window.addEventListener("webmap-changed", () => moveShading());
   // isobars and wave-direction arrows
   map.addSource("wx-isobars", { type: "geojson", data: fc([]) });
@@ -841,7 +843,7 @@ export function setupWeather(map, layers) {
     const gsum = document.querySelector("#side-wx-gribs .sp-wx-gribs-sum");
     if (gsum) gsum.textContent = loaded.size ? `· ${loaded.size}${display ? ` · ${loaded.get(display)?.name ?? ""}` : ""}` : "· none";
     document.getElementById("side-wx-gribs")?.classList.toggle("warn", !!outside);
-    document.getElementById("side")?.classList.toggle("no-grib", !loaded.size); // nothing to step through, time or compare
+    for (const id of ["side", "work"]) document.getElementById(id)?.classList.toggle("no-grib", !loaded.size); // nothing to step through, time or compare
     $("side-wx-start").disabled = !span;
     $("side-wx-end").disabled = !span;
     $("side-wx-now").disabled = !times.length;
@@ -997,13 +999,14 @@ export function setupWeather(map, layers) {
   // ---------- drawing --------------------------------------------------------------
   let pending = false;
   let drawVersion = 0;
-  async function draw() {
+  // `moved`: drawn again because the chart moved, not the time: the time listeners aren't told
+  async function draw(moved = false) {
     drawVersion++;
     const slider = $("side-wx-time");
     slider.step = times.length ? sliderStepForTime(t, Number(slider.min), timeStep) : timeStep;
     slider.value = t;
     syncMirrors(true);
-    for (const fn of timeListeners) fn(t);
+    if (moved !== true) for (const fn of timeListeners) fn(t);
     updatePoint();
     if (pending) return;
     pending = true;
@@ -1012,6 +1015,8 @@ export function setupWeather(map, layers) {
       const version = drawVersion;
       if (!display || !times.length || !weatherVisibleInView(weatherView, wx.hidden, wx.navShow)) {
         map.getSource("wx-cells").setData(fc([]));
+        cellsDrawn = false;
+        shadeImg.show(null);
         map.getSource("wx-barbs").setData(fc([]));
         map.getSource("wx-wavedir").setData(fc([]));
         map.getSource("wx-currdir").setData(fc([]));
@@ -1029,7 +1034,9 @@ export function setupWeather(map, layers) {
         dataTimeStatus(loaded.get(path), params, t, allowPastAnalysis).state !== "missing";
       const arrowPts = Math.round(DENSITY_POINTS[wx.density - 1]);
       const shade = wx.shading !== "off";
-      // Barbs and wave arrows at the chosen density; shading at full GRIB resolution (up to 20 000 cells).
+      // Barbs and wave arrows at the chosen density; shading at full GRIB resolution (up to 40 000 cells
+      // as a picture, 20 000 as polygon cells).
+      const shadePts = wx.shadeCells ? 20000 : 40000;
       const curPath = wx.currArrows ? oceanPath(LAYERS.current) : null;
       const curPts = Math.max(40, arrowPts / 2);
       const flowPath = wx.currFlow ? oceanPath(LAYERS.current) : null;
@@ -1043,12 +1050,12 @@ export function setupWeather(map, layers) {
       const [g, gs, gw, gp, [gcd, gcs], gb, [gfd, gfs]] = await Promise.all([
         wx.arrows && (hasIn(pBarbs, "WindU") || hasIn(pBarbs, "WindSpeed")) ? invoke("grib_wind_grid", { path: pBarbs, t, bbox, maxPoints: arrowPts, over: over(pBarbs) }).catch(failed) : null,
         !shade ? null : layer.verify
-          ? (verifyTarget ? invoke("grib_verify_grid", { paths: [], t: verifyTarget.t, at: t, forecast: verifyTarget.path, kind: layer.verify, bbox, maxPoints: 20000 })
+          ? (verifyTarget ? invoke("grib_verify_grid", { paths: [], t: verifyTarget.t, at: t, forecast: verifyTarget.path, kind: layer.verify, bbox, maxPoints: shadePts })
             .catch((e) => ({ error: String(e) })) : { error: "Choose a forecast to verify in the Verify dock." })
           : layer.compare
-          ? invoke("grib_compare", { paths: comparePaths(), metric: layer.compare, t, bbox, maxPoints: 20000 }).catch((e) => ({ error: String(e) }))
+          ? invoke("grib_compare", { paths: comparePaths(), metric: layer.compare, t, bbox, maxPoints: shadePts }).catch((e) => ({ error: String(e) }))
           : timeAllowed(shadePath(layer), layer.params)
-          ? invoke("grib_grid", { path: shadePath(layer), layer: wx.layer, t, bbox, maxPoints: 20000, depth: layer.depth ? wx.depth : null, over: over(shadePath(layer)) }).catch(failed) : null,
+          ? invoke("grib_grid", { path: shadePath(layer), layer: wx.layer, t, bbox, maxPoints: shadePts, depth: layer.depth ? wx.depth : null, over: over(shadePath(layer)) }).catch(failed) : null,
         wx.waveArrows && hasIn(pWaves, "WaveDir") ? invoke("grib_grid", { path: pWaves, layer: "wavedir", t, bbox, maxPoints: Math.max(40, arrowPts / 2), over: over(pWaves) }).catch(failed) : null,
         wx.isobars && hasIn(pIso, "Mslp") ? invoke("grib_grid", { path: pIso, layer: "mslp", t, bbox, maxPoints: 20000, over: over(pIso) }).catch(failed) : null,
         curPath && timeAllowed(curPath, ["CurrentU"])
@@ -1107,7 +1114,8 @@ export function setupWeather(map, layers) {
         }
       }
       map.getSource("wx-isotherms").setData(fc(contours));
-      if (gs && !gs.error) {
+      shadeImg.show(shade && !wx.shadeCells && gs && !gs.error ? gs : null);
+      if (gs && !gs.error && wx.shadeCells) {
         const hx = gs.dlon / 2, hy = gs.dlat / 2, min = layer.min ?? -Infinity;
         for (let j = 0; j < gs.nj; j++) {
           for (let i = 0; i < gs.ni; i++) {
@@ -1143,13 +1151,15 @@ export function setupWeather(map, layers) {
       map.getSource("wx-currdir").setData(fc(currents));
       flow.setField(gfd && gfs && !gfd.error && !gfs.error ? fieldFromDirSpeed(gfd, gfs) : null);
       map.getSource("wx-breaks").setData(fc(gb && !gb.error ? fronts(gb) : []));
-      map.getSource("wx-cells").setData(fc(cells));
+      // the polygon cells only when they are what's drawn (emptied once when the picture takes over)
+      if (cells.length || cellsDrawn) { map.getSource("wx-cells").setData(fc(cells)); cellsDrawn = cells.length > 0; }
       map.getSource("wx-barbs").setData(fc(barbs));
       map.getSource("wx-wavedir").setData(fc(waves));
       map.getSource("wx-isobars").setData(fc(gp ? isobars(gp, isobarStep()) : []));
     });
   }
-  map.on("moveend", draw);
+  // following the boat moves the chart on every fix: the weather is fetched again at most every 10 s then
+  onSettled(map, () => draw(true), 10000);
 
   /** Under the legend: which GRIBs an agreement display compares (or why it can't). */
   function showCompareNote(layer, r) {
@@ -1331,12 +1341,27 @@ export function setupWeather(map, layers) {
   showVals();
   dens.oninput = () => { wx.density = Number(dens.value); showVals(); saveWx(); draw(); };
   size.oninput = () => { wx.size = Number(size.value); showVals(); saveWx(); map.setLayoutProperty("wx-barbs", "icon-size", wx.size); map.setLayoutProperty("wx-currdir", "icon-size", ["*", wx.size, ["get", "s"]]); };
-  opac.oninput = () => { wx.opacity = Number(opac.value); showVals(); saveWx(); map.setPaintProperty("wx-cells", "fill-opacity", cellOpacity()); };
+  opac.oninput = () => { wx.opacity = Number(opac.value); showVals(); saveWx(); map.setPaintProperty("wx-cells", "fill-opacity", cellOpacity()); styleShade(); };
+  const blendBox = $("wx-blend"), cellBox = $("wx-cellmode");
+  if (blendBox) { blendBox.checked = !!wx.shadeBlend; blendBox.onchange = () => { wx.shadeBlend = blendBox.checked; saveWx(); shadeImg.setSmooth(wx.shadeBlend); }; }
+  if (cellBox) { cellBox.checked = !!wx.shadeCells; cellBox.onchange = () => { wx.shadeCells = cellBox.checked; saveWx(); applyLayer(); draw(); }; }
   const landSel = $("wx-land");
   landSel.value = wx.land;
   landSel.onchange = () => { wx.land = landSel.value; saveWx(); moveShading(); };
   // ---------- sea filter: low, band, target, high ----------------------------------------
   /** Cell opacity: the shading opacity, faded outside the highlight band when one is set. */
+  /** The shading's fill-color expression: the filter's colours, or the layer's own scale. */
+  function shadeColour(lay, sf) {
+    return sf ? filterColourStyle(lay, sf, wx.shading).expression : shadingExpression(lay.auto ? "smooth" : wx.shading, lay);
+  }
+  /** The picture's colours, fade and hidden ends: the same as the polygon cells'. */
+  function styleShade() {
+    if (wx.shading === "off") return;
+    const lay = LAYERS[wx.layer] ?? LAYERS.wind;
+    const sf = filterInUse(lay, wx.seaFilter[wx.layer]) ? wx.seaFilter[wx.layer] : null;
+    const b = sf ? filterBounds(sf) : {};
+    shadeImg.setStyle({ colour: shadeColour(lay, sf), opacity: cellOpacity(), lo: b.lo ? sf.lo : null, hi: b.hi ? sf.hi : null, min: lay.min ?? -Infinity });
+  }
   function cellOpacity() {
     const lay = LAYERS[wx.layer] ?? LAYERS.wind, f = wx.seaFilter[wx.layer];
     return bandOpacity(filterInUse(lay, f) ? f : null, wx.opacity);
@@ -1387,6 +1412,7 @@ export function setupWeather(map, layers) {
       const w = f.hi - f.lo;
       const stops = filterInUse(layer, f) ? filterColourStyle(layer, f, wx.shading).stops : fixedStops(layer, f.lo, f.hi);
       grad.style.background = `linear-gradient(to right, ${stops.map(([v, c]) => `${c} ${((v - f.lo) / w) * 100}%`).join(", ")})`;
+      grad.classList.add("data-ramp"); // dimmed with the chart at dusk and night (style.css)
       for (const k of ["lo", "hi"]) box.querySelector(`.h.${k}`).style.left = pc(f[k]);
       const th = box.querySelector(".h.tg");
       th.style.left = pc(f.tg ?? (f.lo + f.hi) / 2);
@@ -1409,7 +1435,7 @@ export function setupWeather(map, layers) {
       const dp = Math.max(0, -Math.round(Math.log10(q)));
       const fmtv = (v) => (layer.log ? fmtChl(10 ** v) : `${v.toFixed(dp)}${layer.unit === "°C" ? "°" : ""}`);
       box.querySelector(".v.lo").textContent = fmtv(f.lo);
-      box.querySelector(".v.tg").textContent = f.tg == null ? "no target" : `target ${fmtv(f.tg)}`;
+      box.querySelector(".v.tg").textContent = f.tg == null ? "" : `target ${fmtv(f.tg)}`;
       box.querySelector(".v.blo").textContent = band ? `band ${fmtv(bl)}` : "no band";
       box.querySelector(".v.bhi").textContent = band ? `–${fmtv(bh)}` : "";
       box.querySelector(".v.hi").textContent = fmtv(f.hi);
@@ -1576,7 +1602,8 @@ export function setupWeather(map, layers) {
     for (const id of ["wx-barbs", "wx-wavedir", "wx-currdir", "wx-breaks", "wx-isobars", "wx-isobar-labels", "wx-isotherms", "wx-isotherm-labels"]) {
       map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
     }
-    map.setLayoutProperty("wx-cells", "visibility", visible && wx.shading !== "off" ? "visible" : "none");
+    map.setLayoutProperty("wx-cells", "visibility", visible && wx.shading !== "off" && wx.shadeCells ? "visible" : "none");
+    shadeImg.setVisible(visible && wx.shading !== "off" && !wx.shadeCells);
     map.setLayoutProperty("wx-backdrop", "visibility", visible && wx.shading !== "off" && weatherView === "env" && display ? "visible" : "none");
     const lay = LAYERS[wx.layer] ?? LAYERS.wind;
     const sf = filterInUse(lay, wx.seaFilter[wx.layer]) ? wx.seaFilter[wx.layer] : null;
@@ -1586,9 +1613,8 @@ export function setupWeather(map, layers) {
     if (sf && filterBounds(sf).hi) limits.push(["<=", ["get", "v"], sf.hi]);
     map.setFilter("wx-cells", limits.length ? ["all", ...limits] : null);
     map.setPaintProperty("wx-cells", "fill-opacity", cellOpacity());
-    if (wx.shading !== "off") map.setPaintProperty("wx-cells", "fill-color", sf
-      ? filterColourStyle(lay, sf, wx.shading).expression
-      : shadingExpression(lay.auto ? "smooth" : wx.shading, lay));
+    if (wx.shading !== "off") map.setPaintProperty("wx-cells", "fill-color", shadeColour(lay, sf));
+    styleShade();
     $("wx-shading-label").textContent = `${(LAYERS[wx.layer] ?? LAYERS.wind).label} shading`;
     drawLegend();
     changed();
@@ -1700,6 +1726,7 @@ export function setupWeather(map, layers) {
       const { stops } = filterColourStyle(layer, f, wx.shading);
       bar.classList.add("grad");
       bar.style.background = `linear-gradient(to right, ${stops.map(([v, c]) => `${c} ${((v - f.lo) / w) * 100}%`).join(", ")})`;
+      bar.classList.add("data-ramp"); // dimmed with the chart at dusk and night (style.css)
       const num = (v) => (layer.log ? fmtChl(10 ** v) : String(+v.toFixed(2)));
       // numbers under it: round values across the scale, and the two ends (an end left alone hides
       // nothing: beyond it the last colour carries on, shown as ≤ or ≥)
@@ -1775,6 +1802,10 @@ export function setupWeather(map, layers) {
     $("env-use-past").checked = allowPastAnalysis;
     if (previous && loaded.has(previous.display)) display = previous.display;
     dens.value = wx.density; size.value = wx.size; shade.value = wx.shading; opac.value = wx.opacity;
+    wx.shadeBlend = !!wx.shadeBlend; wx.shadeCells = !!wx.shadeCells;
+    if (blendBox) blendBox.checked = wx.shadeBlend;
+    if (cellBox) cellBox.checked = wx.shadeCells;
+    shadeImg.setSmooth(wx.shadeBlend);
     landSel.value = wx.land;
     $("wx-isostep").value = String(wx.isoStep);
     $("wx-isoauto").checked = !!wx.isoAuto;
@@ -1782,6 +1813,7 @@ export function setupWeather(map, layers) {
     map.setLayoutProperty("wx-barbs", "icon-size", wx.size);
     map.setLayoutProperty("wx-currdir", "icon-size", ["*", wx.size, ["get", "s"]]);
     map.setPaintProperty("wx-cells", "fill-opacity", cellOpacity());
+    styleShade();
     moveShading();
     applyLayer();
     renderLoaded();

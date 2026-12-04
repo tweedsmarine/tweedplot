@@ -5,6 +5,7 @@ const EMPTY_PROFILE = {
   name: "", imo: "", callSign: "", mmsi: "", draftM: null, lengthM: null,
   breadthM: null, airDraftM: null, referenceLat: null, referenceLon: null,
   gpsAntennaFromBowM: null, gpsAntennaFromCenterlineM: null, transducerDepthM: null,
+  rudderStopPortDeg: null, rudderStopStbdDeg: null, rudderSoftPortDeg: null, rudderSoftStbdDeg: null,
 };
 
 const INPUTS = Object.keys(EMPTY_PROFILE);
@@ -42,17 +43,19 @@ function applyToBoat(profile) {
     gpsFromBow: profile.gpsAntennaFromBowM ?? 0,
     gpsFromCentre: profile.gpsAntennaFromCenterlineM ?? 0,
     gpsAntennas: profile.gpsAntennas || [],
+    rudder: { stopPort: profile.rudderStopPortDeg ?? null, stopStbd: profile.rudderStopStbdDeg ?? null,
+      softPort: profile.rudderSoftPortDeg ?? null, softStbd: profile.rudderSoftStbdDeg ?? null },
   } }));
 }
 
 export function setupSettings({ boat, ui, onReferencePosition }) {
   const form = document.getElementById("vessel-settings");
   const status = document.getElementById("settings-status");
-  const saveButton = form.querySelector('button[type="submit"]');
   const sourceForm = document.getElementById("nmea-source-form");
   const sourceName = sourceForm.elements.namedItem("name");
   const sourceType = sourceForm.elements.namedItem("type");
   const portSelect = sourceForm.elements.namedItem("port");
+  const ngtPortSelect = sourceForm.elements.namedItem("ngtPort");
   const sourceList = document.getElementById("nmea-sources");
   const sourceStatus = document.getElementById("nmea-settings-status");
   const nmeaCurrentData = document.getElementById("nmea-current-data");
@@ -85,6 +88,17 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     renderAntennas(true);
   }
 
+  // An NMEA 2000 GPS receiver's device name, from its stream key (n2k status: each device's stream).
+  function n2kStreamName(state, key) {
+    return state?.n2k?.devices?.find((d) => d.stream === key)?.label;
+  }
+
+  // What a GPS receiver told apart on an input is: an NMEA 2000 device's name ("GP-33 (Furuno,
+  // address 3)"), or how it formats its fixes ("GP, 5 decimals").
+  function streamWhat(st, name) {
+    return name || `${st.talker}, ${st.latDecimals} decimals`;
+  }
+
   // ---- one antenna position per receiver (Settings › Vessel › Position and GPS antenna) ----
   const knownStreams = new Map(); // "input id|stream key" → a receiver told apart on an input
   let antennaKeys = "";
@@ -95,7 +109,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       const streams = [...knownStreams.values()].filter((k) => k.sourceId === src.id);
       if (streams.length > 1) {
         for (const st of streams) {
-          rows.set(`${src.id}|${st.key}`, { sourceId: src.id, stream: st.key, label: `GPS ${st.letter} on ${src.name} (${st.talker}, ${st.latDecimals} decimals)` });
+          rows.set(`${src.id}|${st.key}`, { sourceId: src.id, stream: st.key, label: `GPS ${st.letter} on ${src.name} (${streamWhat(st, st.name)})` });
         }
       } else if (enabled.length > 1) {
         rows.set(`${src.id}|`, { sourceId: src.id, stream: "", label: src.name });
@@ -150,8 +164,8 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       };
       const t = typed.get(id);
       el.append(name,
-        field("bow", "Aft of bow (m)", { min: 0, max: 1000, step: 0.1, placeholder: "default" }, t ? t.bow : was?.fromBowM),
-        field("centre", "Off centreline (m)", { min: -500, max: 500, step: 0.1, placeholder: "port −" }, t ? t.centre : was?.fromCenterlineM));
+        field("bow", "Aft of bow (m)", { min: 0, max: 1000, step: "any", placeholder: "default" }, t ? t.bow : was?.fromBowM),
+        field("centre", "Off centreline (m)", { min: -500, max: 500, step: "any", placeholder: "port −" }, t ? t.centre : was?.fromCenterlineM));
       if (row.stale) {
         const remove = document.createElement("button");
         remove.type = "button";
@@ -181,6 +195,20 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
   // opening Settings no longer puts the cursor in Vessel name: an empty field with a focus ring read as
   // an error, and a stray key press would type into it
 
+  // Saved as each field is changed, as every other setting in TweedPlot is: with only the button at
+  // the foot of the Vessel tab, a value typed and left (the tab closed, the app shut) was never saved.
+  // the field just changed, named in the status line once it is saved ("Transducer depth 0.8 m saved.")
+  let changedField = null;
+  form.addEventListener("change", (e) => { changedField = e.target; form.requestSubmit(); });
+  // an edit since the last save: the old "saved" no longer says anything about the form
+  form.addEventListener("input", () => { if (status.classList.contains("good")) showStatus(""); });
+  // a value the form can't take (out of range) stops the save: say so in the status line too, not
+  // just in the browser's bubble by the field (and never leave the last "saved" showing)
+  form.addEventListener("invalid", (e) => {
+    const bad = e.target;
+    const label = bad.closest("label")?.firstChild?.textContent?.trim() || bad.name || "A field";
+    showStatus(`Not saved. ${label}: ${bad.validationMessage || "not a valid value"}`, "bad");
+  }, true);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!saved || !form.reportValidity()) return;
@@ -190,7 +218,6 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       profile[key] = input.type === "number" ? optionalNumber(input.value) : input.value.trim();
     }
     profile.gpsAntennas = antennasFromForm();
-    saveButton.disabled = true;
     showStatus("Saving…");
     try {
       // the settings as they are on disk now, not as this window read them at start-up: the whole
@@ -202,42 +229,55 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       saved = next;
       applyToBoat(profile);
       applyReferencePosition(profile);
-      showStatus("Vessel details saved.", "good");
+      const f = changedField;
+      changedField = null;
+      const label = f?.closest("label")?.firstChild?.textContent?.trim();
+      const val = f?.value?.trim();
+      const unit = ["draftM", "lengthM", "breadthM", "airDraftM", "transducerDepthM"].includes(f?.name) ? " m" : /^rudder/.test(f?.name ?? "") ? "°" : "";
+      showStatus(label ? `${label} ${val ? `${val}${unit}` : "cleared"}: saved.` : "Vessel details saved.", "good");
     } catch (error) {
       showStatus(`Could not save vessel details: ${error}`, "bad");
-    } finally {
-      saveButton.disabled = false;
     }
   });
 
+  // the baud rate has a default; a UDP input's send-to address is only for sending (empty: listen only)
+  const OPTIONAL_FIELDS = new Set(["baudRate", "sendTo"]);
   function syncTransportFields() {
     for (const row of sourceForm.querySelectorAll("[data-nmea-transport]")) {
       const active = row.dataset.nmeaTransport === sourceType.value;
       row.hidden = !active;
-      for (const input of row.querySelectorAll("input, select")) input.required = active && input.name !== "baudRate";
+      // all of the chosen type's fields must be filled in, except those that can be left empty
+      for (const input of row.querySelectorAll("input, select")) input.required = active && !OPTIONAL_FIELDS.has(input.name);
     }
   }
   sourceType.addEventListener("change", syncTransportFields);
   syncTransportFields();
 
-  async function scanPorts(selectedOverride = portSelect.value) {
-    const selected = selectedOverride;
+  // fills both port lists (serial NMEA 0183 and the NGT-1); `selectedOverride`: the port to show
+  // in the list of the connection type chosen now
+  async function scanPorts(selectedOverride) {
+    const pick = (select, type) => (typeof selectedOverride === "string" && sourceType.value === type ? selectedOverride : select.value);
+    const wanted = [[portSelect, pick(portSelect, "serial")], [ngtPortSelect, pick(ngtPortSelect, "ngt1")]];
     try {
       const ports = await invoke("nmea_ports");
-      portSelect.replaceChildren(new Option("Select a COM port", ""));
-      for (const port of ports) {
-        portSelect.add(new Option(`${port.name} · ${port.kind}`, port.name));
+      for (const [select, selected] of wanted) {
+        select.replaceChildren(new Option("Select a COM port", ""));
+        for (const port of ports) {
+          select.add(new Option(`${port.name} · ${port.kind}`, port.name));
+        }
+        if (selected && !ports.some((port) => port.name === selected)) {
+          select.add(new Option(`${selected} · saved (not currently detected)`, selected));
+        }
+        select.value = selected;
       }
-      if (selected && !ports.some((port) => port.name === selected)) {
-        portSelect.add(new Option(`${selected} · saved (not currently detected)`, selected));
-      }
-      portSelect.value = selected;
       showSourceStatus(ports.length ? `${ports.length} serial port${ports.length === 1 ? "" : "s"} detected.` : "No serial ports detected.", ports.length ? "good" : "");
     } catch (error) {
       showSourceStatus(`Could not scan serial ports: ${error}`, "bad");
     }
   }
-  document.getElementById("nmea-scan-ports").addEventListener("click", scanPorts);
+  // (not addEventListener("click", scanPorts): the click event would arrive as the port to keep)
+  document.getElementById("nmea-scan-ports").addEventListener("click", () => scanPorts());
+  document.getElementById("nmea-scan-ngt").addEventListener("click", () => scanPorts());
 
   function resetSourceForm() {
     editingId = null;
@@ -249,6 +289,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     document.getElementById("nmea-source-cancel").hidden = true;
     syncTransportFields();
     portSelect.value = "";
+    ngtPortSelect.value = "";
   }
 
   function editSource(source) {
@@ -259,6 +300,8 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       sourceForm.elements.namedItem("baudRate").value = String(source.transport.baudRate);
     } else if (source.transport.type === "tcp") {
       sourceForm.elements.namedItem("address").value = source.transport.address;
+    } else if (source.transport.type === "ngt1") {
+      // the port is chosen once the list is filled (scanPorts below)
     } else {
       sourceForm.elements.namedItem("bindAddress").value = source.transport.bindAddress;
       sourceForm.elements.namedItem("sendTo").value = source.transport.sendTo ?? "";
@@ -267,7 +310,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     document.getElementById("nmea-source-save").textContent = "Save source";
     document.getElementById("nmea-source-cancel").hidden = false;
     syncTransportFields();
-    if (source.transport.type === "serial") scanPorts(source.transport.port);
+    if (source.transport.type === "serial" || source.transport.type === "ngt1") scanPorts(source.transport.port);
     sourceName.focus();
   }
 
@@ -299,10 +342,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       name.textContent = source.name;
       const detail = document.createElement("span");
       detail.className = "wx-note";
-      const transport = source.transport;
-      const endpoint = transport.type === "serial"
-        ? `${transport.port} · ${transport.baudRate} baud`
-        : transport.type === "tcp" ? transport.address : `UDP ${transport.bindAddress}${transport.sendTo ? `, sends to ${transport.sendTo}` : ""}`;
+      const endpoint = endpointOf(source.transport);
       const state = sourceStatuses.get(source.id);
       detail.classList.add("nmea-source-status");
       row.dataset.sourceId = source.id;
@@ -310,8 +350,12 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       const gps = document.createElement("div");
       gps.className = "nmea-gps";
       gps.hidden = true;
+      const devices = document.createElement("div");
+      devices.className = "nmea-gps nmea-n2k";
+      devices.hidden = true;
       description.append(name, detail);
       renderGpsStreams(gps, source, state);
+      renderN2kDevices(devices, state, source);
       const edit = document.createElement("button");
       edit.type = "button";
       edit.textContent = "Edit";
@@ -335,7 +379,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
         saveSources(sources.filter((item) => item.id !== source.id));
         if (editingId === source.id) resetSourceForm();
       });
-      row.append(toggle, description, up, down, edit, remove, gps);
+      row.append(toggle, description, up, down, edit, remove, gps, devices);
       sourceList.append(row);
     }
     renderArbitration();
@@ -408,12 +452,111 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     const row = [...sourceList.querySelectorAll(".nmea-source-row")].find((item) => item.dataset.sourceId === payload.id);
     const label = row?.querySelector(".nmea-source-status");
     if (!label) return;
-    const transport = source.transport;
-    const endpoint = transport.type === "serial"
-      ? `${transport.port} · ${transport.baudRate} baud`
-      : transport.type === "tcp" ? transport.address : `UDP ${transport.bindAddress}${transport.sendTo ? `, sends to ${transport.sendTo}` : ""}`;
-    label.textContent = sourceStatusText(source, endpoint, payload);
-    renderGpsStreams(row.querySelector(".nmea-gps"), source, payload);
+    label.textContent = sourceStatusText(source, endpointOf(source.transport), payload);
+    renderGpsStreams(row.querySelector(".nmea-gps:not(.nmea-n2k)"), source, payload);
+    renderN2kDevices(row.querySelector(".nmea-n2k"), payload, source);
+  }
+
+  /** Where a source connects: "COM4 · 4800 baud", "COM7 · NMEA 2000 (NGT-1)", a TCP address or UDP. */
+  function endpointOf(transport) {
+    if (transport.type === "serial") return `${transport.port} · ${transport.baudRate} baud`;
+    if (transport.type === "ngt1") return `${transport.port} · NMEA 2000 (NGT-1)`;
+    if (transport.type === "tcp") return transport.address;
+    return `UDP ${transport.bindAddress}${transport.sendTo ? `, sends to ${transport.sendTo}` : ""}`;
+  }
+
+  // An NMEA 2000 input's data sources, as a plotter's: each kind of data on the network, the
+  // device to take it from (Automatic, or one device; saved, and used within 2 s), and the one in
+  // use; then the other devices on the network and any corrections made (n2k::Translator::status).
+  function renderN2kDevices(box, state, source) {
+    if (!box) return;
+    const st = state?.n2k;
+    box.hidden = !st || (!st.kinds?.length && !st.devices?.length && !st.notes?.length);
+    if (box.hidden) return;
+    // a device by name; one saved but not on the network now, by its identity or address
+    const label = (key) => st.devices.find((d) => d.key === key)?.label
+      || (key.startsWith("N2K@") ? `address ${key.slice(4)}` : `device ${key.replace(/^N2K-/, "")}`);
+    const chosenOf = (k) => (k.kind === "position" ? source?.gpsStream : source?.n2kSources?.[k.kind]) || "";
+    // position: in use is the GPS stream in use (or the only receiver)
+    const inUseOf = (k) => {
+      if (k.kind !== "position") return k.inUse;
+      const stream = (state.gpsStreams || []).find((g) => g.inUse)?.key;
+      if (stream) return st.devices.find((d) => d.stream === stream)?.key;
+      return k.devices.length === 1 ? k.devices[0] : undefined;
+    };
+    const shape = JSON.stringify([st.kinds.map((k) => [k.kind, k.devices, chosenOf(k)]), st.devices.map((d) => [d.key, d.label, d.kinds.length, d.fresh]), st.notes]);
+    if (box.dataset.shape !== shape) {
+      box.dataset.shape = shape;
+      const head = document.createElement("b");
+      head.textContent = "NMEA 2000 data sources";
+      const grid = document.createElement("div");
+      grid.className = "nmea-n2k-grid";
+      for (const k of st.kinds) {
+        const title = document.createElement("label");
+        title.textContent = k.title;
+        const select = document.createElement("select");
+        select.title = `Where ${k.title.toLowerCase()} comes from on this input. Automatic: the first device heard, until it goes quiet`;
+        select.add(new Option("Automatic", ""));
+        for (const key of k.devices) select.add(new Option(label(key), key));
+        const chosen = chosenOf(k);
+        if (chosen && !k.devices.includes(chosen)) select.add(new Option(`${label(chosen)} (not heard now)`, chosen));
+        select.value = chosen;
+        title.htmlFor = select.id = `n2k-${source.id}-${k.kind}`;
+        select.addEventListener("change", async () => {
+          const key = select.value || null;
+          try {
+            await invoke("nmea_n2k_source_set", { sourceId: source.id, kind: k.kind, key });
+            if (k.kind === "position") source.gpsStream = key || undefined;
+            else {
+              source.n2kSources = { ...(source.n2kSources || {}) };
+              if (key) source.n2kSources[k.kind] = key;
+              else delete source.n2kSources[k.kind];
+            }
+            sources = sources.map((item) => (item.id === source.id ? { ...item, gpsStream: source.gpsStream, n2kSources: source.n2kSources } : item));
+            if (saved) saved.nmeaSources = sources;
+            box.dataset.shape = "";
+            showSourceStatus(`${source.name}: ${k.title.toLowerCase()} from ${key ? label(key) : "the first device heard (automatic)"}.`, "good");
+          } catch (error) {
+            showSourceStatus(`Could not choose the source: ${error}`, "bad");
+          }
+        });
+        const now = document.createElement("span");
+        now.className = "wx-note";
+        now.dataset.kind = k.kind;
+        grid.append(title, select, now);
+      }
+      const parts = [head, grid];
+      const others = st.devices.filter((d) => d.fresh && !d.kinds.length);
+      if (others.length) {
+        const also = document.createElement("div");
+        also.className = "wx-note";
+        also.textContent = `Also on the network: ${others.map((d) => d.label).join(", ")}`;
+        parts.push(also);
+      }
+      if (st.notes.length) {
+        const notes = document.createElement("ul");
+        notes.className = "wx-note";
+        for (const line of st.notes) {
+          const item = document.createElement("li");
+          item.textContent = line;
+          notes.append(item);
+        }
+        parts.push(notes);
+      }
+      box.replaceChildren(...parts);
+    }
+    // what is in use now: Automatic names the device; a note only when something is wrong
+    for (const k of st.kinds) {
+      const span = box.querySelector(`span[data-kind="${k.kind}"]`);
+      const auto = box.querySelector(`select[id="n2k-${source.id}-${k.kind}"]`)?.options[0];
+      if (!span || !auto) continue;
+      const chosen = chosenOf(k);
+      const inUse = inUseOf(k);
+      auto.textContent = !chosen && inUse ? `Automatic: ${label(inUse)}` : "Automatic";
+      span.textContent = !inUse ? (chosen ? "not heard: no data" : "no data")
+        : chosen && inUse !== chosen ? `not heard: using ${label(inUse)}` : "";
+      span.classList.toggle("warn", Boolean(chosen && inUse !== chosen));
+    }
   }
 
   // Two (or more) GPS receivers mixed on one input: the backend tells them apart by how they
@@ -424,8 +567,8 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     const streams = state?.gpsStreams || [];
     if (streams.length < 2 && !source.gpsStream) { box.hidden = true; return; }
     box.hidden = false;
-    const name = (st) => `GPS ${st.letter} (${st.talker}, ${st.latDecimals} decimals)`;
-    const keys = streams.map((st) => `${st.key}:${st.letter}`).join(",") + `|${source.gpsStream || ""}`;
+    const name = (st) => `GPS ${st.letter} (${streamWhat(st, n2kStreamName(state, st.key))})`;
+    const keys = streams.map((st) => `${st.key}:${st.letter}:${n2kStreamName(state, st.key) || ""}`).join(",") + `|${source.gpsStream || ""}`;
     if (box.dataset.keys !== keys) {
       box.dataset.keys = keys;
       box.replaceChildren();
@@ -458,7 +601,9 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       label.append(select);
       const apart = document.createElement("span");
       apart.className = "wx-note nmea-gps-apart";
-      box.append(head, list, label, apart);
+      // an NMEA 2000 input chooses its GPS in its data sources list
+      if (source.transport.type === "ngt1") box.append(head, list, apart);
+      else box.append(head, list, label, apart);
     }
     const list = box.querySelector("ul");
     list.replaceChildren(...streams.map((st) => {
@@ -570,6 +715,8 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
       transport = { type: "serial", port: portSelect.value, baudRate: Number(sourceForm.elements.namedItem("baudRate").value) };
     } else if (sourceType.value === "tcp") {
       transport = { type: "tcp", address: sourceForm.elements.namedItem("address").value.trim() };
+    } else if (sourceType.value === "ngt1") {
+      transport = { type: "ngt1", port: ngtPortSelect.value };
     } else {
       const sendTo = sourceForm.elements.namedItem("sendTo").value.trim();
       transport = { type: "udp", bindAddress: sourceForm.elements.namedItem("bindAddress").value.trim(), ...(sendTo ? { sendTo } : {}) };
@@ -618,7 +765,7 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     if (payload?.id) {
       sourceStatuses.set(payload.id, payload);
       updateSourceStatus(payload);
-      for (const st of payload.gpsStreams || []) knownStreams.set(`${payload.id}|${st.key}`, { ...st, sourceId: payload.id });
+      for (const st of payload.gpsStreams || []) knownStreams.set(`${payload.id}|${st.key}`, { ...st, sourceId: payload.id, name: n2kStreamName(payload, st.key) });
       renderAntennas();
     }
   }).catch((error) => showSourceStatus(`Could not subscribe to NMEA status: ${error}`, "bad"));
@@ -653,7 +800,6 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     saveSources(sources, { ...arbitration, staleAfterSeconds: Number(staleAfterSelect.value) });
   });
 
-  saveButton.disabled = true;
   invoke("settings_get").then(async (settings) => {
     saved = settings;
     let profile = { ...EMPTY_PROFILE, ...(settings.vessel || {}) };
@@ -670,7 +816,6 @@ export function setupSettings({ boat, ui, onReferencePosition }) {
     fill(profile);
     applyToBoat(profile);
     applyReferencePosition(profile);
-    saveButton.disabled = false;
     await loadSources();
   }).catch((error) => {
     showStatus(`Could not load vessel settings: ${error}`, "bad");

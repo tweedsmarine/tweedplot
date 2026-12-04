@@ -9,6 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { linkPublications } from "./publications.js";
 import { listen } from "@tauri-apps/api/event";
 import { magneticVariation, fmtVariation } from "./wmm.js";
+import { hoverCursor } from "./hover.js";
 
 const OBJECT_NAMES = { MAGVAR: "Magnetic variation" };
 
@@ -886,10 +887,7 @@ export function setupChartFeatures(map, { before, safetyContour = 5, shallow = f
     const distinct = groups.size;
     infoBox(map, "chart", { width: 360, height: 360 }).open(el, { title: distinct > 1 ? `${distinct} chart features` : infos[0].name, at: [e.lngLat.lng, e.lngLat.lat] });
   });
-  for (const id of [...POINTS, ...LINES]) {
-    map.on("mouseenter", id, () => { if (!placing()) map.getCanvas().style.cursor = "pointer"; });
-    map.on("mouseleave", id, () => { if (!placing()) map.getCanvas().style.cursor = ""; });
-  }
+  hoverCursor(map, [...POINTS, ...LINES], "pointer", () => !placing());
 
   return {
     setEnabled: (on) => { enabled = on; apply(); },

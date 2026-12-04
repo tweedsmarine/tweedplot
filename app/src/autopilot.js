@@ -1,10 +1,12 @@
 // Steering the autopilot along the route: once a second, while "Send to the autopilot" is on and a
 // mark is navigated, the leg goes out as NMEA 0183 RMB, APB, XTE, BOD, BWC and AAM on the chosen
-// serial or TCP connection, or a UDP one with a "send to" address (the sentences are built in the back end, nmea.rs and marine-nmea).
+// serial or TCP connection, or a UDP one with a "send to" address, or as NMEA 2000 129283, 129284
+// and 129285 through an Actisense NGT-1 input (built in the back end: nmea.rs, marine-nmea, n2k).
 //
 // Safety: the switch is off each time TweedPlot starts (it is never remembered), and nothing is
 // sent while nothing is navigated, so an autopilot in Track mode raises its own lost-data alarm
-// rather than steering for an old mark. Where it goes (the source) and the talker are remembered.
+// rather than steering for an old mark; on NMEA 2000, a "navigation terminated" is sent when
+// navigation stops or the switch goes off. Where it goes (the source) and the talker are remembered.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { bearing } from "./instruments.js";
@@ -63,6 +65,9 @@ export function legFor({ nav, wp, boat, variation, arrivalNm }) {
     passed,
     arrivalRadiusNm: arrivalNm ?? 0.1,
     variation: Number.isFinite(variation) ? variation : null,
+    // where the leg starts (the previous mark, or the boat for a go-to), for NMEA 2000's 129285
+    originLat: nav.from ? nav.from[1] : boat[1],
+    originLon: nav.from ? nav.from[0] : boat[0],
   };
 }
 
@@ -79,20 +84,29 @@ export function setupAutopilot({ getLeg }) {
   async function loadSources() {
     try { sources = (await invoke("nmea_sources_get"))?.sources ?? []; } catch { sources = []; }
     // UDP sends only with a "send to" address (a UDP input on its own only listens)
-    const usable = sources.filter((s) => s.transport?.type === "serial" || s.transport?.type === "tcp" || (s.transport?.type === "udp" && s.transport.sendTo));
-    const where = (t) => (t.type === "serial" ? t.port : t.type === "tcp" ? t.address : `UDP to ${t.sendTo}`);
+    const usable = sources.filter((s) => ["serial", "tcp", "ngt1"].includes(s.transport?.type) || (s.transport?.type === "udp" && s.transport.sendTo));
+    const where = (t) => (t.type === "serial" ? t.port : t.type === "tcp" ? t.address : t.type === "ngt1" ? `NMEA 2000, ${t.port}` : `UDP to ${t.sendTo}`);
     if (src) {
       src.replaceChildren(new Option("Not set", ""), ...usable.map((s) => new Option(`${s.name} (${where(s.transport)})`, s.id)));
       src.value = usable.some((s) => s.id === prefs.source) ? prefs.source : "";
     }
     show();
   }
-  src?.addEventListener("change", () => { prefs.source = src.value; save(); show(); });
+  // NMEA 2000 has no talker
+  const n2k = () => sources.find((s) => s.id === prefs.source)?.transport?.type === "ngt1";
+  // "navigation terminated" on NMEA 2000, once, after sending (nothing to do on NMEA 0183)
+  let sent = false;
+  function stop(source = prefs.source) {
+    if (!sent || !source) return;
+    sent = false;
+    invoke("autopilot_stop", { sourceId: source }).catch(() => {});
+  }
+  src?.addEventListener("change", () => { stop(); prefs.source = src.value; save(); show(); });
   if (talker) {
     talker.value = prefs.talker;
     talker.addEventListener("change", () => { prefs.talker = talker.value; save(); });
   }
-  send.addEventListener("change", () => { last = null; show(); tick(); });
+  send.addEventListener("change", () => { if (!send.checked) stop(); last = null; show(); tick(); });
   listen("nmea-sources-changed", () => loadSources()).catch(() => {});
 
   let last = null; // the last result: { ok, text }
@@ -106,6 +120,7 @@ export function setupAutopilot({ getLeg }) {
     if (send.checked && last && !last.ok) warn = true;
     note.textContent = t;
     note.classList.toggle("warn", warn);
+    if (talker) talker.disabled = n2k();
   }
 
   async function tick() {
@@ -113,14 +128,19 @@ export function setupAutopilot({ getLeg }) {
     const l = getLeg();
     const leg = l ? legFor(l) : null;
     if (!leg) {
-      last = { ok: false, text: "Not navigating: nothing is sent. An autopilot that was in Track mode will alarm for lost data." };
+      stop();
+      last = { ok: false, text: n2k()
+        ? "Not navigating: \"navigation terminated\" sent, then nothing. An autopilot that was in Track mode will stop following the route."
+        : "Not navigating: nothing is sent. An autopilot that was in Track mode will alarm for lost data." };
       show();
       return;
     }
     try {
       await invoke("autopilot_send", { sourceId: prefs.source, talker: prefs.talker, nav: leg });
+      sent = true;
       const side = leg.xteNm >= 0 ? "L" : "R";
-      last = { ok: true, text: `Sending RMB, APB, XTE, BOD, BWC and AAM: to ${leg.destId}, ${leg.rangeNm.toFixed(2)} NM, XTE ${Math.abs(leg.xteNm).toFixed(2)} NM, steer ${side}.` };
+      const what = n2k() ? "NMEA 2000 129283, 129284 and 129285" : "RMB, APB, XTE, BOD, BWC and AAM";
+      last = { ok: true, text: `Sending ${what}: to ${leg.destId}, ${leg.rangeNm.toFixed(2)} NM, XTE ${Math.abs(leg.xteNm).toFixed(2)} NM, steer ${side}.` };
     } catch (e) {
       last = { ok: false, text: `Not sent: ${e}` };
     }

@@ -6,7 +6,6 @@
 //! others. The fit's residual is kept as a check on the chart's own georeferencing. The
 //! datum shift (DTM, seconds, added to the chart's positions to give WGS84) is applied.
 
-use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -67,7 +66,38 @@ pub struct Kap {
     border: Vec<(f64, f64)>,
     bounds: [f64; 4],
     res_m: f64,
-    cache: Mutex<LruCache<usize, Arc<Block>>>,
+    /// This chart's key in [`ROWS`].
+    uid: u64,
+}
+
+/// Decoded rows of every open KAP, kept to [`ROW_BUDGET`] bytes in all (oldest used dropped first).
+/// Each chart used to keep its own 4096 rows: about 50 MB for a 12 000 pixel wide chart, and with
+/// up to 32 charts open together the cache could reach gigabytes.
+struct RowCache {
+    rows: LruCache<(u64, usize), Arc<Block>>,
+    bytes: usize,
+}
+const ROW_BUDGET: usize = 192 * 1024 * 1024;
+static ROWS: Mutex<Option<RowCache>> = Mutex::new(None);
+static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn rows_get(key: (u64, usize)) -> Option<Arc<Block>> {
+    ROWS.lock().unwrap_or_else(|e| e.into_inner()).as_mut()?.rows.get(&key).cloned()
+}
+
+fn rows_put(key: (u64, usize), b: Arc<Block>) {
+    let mut g = ROWS.lock().unwrap_or_else(|e| e.into_inner());
+    let c = g.get_or_insert_with(|| RowCache { rows: LruCache::unbounded(), bytes: 0 });
+    c.bytes += b.data.len();
+    if let Some(old) = c.rows.put(key, b) {
+        c.bytes -= old.data.len();
+    }
+    while c.bytes > ROW_BUDGET && c.rows.len() > 1 {
+        match c.rows.pop_lru() {
+            Some((_, old)) => c.bytes -= old.data.len(),
+            None => break,
+        }
+    }
 }
 
 fn terms(u: f64, v: f64, quadratic: bool) -> Vec<f64> {
@@ -287,7 +317,7 @@ impl Kap {
             border: Vec::new(),
             bounds: [0.0; 4],
             res_m: 0.0,
-            cache: Mutex::new(LruCache::new(NonZeroUsize::new(4096).expect("non-zero"))),
+            uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         kap.fit()?;
         kap.border = ply.iter().filter_map(|&(lat, lon)| kap.chart_to_pixel(lon, lat)).collect();
@@ -553,11 +583,11 @@ impl Raster for Kap {
         if by >= self.height {
             return None;
         }
-        if let Some(b) = self.cache.lock().unwrap_or_else(|e| e.into_inner()).get(&by) {
-            return Some(b.clone());
+        if let Some(b) = rows_get((self.uid, by)) {
+            return Some(b);
         }
         let b = Arc::new(Block { w: self.width, h: 1, data: self.decode_row(by), palette: Some(self.palette.clone()) });
-        self.cache.lock().unwrap_or_else(|e| e.into_inner()).put(by, b.clone());
+        rows_put((self.uid, by), b.clone());
         Some(b)
     }
     fn to_pixel(&self, lon: f64, lat: f64) -> Option<(f64, f64)> {

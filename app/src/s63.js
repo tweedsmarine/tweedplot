@@ -3,6 +3,7 @@
 // installed ENCs, and the S-63 messages (SSE codes).
 
 import { invoke } from "@tauri-apps/api/core";
+import { onSettled } from "./settle.js";
 
 const $ = (id) => document.getElementById(id);
 const fmtDate = (d) => (d && d.length === 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : d || "");
@@ -36,7 +37,7 @@ export function setupS63(map, { toast } = {}) {
     if (shown.length > 3) lines.push(`<div>… and ${shown.length - 3} more ENCs: see Chart › Encrypted charts</div>`);
     el.innerHTML = lines.join("");
   }
-  map.on("moveend", banner);
+  onSettled(map, banner, 3000);
 
   /** Show a report: [{ cell, level, text }] or a single line. */
   // the plugin's own messages go under its buttons: the rest of the section is hidden until it runs
@@ -76,6 +77,27 @@ export function setupS63(map, { toast } = {}) {
     }
   }
   let updateFound = null;
+
+  /** The three steps in order: activate (step 1), install the cell permits (step 2), then
+   *  import exchange sets (step 3). Each button stays off until the step before is done,
+   *  because an exchange set imported without permits installs nothing. */
+  const PERMIT_NOTE = "2 · Cell permits (PERMIT.TXT from your chart supplier)";
+  const IMPORT_NOTE = "3 · Exchange set (base or update, CD, DVD or download)";
+  function steps(act) {
+    const activated = !!act?.ok || !status.real_credentials; // test builds use the IHO test permit
+    const permits = (status.permits || []).length > 0;
+    const pBtn = $("s63-permits"), iBtn = $("s63-import");
+    pBtn.disabled = !activated;
+    pBtn.title = activated ? "Install the cell permits in a PERMIT.TXT" : "Activate this computer first (step 1)";
+    $("s63-permit-note").textContent = activated ? PERMIT_NOTE : `${PERMIT_NOTE}: activate first (step 1)`;
+    $("s63-permit-note").className = `grow wx-note ${activated && !permits ? "warn" : ""}`;
+    const ready = activated && permits;
+    iBtn.disabled = !ready;
+    iBtn.title = ready ? "Import an exchange set: choose its folder (the one with ENC_ROOT in it) or the medium with several"
+      : !activated ? "Activate this computer first (step 1)" : "Install the cell permits first (step 2): without them no cells can be installed";
+    $("s63-import-note").textContent = ready ? IMPORT_NOTE : `${IMPORT_NOTE}: ${!activated ? "activate first (step 1)" : "install the cell permits first (step 2)"}`;
+    $("s63-import-note").className = `grow wx-note ${ready && !(status.cells || []).length ? "warn" : ""}`;
+  }
 
   async function refresh() {
     try { status = await invoke("s63_status"); } catch { return; }
@@ -125,6 +147,8 @@ export function setupS63(map, { toast } = {}) {
       $("s63-rel").value = rel.code;
       $("s63-rel-note").textContent = `Seat ${rel.seat} of licence ${rel.licence}${rel.vessel ? ` (${rel.vessel})` : ""} given back ${fmtDate(rel.date)}. Send the release code to TweedsMarine to use the seat on another computer.`;
     }
+
+    steps(act);
 
     const k = status.key, key = $("s63-key");
     key.textContent = !k ? "none installed (SSE 05)" : `${k.sa ? "IHO Scheme Administrator" : `${k.name}, not the IHO's (SSE 26)`}${k.not_after ? `, valid to ${fmtDate(k.not_after)}` : ""}`;
@@ -301,7 +325,7 @@ export function setupS63(map, { toast } = {}) {
       report(lines, `Imported: ${count(lines, "ok")} cells installed or updated${errs ? `, ${errs} errors` : ""}${warns ? `, ${warns} warnings` : ""}${r.notes ? `, ${r.notes} chart notes` : ""}. Opening the charts again…`);
       ctStatus();
       if (errs || warns) toast?.(`ENC import: ${errs} errors, ${warns} warnings. See Chart › Encrypted charts`, 6000);
-    } catch (e) { report([{ cell: "", level: "error", text: String(e) }]); } finally { $("s63-import").disabled = false; }
+    } catch (e) { report([{ cell: "", level: "error", text: String(e) }]); } finally { if (status) steps(status.activation); else $("s63-import").disabled = false; }
     refresh();
   };
 
