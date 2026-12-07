@@ -5,7 +5,8 @@
 //   node nmea-sim.mjs distress [--out distress-test.nmea]
 //   node nmea-sim.mjs equipment [--out equipment-test.nmea]
 //   node nmea-sim.mjs listen [--port 10111]
-//   node nmea-sim.mjs play file.nmea [--udp 127.0.0.1:10110 | --tcp 10110] [--from 02:30] [--rate 1] [--loop] [--keep-time]
+//   node nmea-sim.mjs play [file.nmea] [--udp 127.0.0.1:10110 | --tcp 10110] [--from 02:30] [--rate 1] [--loop] [--keep-time]
+//                     [--as-is] [--clock GPRMC] [--max-gap 5] [--skip-bad]
 //
 // make  writes one second of sentences after another: position, course and speed (RMC, GGA, VTG),
 //       heading (HDT), speed through the water (VHW), depth (DBT, DPT), apparent and true wind
@@ -13,10 +14,14 @@
 //       few invented AIS targets (!AIVDM). The route is a list of waypoints, each with the
 //       depth, wind and tidal stream to expect there (see nelson-wellington.json); a GPX route
 //       exported from TweedPlot works too (default depth, wind and no stream).
-// play  sends the file to TweedPlot a second at a time (with an invented sky of satellites,
-//       GSV and GSA, and a rudder angle, RSA, when the file has none), as a UDP broadcast or as a TCP server.
-//       The times in the file are replaced by the computer's own (--keep-time leaves them), so
-//       the passage always happens now. In TweedPlot: Settings › Connections › NMEA data
+// play  (no file named: a file chooser opens, on Windows)
+//       sends a file of NMEA 0183 to TweedPlot at the pace it was logged (with an invented sky of
+//       satellites, GSV and GSA, and a rudder angle, RSA, when the file has none; --as-is sends
+//       only what is in the file), as a UDP broadcast or as a TCP server. Recorded logs work too:
+//       text before each sentence (time stamps, source names, tag blocks) is dropped, and one
+//       source's RMC (else GGA) sets the pace, so sentences from several sources arriving out of
+//       order don't make time run backwards. The times in the file are replaced by the
+//       computer's own (--keep-time leaves them), so the passage always happens now. In TweedPlot: Settings › Connections › NMEA data
 //       sources › Add source › UDP listener, 127.0.0.1:10110 (or TCP client, 127.0.0.1:10110).
 //
 // Nothing here is a real vessel: the AIS names, call signs and MMSIs are made up.
@@ -25,6 +30,7 @@ import fs from "node:fs";
 import path from "node:path";
 import dgram from "node:dgram";
 import net from "node:net";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -451,19 +457,106 @@ function listen(args) {
 }
 
 // ---------- play ----------
+// A logged line made plain: anything before the first $ or ! (a time stamp, a source name, an
+// NMEA 4 tag block \s:…\) is dropped. null when the line holds no sentence.
+export function plainSentence(ln) {
+  const i = ln.search(/[$!]/);
+  if (i < 0) return null;
+  const s = ln.slice(i).trim();
+  return /^[$!][A-Z0-9]{4,},/.test(s) ? s : null;
+}
+
+/** Whether a sentence's checksum is right (true when it has none). */
+export function checksumOk(s) {
+  const m = /^[$!](.*)\*([0-9A-Fa-f]{2})$/.exec(s);
+  return !m || checksum(m[1]) === m[2].toUpperCase();
+}
+
+/** The time of day (s) a RMC, GGA, GLL or ZDA carries; null for any other sentence or no time. */
+export function timeOf(s) {
+  const m = /^\$..(RMC|GGA|GLL|ZDA),([^*]*)/.exec(s);
+  if (!m) return null;
+  const f = m[2].split(",");
+  const v = m[1] === "GLL" ? f[4] : f[0];
+  if (!/^\d{6}(\.\d+)?$/.test(v ?? "")) return null;
+  return Number(v.slice(0, 2)) * 3600 + Number(v.slice(2, 4)) * 60 + parseFloat(v.slice(4));
+}
+
+/**
+ * A log cut into steps for playing: [{ t (s from the start), lines }]. One sentence type from one
+ * talker is the clock (the RMC, else the GGA, sent most often, or `clock`, e.g. "GPRMC"): a new
+ * step starts each time the clock's time moves on. Every other sentence goes with the step it
+ * arrived in, whatever time it carries, so sentences from several sources that arrive out of
+ * order (one GPS a second behind another) don't make time run backwards. A clock time that goes
+ * back (a late duplicate) stays in its step too; midnight is crossed.
+ */
+export function timeline(lines, { clock } = {}) {
+  const plain = [];
+  let bad = 0;
+  for (const ln of lines) {
+    const s = plainSentence(ln);
+    if (!s) continue;
+    if (!checksumOk(s)) bad++;
+    plain.push(s);
+  }
+  if (!clock) {
+    const n = {};
+    for (const s of plain) if (/^\$..(RMC|GGA),/.test(s) && timeOf(s) != null) n[s.slice(1, 6)] = (n[s.slice(1, 6)] ?? 0) + 1;
+    const pick = (type) => Object.entries(n).filter(([k]) => k.endsWith(type)).sort((a, b) => b[1] - a[1])[0]?.[0];
+    clock = pick("RMC") ?? pick("GGA") ?? null;
+  }
+  const steps = [];
+  let t0 = null, day = 0, last = null;
+  for (const s of plain) {
+    const isClock = clock && s.startsWith(`$${clock},`) ? timeOf(s) : null;
+    if (isClock != null) {
+      let t = isClock + day;
+      if (last != null && t < last - 43_200) { day += 86_400; t += 86_400; } // past midnight
+      if (t0 == null) t0 = t;
+      if (last == null && steps.length) last = t; // sentences before the first fix: the first step
+      else if (last == null || t > last + 0.05) { steps.push({ t: t - t0, lines: [] }); last = t; }
+    }
+    if (!steps.length) steps.push({ t: 0, lines: [] });
+    steps.at(-1).lines.push(s);
+  }
+  return { steps, clock, bad, sentences: plain.length };
+}
+
+/** The Windows file chooser, for play with no file named: the path chosen, or null if cancelled. */
+function chooseFile() {
+  if (process.platform !== "win32") throw new Error("play needs the .nmea file (the file chooser is Windows only)");
+  const ps = [
+    "[Console]::OutputEncoding = [Text.Encoding]::UTF8",
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "$d = New-Object System.Windows.Forms.OpenFileDialog",
+    "$d.Title = 'Choose an NMEA log to play'",
+    "$d.Filter = 'NMEA logs (*.nmea;*.txt;*.log;*.n0183)|*.nmea;*.txt;*.log;*.n0183|All files (*.*)|*.*'",
+    "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $d.FileName }",
+  ].join("; ");
+  const out = execFileSync("powershell.exe", ["-NoProfile", "-STA", "-Command", ps], { encoding: "utf8" }).trim();
+  return out || null;
+}
+
 function play(args) {
-  const file = args._[0];
-  if (!file) throw new Error("play needs the .nmea file");
+  const file = args._[0] ?? chooseFile();
+  if (!file) { console.log("No file chosen."); return; }
   const rate = Math.max(0.1, Number(args.rate ?? 1));
-  const all = fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);
-  // one group a second: each starts at its RMC
-  const groups = [];
-  for (const ln of all) { if (/^\$..RMC,/.test(ln) || !groups.length) groups.push([]); groups.at(-1).push(ln); }
-  let k = 0;
-  const hasSky = all.some((ln) => /^\$..GSV,/.test(ln));
-  const hasRudder = all.some((ln) => /^\$..RSA,/.test(ln));
+  const maxGap = Math.max(0.1, Number(args["max-gap"] ?? 5)); // seconds of the log
+  const asIs = !!args["as-is"];
+  const { steps: all, clock, bad, sentences } = timeline(fs.readFileSync(file, "utf8").split(/\r?\n/), { clock: typeof args.clock === "string" ? args.clock.toUpperCase() : undefined });
+  const steps = args["skip-bad"] ? all.map((g) => ({ ...g, lines: g.lines.filter(checksumOk) })) : all;
+  if (!steps.length) throw new Error(`${file}: no NMEA sentences found`);
+  const lines = steps.flatMap((g) => g.lines);
+  const hasSky = lines.some((ln) => /^\$..GSV,/.test(ln));
+  const hasRudder = lines.some((ln) => /^\$..RSA,/.test(ln));
   let lastHdt = null;
-  if (args.from) { const [h, m = 0] = String(args.from).split(":").map(Number); k = Math.min(groups.length - 1, h * 3600 + m * 60); }
+  let k = 0;
+  if (args.from) {
+    const [h, m = 0, s = 0] = String(args.from).split(":").map(Number);
+    const want = h * 3600 + m * 60 + s;
+    k = Math.max(0, steps.findIndex((g) => g.t >= want));
+    if (steps[k].t < want) k = steps.length - 1;
+  }
   const restamp = (ln, now) => {
     // a DSC call's time (field 7, hhmm UTC) follows the clock too, unless it is 8888 (not known)
     const dsc = /^\$(..DSC,)([^*]*)\*/.exec(ln);
@@ -472,11 +565,13 @@ function play(args) {
       if (/^\d{4}$/.test(f[6] ?? "") && f[6] !== "8888") f[6] = `${pad(now.getUTCHours(), 2)}${pad(now.getUTCMinutes(), 2)}`;
       return sentence(dsc[1] + f.join(","));
     }
-    const m = /^\$(..(RMC|GGA),)([^*]*)\*/.exec(ln);
+    const m = /^\$(..(RMC|GGA|GLL|ZDA),)([^*]*)\*/.exec(ln);
     if (!m) return ln;
     const f = m[3].split(",");
-    f[0] = hms(now);
-    if (m[2] === "RMC") f[8] = dmy(now);
+    if (m[2] === "GLL") { if (f[4]) f[4] = hms(now); }
+    else if (f[0]) f[0] = hms(now);
+    if (m[2] === "RMC" && f[8]) f[8] = dmy(now);
+    if (m[2] === "ZDA") { f[1] = pad(now.getUTCDate(), 2); f[2] = pad(now.getUTCMonth() + 1, 2); f[3] = String(now.getUTCFullYear()); }
     return sentence(m[1] + f.join(","));
   };
   let send, where;
@@ -492,15 +587,18 @@ function play(args) {
     send = (text) => sock.send(text, Number(port), host);
     where = `UDP to ${host}:${port} (in TweedPlot: UDP listener, ${host}:${port})`;
   }
-  console.log(`${path.basename(file)}: ${groups.length} seconds (${(groups.length / 3600).toFixed(1)} h), from ${pad(Math.floor(k / 3600), 2)}:${pad(Math.floor((k % 3600) / 60), 2)}, ${rate}× speed\n${where}\nCtrl+C stops.`);
+  const span = steps.at(-1).t;
+  const clockNote = clock ? `timed by ${clock}` : "no RMC or GGA with a time: one step a second";
+  const badNote = bad ? `, ${bad} with a wrong checksum${args["skip-bad"] ? " (left out)" : ""}` : "";
+  console.log(`${path.basename(file)}: ${sentences} sentences${badNote}, ${steps.length} steps over ${(span / 3600).toFixed(2)} h, ${clockNote}\nfrom ${pad(Math.floor(steps[k].t / 3600), 2)}:${pad(Math.floor((steps[k].t % 3600) / 60), 2)}, ${rate}× speed${asIs ? ", as it is" : ""}\n${where}\nCtrl+C stops.`);
   const tick = () => {
-    if (k >= groups.length) { if (args.loop) k = 0; else { console.log("\nEnd of the passage."); process.exit(0); } }
+    if (k >= steps.length) { if (args.loop) k = 0; else { console.log("\nEnd of the log."); process.exit(0); } }
     const now = new Date();
-    let g = args["keep-time"] ? groups[k] : groups[k].map((ln) => restamp(ln, now));
-    if (!hasSky) g = [...g, ...skySentences(now)];
+    let g = args["keep-time"] ? steps[k].lines : steps[k].lines.map((ln) => restamp(ln, now));
+    if (!asIs && !hasSky) g = [...g, ...skySentences(now)];
     // a rudder angle (RSA) from the turn, when the file has none: about 4° of rudder per degree a
     // second of turn, with a little steering noise, ±35° at most
-    if (!hasRudder) {
+    if (!asIs && !hasRudder) {
       const hdt = g.map((ln) => /^\$..HDT,([\d.]+)/.exec(ln)?.[1]).find(Boolean);
       if (hdt != null) {
         const h = Number(hdt);
@@ -510,14 +608,21 @@ function play(args) {
         g = [...g, sentence(`IIRSA,${rud.toFixed(1)},A,,V`)];
       }
     }
-    send(g.join("\r\n") + "\r\n");
-    if (k % 60 === 0) {
-      const f = g[0].split(",");
-      process.stdout.write(`\r${pad(Math.floor(k / 3600), 2)}:${pad(Math.floor((k % 3600) / 60), 2)}  ${f[3]}${f[4]} ${f[5]}${f[6]}  ${f[7]} kn  ${f[8]}°T   `);
+    if (g.length) send(g.join("\r\n") + "\r\n");
+    const t = steps[k].t;
+    if (Math.floor(t / 60) !== Math.floor((steps[k - 1]?.t ?? -60) / 60)) {
+      const rmc = g.find((ln) => /^\$..RMC,/.test(ln));
+      const f = rmc ? rmc.split(",") : [];
+      process.stdout.write(`\r${pad(Math.floor(t / 3600), 2)}:${pad(Math.floor((t % 3600) / 60), 2)}  ${rmc ? `${f[3]}${f[4]} ${f[5]}${f[6]}  ${f[7]} kn  ${f[8]}°T` : ""}   `);
     }
+    // the next step after the log's own interval (a second when there is no clock), a long gap
+    // in the log cut to --max-gap
+    const next = steps[k + 1];
+    const dt = !clock ? 1 : next ? Math.min(maxGap, Math.max(0, next.t - t)) : 1;
     k++;
+    setTimeout(tick, (dt * 1000) / rate);
   };
-  setInterval(tick, 1000 / rate);
+  tick();
 }
 
 // ---------- satellites (GSV, GSA) ----------
@@ -572,6 +677,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     else if (cmd === "distress") distress(parse(rest));
     else if (cmd === "equipment") equipment(parse(rest));
     else if (cmd === "listen") listen(parse(rest));
-    else console.log("node nmea-sim.mjs make [route.json | route.gpx] [--out file.nmea] [--speed 7.5] [--start 2026-11-14T18:00:00Z] [--no-ais]\nnode nmea-sim.mjs distress [--out distress-test.nmea]\nnode nmea-sim.mjs equipment [--out equipment-test.nmea]\nnode nmea-sim.mjs listen [--port 10111]\nnode nmea-sim.mjs play file.nmea [--udp 127.0.0.1:10110 | --tcp 10110] [--from hh:mm] [--rate 1] [--loop] [--keep-time]");
+    else console.log("node nmea-sim.mjs make [route.json | route.gpx] [--out file.nmea] [--speed 7.5] [--start 2026-11-14T18:00:00Z] [--no-ais]\nnode nmea-sim.mjs distress [--out distress-test.nmea]\nnode nmea-sim.mjs equipment [--out equipment-test.nmea]\nnode nmea-sim.mjs listen [--port 10111]\nnode nmea-sim.mjs play [file.nmea] [--udp 127.0.0.1:10110 | --tcp 10110] [--from hh:mm] [--rate 1] [--loop] [--keep-time] [--as-is] [--clock GPRMC] [--max-gap 5] [--skip-bad]");
   } catch (e) { console.error(String(e.message || e)); process.exit(1); }
 }

@@ -74,7 +74,28 @@ node tools/nmea-sim/nmea-sim.mjs listen --port 10111
 
 - `make [route.json | route.gpx] [--out file.nmea] [--speed 7.5] [--start 2026-11-14T18:00:00Z] [--no-ais]`. A route file is a list of waypoints, each with `name`, `lat`, `lon` and, optionally, `depth` (m), `twd` and `tws` (true wind, °T and kn) and `set` and `drift` (the stream, °T and kn): see `nelson-wellington.json`. A GPX route exported from TweedPlot works too. `make` prints when the boat reaches each waypoint.
 - `play file.nmea [--udp host:port | --tcp port] [--from hh:mm] [--rate 1] [--loop] [--keep-time]`. `--from 03:50` starts 3 h 50 min in (a few minutes before French Pass). `--rate 10` plays ten seconds of the passage each second. The times in the file are replaced by the computer's clock unless `--keep-time` is given, so tides, weather and history plots are for now.
+- `play` takes recorded logs too, not just the files `make` writes. See below.
 
 `nelson-wellington.gpx` is the same route for the Library (Library menu › Import…), to have it as the route being sailed.
 
 The waypoints were checked against TweedPlot's bundled land outline, which is coarse: **check the two French Pass waypoints on the chart** before relying on them for a picture, and move them in the JSON if the track cuts a corner.
+
+## Playing a recorded log
+
+```
+node tools/nmea-sim/nmea-sim.mjs play --as-is
+```
+
+With no file named, a file chooser opens (Windows) to pick the log. Or name it: `play "C:\Logs\reef-entry.nmea" --as-is` (in PowerShell, drag the file onto the window to paste its path).
+
+Any text file of NMEA 0183 plays, including a log from a boat with several sources whose sentences arrived out of order (the kind GPSGate rejects because time seems to run backwards):
+
+- **Anything before each sentence is dropped**: time stamps, source names, NMEA 4 tag blocks (`\s:gps2*hh\`). Lines with no sentence are skipped.
+- **One source sets the pace.** The RMC sent most often (else the GGA) is the clock, and a new step starts each time its time moves on. Every other sentence is sent with the step it arrived in, whatever time it carries, so a second GPS a second behind, or a late duplicate, never sends time backwards. `--clock GNRMC` picks the clock source by hand. Midnight is crossed.
+- **It plays at the pace it was logged**, the clock's interval between steps; a gap longer than `--max-gap` seconds (5) is cut to that. A file with no RMC or GGA plays a line group a second.
+- **`--as-is`** sends only what is in the file: no invented satellites (GSV, GSA) or rudder angle (RSA). Use it for real logs.
+- **The times are still replaced by the computer's clock** (RMC, GGA, GLL, ZDA and DSC calls; `--keep-time` leaves them), so TweedPlot sees the passage happening now. The other sources' RMC and GGA get the same time, so they agree with each other.
+- Sentences with a wrong checksum are counted and sent as they are (TweedPlot counts them as invalid); `--skip-bad` leaves them out.
+- `--from hh:mm[:ss]` is the time into the log, as for the simulated passage.
+
+`node --test tools/nmea-sim/nmea-sim.test.mjs` tests the log reading.
