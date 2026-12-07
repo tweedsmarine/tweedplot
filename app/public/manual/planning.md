@@ -49,7 +49,7 @@ Start from the deepest point of the boat and add allowances for everything that 
 
 Set the result as TweedPlot's **safety contour** and **safety depth** (the IHO recommends the same value for both). Where the chart has no contour at that depth, the next deeper one is drawn bold. The routing will not go shallower, and the chart shades the water inside the safety contour darker so it stands out. With four depth shades, the **shallow contour** (usually the draft) and the **deep contour** (often twice the draft) split the water further. **Chart › Safety › Work out from the draft** does the sum for you from the draft, squat, under-keel clearance and any tide you count on.
 
-![Chart › Safety at French Pass: four depth shades with contours at 2, 5 and 10 m, a safety depth of 5 m, the shallow water pattern and contour labels, and the note that with a 2 m draft the 5 m safety contour leaves 3.0 m under the keel at chart datum](img/33-chart-safety.jpg)
+![Chart › Safety at French Pass: four depth shades with contours at 2, 5 and 10 m, a safety depth of 5 m, the shallow water pattern, and the note that with a 3 m draft the 5 m safety contour leaves 2.0 m under the keel at chart datum](img/33-chart-safety.jpg)
 
 **Clearing distances**
 
@@ -127,7 +127,7 @@ For a power boat or a cruise the route you draw is usually the route you take: s
 
 Press **Ruler**, click along the passage, double-click to finish, then right-click › **Save ruler as route**. The points become library marks and the route opens in Route › Plan, ready to name, adjust and save.
 
-![A ruler through French Pass towards Admiralty Bay (4.57 NM) with each leg's course and distance, beside the demo route being navigated, and the right-click menu with Save ruler as route, Show ruler as great circle, Delete ruler and Delete all rulers at the foot](img/34-ruler-route.jpg)
+![A ruler through French Pass towards Admiralty Bay (three legs, 2.95 NM) with each leg's course and distance, beside the demo route being navigated, and the right-click menu with Save ruler as route, Show ruler as great circle and Delete ruler at the foot](img/34-ruler-route.jpg)
 
 **Rounding choices**
 

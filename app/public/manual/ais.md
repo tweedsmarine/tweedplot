@@ -110,7 +110,7 @@ TweedPlot marks targets heard only over the internet: italic in the lists, "Net"
 
 ![An AIS target's info window, opened from the Targets section of the data panel: type and class, MMSI, call sign, speed and course, heading, size, position, range and bearing, CPA and TCPA, the age of the report and where it was heard, with Track and Add to own fleet; the target is bracketed on the chart, with its CPA line (0.33 NM in 28 min)](img/32-ais-info.jpg)
 
-![Targets and fleets › AIS: Show AIS targets in this view, Names and the track of the selected target with its colour, the targets heard on board, the online sources (aisstream.io with its key and Go online, Open Waters), the online area, what is shown on the chart, and Targets with Target list](img/29-ais-drawer.jpg)
+![Targets and fleets › AIS: Show AIS targets in this view, Names and the track of the selected target with its colour, the targets heard on board, the online sources (aisstream.io with a box for its key and Go online, Open Waters), the online area, what is shown on the chart, and Targets with Target list](img/29-ais-drawer.jpg)
 
 **Show AIS targets in this view**, in Targets and fleets or Chart › Layers, controls chart visibility separately for each view. Planning starts with targets hidden. Hiding them does not stop AIS reception, target lists or alarms.
 - **At night**, the Night (IHO) colours dim the targets, their lines and brackets as well as the rest of the screen, so the chart doesn't spoil your night vision (see *Colours* in the Reference tab).
