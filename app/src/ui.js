@@ -34,7 +34,8 @@ export function setupRail(map) {
     if (b) open(current === b.dataset.pane ? null : b.dataset.pane);
   });
   document.getElementById("drawer-close").onclick = () => open(null);
-  // links between drawers: <a data-goto="pane"> or data-goto="pane:tab"
+  // links between drawers: <a data-goto="pane"> or data-goto="pane:tab"; data-goto-el="id" also
+  // scrolls to that control's row in the pane and flashes it
   drawer.addEventListener("click", (e) => {
     const a = e.target.closest("[data-goto]");
     if (!a) return;
@@ -42,6 +43,17 @@ export function setupRail(map) {
     const [pane, tab] = a.dataset.goto.split(":");
     open(pane);
     if (tab) drawer.querySelector(`.pane[data-pane="${pane}"] .tabs button[data-tab="${tab}"]`)?.click();
+    const el = a.dataset.gotoEl && document.getElementById(a.dataset.gotoEl);
+    if (el) {
+      const row = el.closest(".wx-row") ?? el;
+      requestAnimationFrame(() => {
+        row.scrollIntoView({ block: "center" });
+        row.classList.remove("goto-flash");
+        void row.offsetWidth; // restart the animation
+        row.classList.add("goto-flash");
+        setTimeout(() => row.classList.remove("goto-flash"), 1700);
+      });
+    }
   });
   window.addEventListener("keydown", (e) => {
     // Esc closes the drawer only when nothing else (menus, modes, selections) wants it

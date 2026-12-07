@@ -1705,6 +1705,7 @@ html:is([data-palette^="night"], [data-palette="iho-night"]) [data-ncur="nwse"]:
 .ly-sub[hidden] { display: none; }
 .ly-group .wx-row { padding-left: 2px; }
 .ly-flash { animation: ly-flash 1.6s ease-out; }
+.goto-flash { animation: ly-flash 1.6s ease-out; } /* the row a drawer link lands on (ui.js data-goto-el) */
 @keyframes ly-flash { 0%, 40% { background: var(--alert-caution-container-background-color); } 100% { background: transparent; } }
 .ly-head .grow { flex: 1; }
 

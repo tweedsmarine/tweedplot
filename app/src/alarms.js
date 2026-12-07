@@ -11,7 +11,7 @@ import { PRIMARY } from "./role.js";
 import { distNm, bearing } from "./instruments.js";
 import { ddm } from "./navmath.js";
 import { checkShallowWater } from "./depth-watch.js";
-import { lookAheadDefaults, lookAheadPath, lookAheadRing, positionErrorM } from "./lookahead.js";
+import { lookAheadDefaults, lookAheadPath, lookAheadRing, makeTrackTurn, positionErrorM } from "./lookahead.js";
 import { mobChartImage, MOB_SVG } from "./mobsymbol.js";
 
 const KEY = "racenav.alarms";
@@ -452,6 +452,8 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
   }
   const fmtDist = (m) => (m < 1852 ? `${Math.round(m)} m` : `${(m / 1852).toFixed(1)} NM`);
   const fmtMins = (mins) => (mins < 1 ? "under a minute" : `${Math.round(mins)} min`);
+  // the rate of turn that curves the zone: damped, so helm corrections don't swing it (lookahead.js)
+  const lookTurn = makeTrackTurn();
   function lookAhead(b, v) {
     const contour = getSafetyContour() || getSafetyDepth();
     const on = s.contour && contour > 0 && b.live && b.pos && (v.sog ?? 0) > 0.5 && v.cog != null;
@@ -462,7 +464,8 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
       return;
     }
     const z = lookSize();
-    const path = lookAheadPath({ pos: b.pos, cog: v.cog, sogKn: v.sog, rot: v.rot ?? 0, shape: s.look.shape,
+    const rot = lookTurn(v);
+    const path = lookAheadPath({ pos: b.pos, cog: v.cog, sogKn: v.sog, rot, shape: s.look.shape,
       minutes: z.minutes, minDistM: z.minDistM, halfWidthM: z.halfWidthM, halfAngleDeg: z.halfAngleDeg, posErrM: positionErrorM(v) });
     const speedMpm = (v.sog * 1852) / 60;
     // the check, every 3 s (one at a time)
