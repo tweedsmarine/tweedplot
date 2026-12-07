@@ -986,6 +986,22 @@ impl ChartStore {
         }
     }
 
+    /// The world depth areas (Natural Earth, and ETOPO areas) over `bbox`: (band, the area's
+    /// depth, its rings), each area being the water deeper than its depth. The light Natural
+    /// Earth copy (band 0) only where the full one isn't there.
+    pub fn for_each_world_depth(&self, bbox: [f64; 4], mut f: impl FnMut(u8, f64, &[geom::Ring])) {
+        let has_ne = self.tables.iter().any(|t| t.kind == Kind::WorldDepth && t.band == 1);
+        for t in self.tables.iter().filter(|t| t.kind == Kind::WorldDepth && (t.band > 0 || !has_ne)) {
+            self.query(t, bbox, &["depth"], |vals, g| {
+                if let (Some(depth), Geom::Polygons(polys)) = (vals[0], g) {
+                    for p in &polys {
+                        f(t.band, depth.abs(), p);
+                    }
+                }
+            });
+        }
+    }
+
     /// Whether the charts of `band` are ENC cells (tables "<layer>_enc_b<band>") rather than LINZ
     /// charts: for a place `depth_area_at` reports with an empty table (covered, no depth area).
     pub fn band_is_enc(&self, band: u8) -> bool {

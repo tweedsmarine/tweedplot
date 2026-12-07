@@ -1,5 +1,6 @@
-// Replay a Signal K session log in place of the live data (Settings › Connections ›
-// Replay a log), with a floating bar: play/pause, speed, position, stop.
+// Replay a Signal K session log, or a plain NMEA 0183 log chosen from a file, in place of the
+// live data (Settings › Connections › Replay a log), with a floating bar: play/pause, speed,
+// position, stop.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -44,15 +45,23 @@ export function setupReplay({ onState, onProgress } = {}) {
     onState?.(on);
   }
 
-  $("replay-play").onclick = async () => {
-    const path = $("replay-log").value;
-    if (!path) return;
+  async function play(command, path) {
     try {
-      await invoke("replay_start", { path, speed: +$("rp-speed").value });
+      await invoke(command, { path, speed: +$("rp-speed").value });
       $("rp-play").textContent = "❚❚";
       show(true);
       $("replay-note").textContent = "Replaying: the bar at the top shows where you are. ✕ goes back to live data.";
     } catch (e) { $("replay-note").textContent = `Could not play it: ${e}`; }
+  }
+  $("replay-play").onclick = () => {
+    const path = $("replay-log").value;
+    if (path) play("replay_start", path);
+  };
+  // a plain NMEA 0183 log: one sentence a line, from one input or several mixed
+  $("replay-nmea").onclick = async () => {
+    let path = null;
+    try { path = await invoke("nmea_replay_pick_file"); } catch (e) { $("replay-note").textContent = `Could not open the file chooser: ${e}`; }
+    if (path) play("nmea_replay_start", path);
   };
   $("rp-play").onclick = () => {
     const paused = !(state?.paused);

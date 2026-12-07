@@ -17,6 +17,7 @@ mod live;
 mod lookahead;
 mod n2kcap;
 mod nmea;
+mod nmealog;
 mod pbathy;
 mod plugin;
 mod publications;
@@ -2221,6 +2222,9 @@ pub fn run() {
             pbathy::pbathy_status,
             pbathy::pbathy_pick_file,
             pbathy::pbathy_import,
+            pbathy::pbathy_pick_nmea,
+            pbathy::pbathy_import_nmea,
+            pbathy::pbathy_recheck_world,
             pbathy::pbathy_from_tracks,
             pbathy::pbathy_cancel,
             pbathy::pbathy_style,
@@ -2297,6 +2301,8 @@ pub fn run() {
             live::replay_start,
             live::replay_control,
             live::replay_stop,
+            live::nmea_replay_pick_file,
+            live::nmea_replay_start,
             marks_list,
             mark_save,
             mark_delete,

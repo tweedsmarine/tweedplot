@@ -623,6 +623,7 @@
         </details>
         <div class="wx-row checks"><label title="S-52 mariner option. Off: the isolated danger symbol only for dangers in water at least as deep as the safety contour (outside the safe water you'd otherwise expect). On: also for dangers in water from 0 m to the safety contour, which fills harbours and coasts with the symbol"><input id="set-shallow-dangers" type="checkbox" /> Isolated dangers in shallow water</label></div>
         <div class="wx-row checks"><label title="S-52 shallow water pattern: a grid of small diamonds over water shallower than the safety contour, for screens or light where the depth shades are hard to tell apart"><input id="set-shallow-pattern" type="checkbox" /> Shallow water pattern</label><label title="S-52 contour labels: each depth contour's depth written along it (with the other contours, in All)"><input id="set-contour-labels" type="checkbox" /> Contour labels</label></div>
+        <div class="wx-note">The look-ahead zone (anti-grounding cone) that checks the water ahead against the safety contour is set up and sized in <button type="button" class="link-btn" data-goto="alarms" data-goto-el="al-contour" title="Open Alarms at the look-ahead zone">Alarms › Look-ahead</button>.</div>
                 <div id="safe-note" class="wx-note"></div>
         <h3>Chart display</h3>
         <div class="wx-row"><label class="grow" for="set-dispcat" title="What the chart shows, as on an ECDIS. Base: land, depth areas, the safety contour and dangers (can't be reduced further). Standard: adds buoys, beacons, lights, routeing measures, restricted and caution areas. All: adds soundings, other contours, cables and pipelines, names and other detail">Display</label>
@@ -674,7 +675,9 @@
           <div id="pb-live-state" class="wx-note"></div>
           <div class="wx-row"><button id="pb-tracks" title="Add the depths logged along the library's tracks (tracks added before are skipped). Spikes (lost bottom, fish, wake) are left out">Add my tracks</button>
             <button id="pb-import" title="Import a TimeZero PBG file (.tzpbg) or XYZ text (longitude, latitude, height on each line, e.g. exported from TimeZero)">Import PBG / XYZ…</button>
+            <button id="pb-nmea" title="Take the depths from plain NMEA 0183 logs, one or many (Ctrl+A in the file chooser for every file in a folder; one sentence a line, from a logger, a terminal or OpenCPN): each depth placed at the GPS fix, reduced to chart datum with the tide at the time it was logged, and checked as tracks are">From NMEA log…</button>
             <button id="pb-again" hidden title="Import the same file again: its soundings will count twice">Import again</button>
+            <button id="pb-recheck" hidden title="Check the soundings already here against the world depths off the continental shelf, where no chart has depth areas, and leave out those well off them (a sounder that lost the bottom over deep ocean). New soundings are checked as they come in">Check offshore</button>
             <span class="grow"></span><button id="pb-del" hidden title="Delete all the own soundings (the tracks and files stay)">✕ All</button></div>
           <div class="wx-row"><label for="pb-palette">Colours</label>
             <select id="pb-palette" style="min-width:6.5em" title="Rainbow: red shallow to violet deep. Blues: as charts. Night mono and Night bands: grey ramps for the night colours (shallow brightest). Tracks coloured by Depth (own soundings colours) use these colours too"><option value="rainbow">Rainbow</option><option value="blues">Blues</option><option value="mono">Night mono</option><option value="bands">Night bands</option></select>
@@ -690,7 +693,8 @@
             <label title="Mark the soundings left out (spikes, off the chart) in magenta, at any zoom (the Own soundings layer must be on)"><input id="pb-rejected" type="checkbox" /> Show left out</label></div>
           <div class="wx-row"><label class="grow" for="pb-fill-m" title="How far from a sounding gaps are filled. Small (a few metres) shows what was sounded; larger joins neighbouring tracks into a surface for reading the ground when zoomed in. Filled areas are an estimate, not soundings">Fill up to</label>
             <input id="pb-fill-m" type="range" min="0" max="9" step="1" /><span id="pb-fill-v" class="val"></span></div>
-          <ul id="pb-sources" class="data-sets"></ul>
+          <details class="sub" id="pb-sources-box" hidden><summary id="pb-sources-sum" title="The files and tracks your own soundings came from">Added from</summary>
+            <ul id="pb-sources" class="data-sets"></ul></details>
           <div class="wx-row"><span id="pb-note" class="grow wx-note">Your own soundings, reduced to chart datum: each track says what its depths are measured below (the transducer, surface or keel), and the tide comes from LINZ (tables, and harmonic constituents for any year). TimeZero's are already reduced. More than 30 km from a LINZ port they stay below the surface. Kept on this computer only. Not for navigation.</span></div>
           <div class="data-item"><span class="dot" id="data-img-dot"></span><span class="grow"><b>Satellite images and raster charts</b>: <span id="data-img-state">—</span></span></div>
           <div class="wx-row"><span class="grow"></span><button id="img-import" type="button" title="Add charts and pictures from this computer, as files or a whole folder: KAP raster charts, GeoTIFFs, MBTiles, and PNG or JPEG pictures (with a world file they are placed; without, you calibrate them). Copied into TweedPlot's images folder, or used where they are (charts already installed for another program, or on an external drive)">Import…</button><button id="img-s2-toggle" type="button" title="Find a Sentinel-2 satellite image of the area on the screen (free, from Earth Search on AWS; uses the internet)">Satellite image…</button></div>
@@ -1301,7 +1305,8 @@
 <h3>Replay a log</h3>
         <div class="wx-row"><select id="replay-log" class="grow" title="Signal K sessions are logged while TweedPlot runs; play one back in place of the live data"></select>
           <button id="replay-play" title="Play this log in place of the live Signal K data">Replay</button></div>
-        <div id="replay-note" class="wx-note">Every Signal K session is logged. A replay drives the boat, instruments, AIS targets and alarms as if live; live data waits until it stops. Tracks are not recorded from a replay.</div>
+        <div class="wx-row"><button type="button" id="replay-nmea" class="grow" title="Play a text file of NMEA 0183 sentences (from a logger, a terminal or OpenCPN; one input or several mixed) in place of the NMEA inputs">Play an NMEA 0183 file…</button></div>
+        <div id="replay-note" class="wx-note">Every Signal K session is logged. An NMEA 0183 file plays too: one sentence a line, from one input or several; its RMC (or GGA) times it. A replay drives the boat, instruments, AIS targets and alarms as if live; live data waits until it stops. Tracks are not recorded from a replay.</div>
         <h3>Damping</h3>
         <div class="wx-row"><label class="grow" for="set-damp-motion">Heading, COG, SOG, BSP</label><select id="set-damp-motion"></select></div>
         <div class="wx-row"><label class="grow" for="set-damp-wind">Wind (AWS, AWA, TWS, TWA, TWD)</label><select id="set-damp-wind"></select></div>

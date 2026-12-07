@@ -171,6 +171,11 @@ struct SourceObservation {
     last_seen_by_group: BTreeMap<DataGroup, Instant>,
     depth_seen: BTreeMap<String, Instant>,
     position_observation: u64,
+    /// A log being played: the log time (Unix ms) each kind of data and each depth was last
+    /// heard, so that the page judges a replay's data stale by the log's clock, as it does a
+    /// Signal K replay's.
+    log_seen_by_group: BTreeMap<DataGroup, i64>,
+    log_depth_seen: BTreeMap<String, i64>,
 }
 
 #[derive(Default)]
@@ -223,6 +228,19 @@ fn clock() -> f64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// A plain NMEA 0183 log playing in place of the inputs (Settings › Connections › Replay a log):
+/// its controls. While one plays the saved inputs are stopped; they start again when it stops.
+static FILE_REPLAY: Mutex<Option<Arc<signalk::replay::Control>>> = Mutex::new(None);
+/// Whether a log plays (read on every publish, so not behind the lock above).
+static FILE_REPLAYING: AtomicBool = AtomicBool::new(false);
+/// The input a log plays through.
+const LOG_SOURCE_ID: &str = "nmea-log";
+/// The longest wait between two steps of a log, in the log's time: a gap in the recording, or a
+/// logger left running in harbour with no fix, plays through in this.
+const LOG_MAX_GAP_MS: f64 = 5000.0;
+/// Where the log being played is (Unix ms): the time of the step being fed, then where the
+/// replay has got to.
+static LOG_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 /// New navigation data since the vessel state was last published (at most 10 a second).
 static VESSEL_DIRTY: AtomicBool = AtomicBool::new(false);
 static POSITION_OBSERVATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -753,18 +771,30 @@ fn copy_group(vessel: &mut signalk::VesselState, observation: &Observation, grou
 
 fn multiplexed_vessel(hub: &Multiplexer, selected: &BTreeMap<DataGroup, Option<String>>, now: Instant) -> signalk::VesselState {
     let mut vessel = signalk::VesselState { timestamp: Some(chrono::Utc::now().to_rfc3339()), ..Default::default() };
+    // a log being played: ages and times by the log's clock (as replay_state does for Signal K)
+    let log_at = FILE_REPLAYING.load(Ordering::Relaxed).then(|| LOG_AT.load(Ordering::Relaxed));
+    vessel.replay_time_ms = log_at;
     for (group, source_id) in selected {
         let Some(source) = source_id.as_ref().and_then(|id| hub.sources.get(id)) else {
             continue;
         };
         copy_group(&mut vessel, &source.observation, *group);
-        match group {
-            DataGroup::Position => {
+        match (group, log_at) {
+            (DataGroup::Position, None) => {
                 vessel.position_observation = source.position_observation;
                 vessel.position_age_ms = source.last_seen_by_group.get(group).map(|at| now.duration_since(*at).as_millis() as u64);
             }
-            DataGroup::Depth => {
+            (DataGroup::Depth, None) => {
                 vessel.depth_age_ms = source.depth_seen.iter().map(|(field, at)| (field.clone(), now.duration_since(*at).as_millis() as u64)).collect();
+            }
+            (DataGroup::Position, Some(at)) => {
+                vessel.position_observation = source.position_observation;
+                vessel.position_received_at_ms = source.log_seen_by_group.get(group).copied();
+                vessel.position_age_ms = vessel.position_received_at_ms.map(|t| at.saturating_sub(t).max(0) as u64);
+            }
+            (DataGroup::Depth, Some(at)) => {
+                vessel.depth_received_at_ms = source.log_depth_seen.clone();
+                vessel.depth_age_ms = source.log_depth_seen.iter().map(|(field, t)| (field.clone(), at.saturating_sub(*t).max(0) as u64)).collect();
             }
             _ => {}
         }
@@ -846,8 +876,12 @@ fn publish_multiplexed(app: &tauri::AppHandle, force: bool) {
     }) {
         eprintln!("Could not publish NMEA multiplexer status: {error}");
     }
+    let replay = FILE_REPLAYING.load(Ordering::Relaxed);
     if force || changed {
-        crate::rec_vessel(app, &vessel);
+        // nothing is recorded from a log being played (the track, the voyage, soundings)
+        if !replay {
+            crate::rec_vessel(app, &vessel);
+        }
         if let Err(error) = app.emit(
             "vessel",
             serde_json::json!({
@@ -855,7 +889,7 @@ fn publish_multiplexed(app: &tauri::AppHandle, force: bool) {
                 "sourceId": "nmea-multiplexer",
                 "sourceName": "NMEA multiplexer",
                 "groupSources": group_sources,
-                "replay": false,
+                "replay": replay,
                 "v": vessel,
             }),
         ) {
@@ -871,8 +905,10 @@ fn consume_bytes(app: &tauri::AppHandle, source: &SourceConfig, generation: u64,
     for (raw, parsed) in framer.push_with_raw(bytes) {
         match parsed {
             Ok(sentence) => {
-                // the voyage's raw NMEA, when Record records it
-                crate::voyage::raw(&source.name, &sentence.raw);
+                // the voyage's raw NMEA, when Record records it (not from a log being played)
+                if !FILE_REPLAYING.load(Ordering::Relaxed) {
+                    crate::voyage::raw(&source.name, &sentence.raw);
+                }
                 let ais = matches!(sentence.formatter.as_str(), "VDM" | "VDO");
                 let (verdict, gps) = if ais { (Verdict::Use, None) } else { fix_verdict(app, source, &sentence) };
                 record_monitor_frame(source, sentence.raw.clone(), sentence.checksum_valid, None, gps, verdict == Verdict::Ignore, ais);
@@ -903,9 +939,21 @@ fn consume_bytes(app: &tauri::AppHandle, source: &SourceConfig, generation: u64,
                     let mut hub = MULTIPLEXER.lock().unwrap_or_else(|e| e.into_inner());
                     let source_observation = hub.sources.entry(source.id.clone()).or_default();
                     source_observation.observation = observation.clone();
-                    update_depth_seen(source_observation, &sentence, Instant::now());
+                    let heard = Instant::now();
+                    let log_at = FILE_REPLAYING.load(Ordering::Relaxed).then(|| LOG_AT.load(Ordering::Relaxed));
+                    update_depth_seen(source_observation, &sentence, heard);
+                    if let Some(t) = log_at {
+                        for (field, at) in &source_observation.depth_seen {
+                            if *at == heard {
+                                source_observation.log_depth_seen.insert(field.clone(), t);
+                            }
+                        }
+                    }
                     for group in sentence_groups(&sentence, observation) {
-                        source_observation.last_seen_by_group.insert(group, Instant::now());
+                        source_observation.last_seen_by_group.insert(group, heard);
+                        if let Some(t) = log_at {
+                            source_observation.log_seen_by_group.insert(group, t);
+                        }
                         if group == DataGroup::Position {
                             source_observation.position_observation = POSITION_OBSERVATION.fetch_add(1, Ordering::Relaxed);
                         }
@@ -1102,7 +1150,17 @@ pub fn nmea_capture_end(discard: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitration: ArbitrationConfig) {
+fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], arbitration: ArbitrationConfig) {
+    // while a log plays the saved inputs wait: they start again from the settings when it stops
+    let replay = FILE_REPLAY.lock().unwrap_or_else(|e| e.into_inner());
+    if replay.is_none() {
+        begin_sources(app, sources, arbitration, true);
+    }
+}
+
+/// Stop the inputs running and start `sources`. With `run` false their tasks are not started:
+/// a log being played feeds its input itself.
+fn begin_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitration: ArbitrationConfig, run: bool) {
     if arbitration.preferred_sources.is_empty() {
         if let Some(primary) = sources.iter().find(|source| source.enabled && source.use_for_navigation) {
             for group in DataGroup::ALL {
@@ -1146,7 +1204,7 @@ fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitrati
             loop {
                 interval.tick().await;
                 tick = tick.wrapping_add(1);
-                if !crate::live::is_replaying() {
+                if !crate::live::is_replaying() || FILE_REPLAYING.load(Ordering::Relaxed) {
                     if VESSEL_DIRTY.swap(false, Ordering::Relaxed) {
                         publish_multiplexed(&app, true);
                     } else if tick.is_multiple_of(FORCE_TICKS) {
@@ -1199,9 +1257,122 @@ fn start_sources(app: &tauri::AppHandle, sources: &[SourceConfig], mut arbitrati
         emit_status(app, status);
     }
     for (source, generation, stop_rx) in to_start {
-        tauri::async_runtime::spawn(run_source(app.clone(), source, generation, stop_rx));
+        if run {
+            tauri::async_runtime::spawn(run_source(app.clone(), source, generation, stop_rx));
+        }
     }
     publish_multiplexed(app, true);
+}
+
+/// Whether a plain NMEA 0183 log is playing in place of the inputs.
+pub(crate) fn file_replaying() -> bool {
+    FILE_REPLAYING.load(Ordering::Relaxed)
+}
+
+/// Read a plain NMEA 0183 log for playing, cut into steps (see nmealog).
+pub(crate) fn load_log(path: &std::path::Path) -> Result<crate::nmealog::Log, String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let log = crate::nmealog::timeline(text.lines(), None, chrono::Utc::now().date_naive());
+    if log.sentences == 0 {
+        return Err("there are no NMEA 0183 sentences in it".into());
+    }
+    if log.clock.is_none() {
+        return Err("it has no RMC or GGA sentences with a time, so there is nothing to time it by".into());
+    }
+    Ok(log)
+}
+
+/// Take the inputs for a log about to be played (before `play_log` starts on its own thread): from
+/// now on the saved inputs wait, and a log that was playing gives way.
+pub(crate) fn claim_log(ctl: &Arc<signalk::replay::Control>) {
+    *FILE_REPLAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctl.clone());
+    FILE_REPLAYING.store(true, Ordering::Relaxed);
+}
+
+/// Play a log (from `load_log`, after `claim_log`) through the same path as live NMEA data, in
+/// place of the saved inputs, paced by `ctl` (pause, speed, seek, stop; where it is goes in
+/// `ctl.at`, Unix ms). Blocks until the log ends, is stopped or another takes over (run it on its
+/// own thread); the saved inputs then start again.
+pub(crate) fn play_log(app: &tauri::AppHandle, name: &str, log: crate::nmealog::Log, ctl: Arc<signalk::replay::Control>) {
+    let steps = log.steps;
+    let (Some(first), Some(last)) = (steps.first().map(|s| s.ms), steps.last().map(|s| s.ms)) else { return };
+    *ctl.span.lock().unwrap_or_else(|e| e.into_inner()) = (first, last);
+    ctl.at.store(first, Ordering::Relaxed);
+    LOG_AT.store(first, Ordering::Relaxed);
+    let source = SourceConfig {
+        id: LOG_SOURCE_ID.into(),
+        name: format!("Log: {name}"),
+        enabled: true,
+        use_for_navigation: true,
+        transport: SourceTransport::Udp { bind_address: String::new(), send_to: None },
+        gps_stream: None,
+        n2k_sources: BTreeMap::new(),
+    };
+    let ours = |replay: Option<&Arc<signalk::replay::Control>>| replay.is_some_and(|c| Arc::ptr_eq(c, &ctl));
+    // the log's input, (re)started at the start and after a seek, so that the GPS streams and the
+    // data begin afresh instead of taking an earlier time as out of order
+    let restart = || -> Option<u64> {
+        let replay = FILE_REPLAY.lock().unwrap_or_else(|e| e.into_inner());
+        if !ours(replay.as_ref()) {
+            return None;
+        }
+        begin_sources(app, std::slice::from_ref(&source), ArbitrationConfig::default(), false);
+        let generation = STATUSES.lock().unwrap_or_else(|e| e.into_inner()).get(LOG_SOURCE_ID).map(|s| s.generation)?;
+        update_status(app, LOG_SOURCE_ID, generation, Some("connected"), Some(format!("Playing {name}")), false, None);
+        Some(generation)
+    };
+    if let Some(mut generation) = restart() {
+        let mut framer = Framer::default();
+        let mut observation = Observation::default();
+        let mut i = 0usize;
+        let mut at = first as f64; // log time, ms
+        let mut wall = Instant::now();
+        while i < steps.len() && !ctl.stop.load(Ordering::Relaxed) {
+            let seek = ctl.seek.swap(i64::MIN, Ordering::Relaxed);
+            if seek != i64::MIN {
+                i = steps.partition_point(|s| s.ms < seek).min(steps.len() - 1);
+                at = steps[i].ms as f64;
+                let Some(g) = restart() else { break };
+                generation = g;
+                framer = Framer::default();
+                observation = Observation::default();
+            }
+            let now = Instant::now();
+            if !ctl.paused.load(Ordering::Relaxed) {
+                let speed = f64::from(ctl.speed.load(Ordering::Relaxed).max(1)) / 100.0;
+                at += now.duration_since(wall).as_secs_f64() * 1000.0 * speed;
+                at = at.max(steps[i].ms as f64 - LOG_MAX_GAP_MS);
+            }
+            wall = now;
+            while i < steps.len() && steps[i].ms as f64 <= at {
+                LOG_AT.store(steps[i].ms, Ordering::Relaxed);
+                for line in &steps[i].lines {
+                    consume_bytes(app, &source, generation, &mut framer, &mut observation, format!("{line}\r\n").as_bytes());
+                }
+                i += 1;
+            }
+            ctl.at.store((at as i64).clamp(first, last), Ordering::Relaxed);
+            LOG_AT.store((at as i64).clamp(first, last), Ordering::Relaxed);
+            if !is_current(LOG_SOURCE_ID, generation) {
+                break; // another log has taken over
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    // the saved inputs again, unless another log has taken over
+    let mut replay = FILE_REPLAY.lock().unwrap_or_else(|e| e.into_inner());
+    if ours(replay.as_ref()) {
+        *replay = None;
+        FILE_REPLAYING.store(false, Ordering::Relaxed);
+        match crate::settings::settings_get(app.clone()) {
+            Ok(settings) => begin_sources(app, &settings.nmea_sources, settings.nmea_arbitration, true),
+            Err(error) => {
+                eprintln!("Could not load saved NMEA sources after the replay: {error}");
+                begin_sources(app, &[], ArbitrationConfig::default(), true);
+            }
+        }
+    }
 }
 
 pub(crate) fn navigation_source_id() -> Option<String> {
@@ -1786,6 +1957,7 @@ mod tests {
             last_seen_by_group: BTreeMap::from([(DataGroup::Position, now)]),
             depth_seen: BTreeMap::new(),
             position_observation: 1,
+            ..Default::default()
         }
     }
 

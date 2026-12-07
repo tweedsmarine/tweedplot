@@ -1,6 +1,6 @@
 //! Live data in the app: the Signal K client, AIS targets (Signal K and the
-//! aisstream.io feed, merged), and replaying a session log in place of the
-//! live stream.
+//! aisstream.io feed, merged), and replaying a session log (or a plain NMEA 0183 log,
+//! played through nmea.rs) in place of the live stream.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -24,7 +24,8 @@ fn with_targets<R>(f: impl FnOnce(&mut ais::Targets) -> R) -> R {
 
 /// An AIS target heard over NMEA 0183 (an AIS receiver on a serial or network port).
 pub(crate) fn merge_ais(u: ais::Update) {
-    if !is_replaying() {
+    // while a replay plays only the targets in it: from an NMEA 0183 log, they come this way
+    if !is_replaying() || crate::nmea::file_replaying() {
         with_targets(|t| t.merge(u, now_s()));
     }
 }
@@ -245,6 +246,54 @@ pub fn replay_start(app: tauri::AppHandle, path: String, speed: Option<f64>) -> 
             with_targets(|t| t.clear());
             let _ = h2.emit("ais", serde_json::json!({ "reset": true, "targets": [], "gone": [] }));
             let _ = h2.emit("replay-end", serde_json::json!({ "error": r.err().map(|e| e.to_string()) }));
+        }
+    });
+    Ok(())
+}
+
+/// Choose a plain NMEA 0183 log to play (Settings › Connections › Replay a log).
+#[tauri::command]
+pub async fn nmea_replay_pick_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Choose an NMEA 0183 log to play")
+        .add_filter("NMEA 0183 logs", &["nmea", "txt", "log", "n0183", "nma"])
+        .add_filter("All files", &["*"])
+        .blocking_pick_file();
+    let Some(p) = picked else { return Ok(None) };
+    Ok(Some(p.into_path().map_err(|e| e.to_string())?.to_string_lossy().into_owned()))
+}
+
+/// Play a plain NMEA 0183 log (one sentence a line, from one input or several mixed) in place of
+/// the NMEA inputs, through the same path as their live data; live Signal K and the online AIS
+/// wait too. The replay bar controls it as it does a Signal K log.
+#[tauri::command(async)]
+pub fn nmea_replay_start(app: tauri::AppHandle, path: String, speed: Option<f64>) -> Result<(), String> {
+    let p = std::path::PathBuf::from(&path);
+    if !p.is_file() {
+        return Err(format!("{path}: not found"));
+    }
+    let log = crate::nmea::load_log(&p)?;
+    replay_stop(app.clone());
+    let ctl = Arc::new(signalk::replay::Control::default());
+    ctl.speed.store((speed.unwrap_or(1.0).clamp(0.1, 1000.0) * 100.0) as u32, Ordering::Relaxed);
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    crate::nmea::claim_log(&ctl);
+    *REPLAY.lock().unwrap_or_else(|e| e.into_inner()) = Some((ctl.clone(), name.clone()));
+    with_targets(|t| t.clear());
+    let _ = app.emit("ais", serde_json::json!({ "reset": true, "targets": [], "gone": [] }));
+    std::thread::spawn(move || {
+        crate::nmea::play_log(&app, &name, log, ctl.clone());
+        // ended by itself (not stopped or replaced by another replay): back to live
+        let mut g = REPLAY.lock().unwrap_or_else(|e| e.into_inner());
+        if g.as_ref().is_some_and(|(c, _)| Arc::ptr_eq(c, &ctl)) {
+            *g = None;
+            drop(g);
+            with_targets(|t| t.clear());
+            let _ = app.emit("ais", serde_json::json!({ "reset": true, "targets": [], "gone": [] }));
+            let _ = app.emit("replay-end", serde_json::json!({ "error": null }));
         }
     });
     Ok(())

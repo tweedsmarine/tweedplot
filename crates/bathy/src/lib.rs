@@ -767,6 +767,75 @@ impl Store {
         Ok(moved)
     }
 
+    /// Check the soundings already in the seabed again, against `range` (the depth range at a
+    /// place, m positive down, as the chart checks take it; None: nothing to check against
+    /// there): a cell well off it ([`check::off_chart`]) moves to the left-out soundings,
+    /// marked too shallow or too deep, and the coarser levels are rebuilt. For a check added
+    /// after soundings went in (the world depths off the shelf). Returns (cells, soundings)
+    /// moved.
+    pub fn recheck(
+        &self,
+        range: &dyn Fn(f64, f64) -> Option<(f32, f32)>,
+        progress: &mut dyn FnMut(&str, usize, usize),
+        cancel: &AtomicBool,
+    ) -> Result<(i64, i64)> {
+        let keys: Vec<(u32, u32)> = {
+            let db = self.db();
+            let mut q = db.prepare("SELECT ty, tx FROM tiles WHERE l = ?1 ORDER BY ty, tx")?;
+            let k = q.query_map([MAX_LEVEL], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
+            k
+        };
+        let mut w = self.writer("", "", 0)?;
+        let (mut cells, mut moved) = (0i64, 0i64);
+        let mut d = Dense::new();
+        for (i, &(ty, tx)) in keys.iter().enumerate() {
+            if i % 256 == 0 {
+                if cancel.load(Ordering::Relaxed) {
+                    let _ = w.conn.execute_batch("ROLLBACK");
+                    return Err(Error::Cancelled);
+                }
+                progress("Checking the soundings", i, keys.len());
+            }
+            let Some(b) = w.read_in(SEABED, (MAX_LEVEL, ty, tx))? else { continue };
+            d.0.fill(Cell::default());
+            decode(&b, |x, y, c| d.0[y * TILE + x] = c)?;
+            let mut changed = false;
+            for (k, c) in d.0.iter_mut().enumerate() {
+                if c.n == 0 {
+                    continue;
+                }
+                let (cx, cy) = (tx * TILE as u32 + (k % TILE) as u32, ty * TILE as u32 + (k / TILE) as u32);
+                let (lon, lat) = cell_centre(cx, cy, MAX_LEVEL);
+                let depth = -(c.mean as f64);
+                let Some(r) = range(lon, lat) else { continue };
+                if !check::off_chart(depth, r) {
+                    continue;
+                }
+                let why = if depth < r.0 as f64 { WHY_SHALLOW } else { WHY_DEEP };
+                let mut left = *c;
+                left.src = (left.src & SRC_BITS) | why;
+                w.reject_cell(cx, cy, left);
+                cells += 1;
+                moved += c.n as i64;
+                *c = Cell::default();
+                changed = true;
+            }
+            if changed {
+                let (n, blob) = encode(&d);
+                w.write_in(SEABED, (MAX_LEVEL, ty, tx), n, &blob)?;
+                w.dirty.insert((ty, tx));
+            }
+        }
+        progress("Checking the soundings", keys.len(), keys.len());
+        if cells == 0 {
+            let _ = w.conn.execute_batch("ROLLBACK");
+            return Ok((0, 0));
+        }
+        w.finish(progress, cancel)?;
+        self.changed();
+        Ok((cells, moved))
+    }
+
     /// A setting kept in the store (`meta` table).
     pub fn meta(&self, k: &str) -> Option<String> {
         self.db().query_row("SELECT v FROM meta WHERE k = ?1", [k], |r| r.get(0)).optional().ok().flatten().flatten()
@@ -1277,6 +1346,36 @@ mod tests {
         assert!((a.mean - mean).abs() < 1e-5);
         assert!((a.spread() - var.sqrt()).abs() < 1e-4);
         assert_eq!((a.newest, a.src), (20, SRC_OWN | SRC_PBG));
+    }
+
+    #[test]
+    fn recheck_moves_soundings_off_the_reference() {
+        let dir = std::env::temp_dir().join(format!("bathy-recheck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = Store::open(&dir.join("bathy.sqlite")).unwrap();
+        let mut w = s.writer("own", "t", 0).unwrap();
+        // deep ocean (east of 179°) read as 300 m by a sounder that lost the bottom, and the
+        // shelf (west of it) at 80 m, which the reference has no say over
+        for i in 0..100 {
+            w.add(178.5 + i as f64 * 0.01, -43.5, if i < 50 { -80.0 } else { -300.0 }, 1, SRC_OWN).unwrap();
+        }
+        w.finish(&mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        let before = s.info().unwrap().cells;
+        let range = |lon: f64, _lat: f64| (lon > 178.995).then_some((2000.0f32 * 0.6, f32::INFINITY));
+        let (cells, moved) = s.recheck(&range, &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!((cells, moved), (50, 50));
+        let info = s.info().unwrap();
+        assert_eq!(info.cells, before - 50);
+        assert_eq!(info.rejected, 50);
+        assert!(s.sounding_at(179.3, -43.5).is_none(), "taken out of the seabed");
+        assert!(s.left_out_at(179.3, -43.5).is_some_and(|x| x.src & WHY_SHALLOW != 0), "kept as left out, too shallow");
+        assert!(s.sounding_at(178.6, -43.5).is_some(), "the shelf stays");
+        // the coarser levels lost them too: only the shelf's 80 m over the whole line
+        let r = s.depth_range([178.0, -44.0, 180.0, -43.0]).unwrap();
+        assert!(r.1 < 100.0, "{r:?}");
+        // a second time finds nothing
+        assert_eq!(s.recheck(&range, &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap(), (0, 0));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -154,6 +154,9 @@ export function setupPbathy(map, { ui } = {}) {
   // check soundings against the chart's depth areas (on unless turned off)
   const CHECK = "racenav.pbathy.check";
   $("pb-check").checked = localStorage.getItem(CHECK) !== "0";
+  // the list of what the soundings came from: closed unless opened (it grows long), and only
+  // built while open
+  $("pb-sources-box").ontoggle = () => { if ($("pb-sources-box").open) refresh(); };
   $("pb-check").onchange = (e) => { try { localStorage.setItem(CHECK, e.target.checked ? "1" : "0"); } catch { /* ignore */ } };
   const check = () => $("pb-check").checked;
   // the value while dragging; the tiles are drawn again on release
@@ -192,12 +195,25 @@ export function setupPbathy(map, { ui } = {}) {
     $("pb-state").textContent = i.cells > 0 ? `${fmt(i.cells)} cells (about 2 m), ${fmtMB(i.bytes)}${i.rejected ? `, ${fmt(i.rejected)} soundings left out` : ""}` : "empty";
     $("pb-zoom").hidden = !i.bounds;
     $("pb-del").hidden = !(i.cells > 0);
+    $("pb-recheck").hidden = !(i.cells > 0);
+    // what they came from: one line counting each kind, the full list (newest first) folded away
+    const box = $("pb-sources-box");
+    box.hidden = !i.sources.length;
+    const kinds = new Map();
+    let total = 0;
+    for (const s of i.sources) {
+      kinds.set(s.kind, (kinds.get(s.kind) || 0) + 1);
+      total += s.soundings;
+    }
+    $("pb-sources-sum").textContent = `Added from ${[...kinds].map(([k, n]) => `${fmt(n)} × ${k}`).join(", ")} · ${fmt(total)} soundings`;
     const ul = $("pb-sources");
     ul.innerHTML = "";
-    for (const s of i.sources) {
-      const li = document.createElement("li");
-      li.textContent = `${s.kind}: ${s.name} · ${fmt(s.soundings)} soundings${s.rejected ? ` (${fmt(s.rejected)} left out)` : ""} · ${new Date(s.added * 1000).toLocaleDateString()}`;
-      ul.append(li);
+    if (box.open) {
+      for (const s of [...i.sources].sort((a, b) => b.added - a.added)) {
+        const li = document.createElement("li");
+        li.textContent = `${s.kind}: ${s.name} · ${fmt(s.soundings)} soundings${s.rejected ? ` (${fmt(s.rejected)} left out)` : ""} · ${new Date(s.added * 1000).toLocaleDateString()}`;
+        ul.append(li);
+      }
     }
     // the area with nearly all of them (strays left out), and the layer turned on
     $("pb-zoom").onclick = () => {
@@ -209,18 +225,19 @@ export function setupPbathy(map, { ui } = {}) {
 
   const startJob = (title) => {
     job = activity.start(title, { cancel: () => invoke("pbathy_cancel").catch(() => {}) });
-    for (const b of ["pb-import", "pb-tracks", "pb-del"]) $(b).disabled = true;
+    for (const b of ["pb-import", "pb-nmea", "pb-tracks", "pb-recheck", "pb-del"]) $(b).disabled = true;
   };
   const endJob = () => {
     job = null;
-    for (const b of ["pb-import", "pb-tracks", "pb-del"]) $(b).disabled = false;
+    for (const b of ["pb-import", "pb-nmea", "pb-tracks", "pb-recheck", "pb-del"]) $(b).disabled = false;
     refresh();
     reload();
   };
   listen("pbathy-progress", (e) => {
     const p = e.payload || {};
-    job?.progress(p.stage, p.done, p.total);
-    note(p.total ? `${p.stage}: ${fmt(p.done)} of ${fmt(p.total)}` : `${p.stage}…`);
+    const stage = batch ? `${batch} · ${p.stage}` : p.stage;
+    job?.progress(stage, p.done, p.total);
+    note(p.total ? `${stage}: ${fmt(p.done)} of ${fmt(p.total)}` : `${stage}…`);
   });
 
   $("pb-import").onclick = async () => {
@@ -254,6 +271,76 @@ export function setupPbathy(map, { ui } = {}) {
     run(false);
   };
 
+  // soundings from plain NMEA 0183 logs (one or many, e.g. every file in a folder): each depth
+  // placed at the GPS fix, reduced with the tide at the time it was logged
+  let batch = "";
+  $("pb-nmea").onclick = async () => {
+    const paths = await invoke("pbathy_pick_nmea").catch(() => null);
+    if (!paths?.length) return;
+    const many = paths.length > 1;
+    const nameOf = (p) => p.split(/[\\/]/).pop();
+    const one = (r) => {
+      const when = r.first != null ? ` (${new Date(r.first * 1000).toLocaleString()} to ${new Date(r.last * 1000).toLocaleTimeString()})` : "";
+      let t = `${r.name}: ${fmt(r.depths)} depths from ${r.sentence}${when}, ${fmt(r.added)} soundings added`;
+      const c = r.counts || {};
+      t += r.checked ? `. Left out: ${fmt(c.spikes ?? 0)} spikes${c.echoes ? `, ${fmt(c.echoes)} second echoes` : ""}, ${fmt(c.off_chart ?? 0)} well off the charted depth${r.world ? " (or, off the shelf, the world depths)" : ""}${c.in_runs ? ` and ${fmt(c.in_runs)} more in ${fmt(c.runs)} runs mostly off it` : ""}`
+        + (r.back ? `; ${fmt(r.back)} put back where the soundings beside them agree` : "")
+        : `. Left out: ${fmt(r.rejected)} spikes${check() ? " (not checked against the chart: no chart depth areas are open)" : ""}`;
+      t += ".";
+      if (r.too_fast) t += ` ${fmt(r.too_fast)} taken above ${r.max_sog} kn not used (the live soundings' limit).`;
+      if (r.no_fix) t += ` ${fmt(r.no_fix)} had no position fix within 3 s.`;
+      const parts = [
+        r.reduced && `${fmt(r.reduced)} reduced to chart datum with the tide at the time`,
+        r.no_tide && `${fmt(r.no_tide)} kept below the surface: ${r.tides ? "no LINZ port within 30 km, or no tide data for the time" : "no tide data (Weather and tides › Tides › Download)"}`,
+      ].filter(Boolean);
+      if (parts.length) t += ` Depths: ${parts.join("; ")}.`;
+      return t;
+    };
+    const run = async (list, again) => {
+      startJob(many ? `Soundings from ${fmt(list.length)} NMEA logs` : `Soundings from ${nameOf(list[0])}`);
+      const sum = { files: 0, added: 0, reduced: 0, no_tide: 0, before: [], failed: [] };
+      let last = null, stopped = false;
+      for (const [i, path] of list.entries()) {
+        const name = nameOf(path);
+        batch = many ? `${name} (${i + 1} of ${list.length})` : "";
+        try {
+          const r = await invoke("pbathy_import_nmea", { path, again, check: check() });
+          if (r.already) { sum.before.push(path); continue; }
+          sum.files++; sum.added += r.added + (r.back || 0); sum.reduced += r.reduced || 0; sum.no_tide += r.no_tide || 0;
+          last = r;
+        } catch (e) {
+          if (String(e) === "cancelled") { stopped = true; break; }
+          sum.failed.push(`${name}: ${e}`);
+        }
+      }
+      batch = "";
+      let t, level = "good";
+      if (!many) {
+        if (last) t = one(last);
+        else if (sum.before.length) { t = `${nameOf(list[0])} was added before: not added again (Import again adds it twice).`; level = "warn"; }
+        else if (sum.failed.length) { t = `Could not take soundings from ${sum.failed[0]}`; level = "bad"; }
+        else { t = "Cancelled: nothing was added."; level = ""; }
+      } else {
+        t = `${fmt(sum.files)} of ${fmt(list.length)} logs: ${fmt(sum.added)} soundings added`
+          + (sum.reduced || sum.no_tide ? ` (${fmt(sum.reduced)} reduced to chart datum with the tide${sum.no_tide ? `, ${fmt(sum.no_tide)} kept below the surface for want of a tide` : ""})` : "") + ".";
+        if (sum.before.length) t += ` ${fmt(sum.before.length)} added before, skipped (Import again adds them twice).`;
+        if (sum.failed.length) { t += ` Not used: ${sum.failed.join("; ")}.`; level = sum.files ? "warn" : "bad"; }
+        if (stopped) t += " Cancelled before the rest.";
+      }
+      if (!sum.files && (stopped || sum.failed.length)) job.fail(t); else job.done(t, { keep: many });
+      note(t, level);
+      endJob();
+      if (sum.files && !visible()) setShow(true);
+      if (sum.before.length && !stopped) {
+        const b = $("pb-again");
+        b.hidden = false;
+        b.onclick = () => { b.hidden = true; run(sum.before, true); };
+        setTimeout(() => { b.hidden = true; }, 15000);
+      }
+    };
+    run(paths, false);
+  };
+
   $("pb-tracks").onclick = async () => {
     // tracks whose depths don't say what they're measured below: ask first
     const unknown = await invoke("tracks_depth_unknown", { newestImport: false }).catch(() => []);
@@ -274,7 +361,7 @@ export function setupPbathy(map, { ui } = {}) {
       else {
         const c = r.counts || {};
         t = `${fmt(r.tracks)} tracks: ${fmt(r.kept)} soundings added. Left out: ${fmt(c.spikes ?? r.dropped)} spikes${c.echoes ? `, ${fmt(c.echoes)} second echoes` : ""}`;
-        t += r.checked ? `, ${fmt(c.off_chart)} well off the charted depth, and ${fmt(c.in_runs)} more in ${fmt(c.runs)} runs mostly off it (the sounder locked onto something else).`
+        t += r.checked ? `, ${fmt(c.off_chart)} well off the charted depth${r.world ? " (or, off the shelf, the world depths)" : ""}, and ${fmt(c.in_runs)} more in ${fmt(c.runs)} runs mostly off it (the sounder locked onto something else).`
           + (r.back ? ` ${fmt(r.back)} of those left out were put back: the soundings beside them agree (the chart's bands were too coarse there).` : "")
           + (c.unchecked ? ` ${fmt(c.unchecked)} had no chart depth to check against.` : "")
           : check() ? ". Not checked against the chart: no chart depth areas are open." : ".";
@@ -314,6 +401,22 @@ export function setupPbathy(map, { ui } = {}) {
 
   // two clicks: the first asks
   let delArmed = null;
+  // soundings added before the world-depth check: check them now
+  $("pb-recheck").onclick = async () => {
+    startJob("Own soundings: check offshore against the world depths");
+    try {
+      const r = await invoke("pbathy_recheck_world");
+      const t = r.cells
+        ? `${fmt(r.moved)} soundings (${fmt(r.cells)} cells) well off the world depths left out, in ${Math.round(r.seconds)} s. Show left out marks them.`
+        : `Nothing left out: every sounding off the shelf agrees with the world depths (checked in ${Math.round(r.seconds)} s).`;
+      job.done(t); note(t, "good");
+    } catch (e) {
+      const c = String(e) === "cancelled";
+      job.fail(c ? "Cancelled: nothing was changed." : `Failed: ${e}`); note(c ? "Cancelled: nothing was changed." : `Failed: ${e}`, "bad");
+    }
+    endJob();
+  };
+
   $("pb-del").onclick = async () => {
     const b = $("pb-del");
     if (!delArmed) {
