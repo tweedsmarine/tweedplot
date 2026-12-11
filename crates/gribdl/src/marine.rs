@@ -160,7 +160,7 @@ fn site_of(url: &str) -> String {
 /// LINZ's site answers a quick run of downloads with a web page instead of the file
 /// (12 Dec 2026: about six went through, then "not a zip"), so the downloads are paced.
 fn linz_pause_ms() -> u64 {
-    std::env::var("RACENAV_LINZ_MB_PAUSE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(2000)
+    std::env::var("RACENAV_LINZ_MB_PAUSE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(4000)
 }
 
 /// Wait `ms`, giving up early when cancelled.
@@ -235,7 +235,14 @@ fn fetch_zip(c: &reqwest::blocking::Client, url: &str, since: Option<std::time::
 pub fn boundaries(dir: &Path, progress: &(dyn Fn(u64, u64) + Sync), cancel: &AtomicBool) -> Result<(usize, Vec<String>)> {
     let out = dir.join("boundaries");
     std::fs::create_dir_all(&out)?;
-    let c = client()?;
+    // keeps the cookies LINZ's site sets (its gatekeeper seems to want them back: after
+    // about five requests without, it sends empty pages, 12 Dec 2026)
+    let c = reqwest::blocking::Client::builder()
+        .user_agent(concat!("TweedPlot/", env!("CARGO_PKG_VERSION"), " (marine chart plotter; +https://tweedsmarine.nz)"))
+        .timeout(std::time::Duration::from_secs(120))
+        .cookie_store(true)
+        .build()
+        .map_err(|e| Error::Http(crate::chain(&e)))?;
     let pause = linz_pause_ms();
     let page = linz_page();
     let links = c
@@ -288,7 +295,7 @@ pub fn boundaries(dir: &Path, progress: &(dyn Fn(u64, u64) + Sync), cancel: &Ato
                             why_not.push(e);
                             break;
                         }
-                        // wait longer each time (16 s, then 40 s by default), or as asked
+                        // wait longer each time (32 s, then 80 s by default), or as asked
                         wait(after.unwrap_or(pause * if attempt == 0 { 8 } else { 20 }), cancel)?;
                     }
                 }
