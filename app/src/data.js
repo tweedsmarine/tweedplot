@@ -247,7 +247,7 @@ export function setupData(map, { toast, reloadTiles } = {}) {
       const r = await invoke("data_boundaries");
       // name each missing file and why (the full addresses go to the console)
       const missing = r.failed.map((f) => f.replace(/ from \S+/g, "")).join("; ");
-      say(`Maritime boundaries downloaded (${r.files} of ${r.files + r.failed.length} files${r.failed.length ? `; not available: ${missing}` : ""}).`, r.failed.length ? "warn" : "good");
+      say(`Maritime boundaries up to date (${r.files} of ${r.files + r.failed.length} files${r.failed.length ? `; not available: ${missing}` : ""}).`, r.failed.length ? "warn" : "good");
       if (r.failed.length) console.warn("maritime boundaries:", r.failed);
     } catch (e) {
       say(String(e) === "cancelled" ? "Download cancelled." : `Download failed: ${e}`, String(e) === "cancelled" ? "warn" : "bad");

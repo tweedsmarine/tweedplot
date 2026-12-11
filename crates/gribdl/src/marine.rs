@@ -156,14 +156,85 @@ fn site_of(url: &str) -> String {
     url[..after + url[after..].find('/').unwrap_or(url.len() - after)].to_string()
 }
 
+/// Pause between requests to LINZ, in milliseconds (RACENAV_LINZ_MB_PAUSE_MS; 0 in tests).
+/// LINZ's site answers a quick run of downloads with a web page instead of the file
+/// (12 Dec 2026: about six went through, then "not a zip"), so the downloads are paced.
+fn linz_pause_ms() -> u64 {
+    std::env::var("RACENAV_LINZ_MB_PAUSE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(2000)
+}
+
+/// Wait `ms`, giving up early when cancelled.
+fn wait(ms: u64, cancel: &AtomicBool) -> Result<()> {
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    while std::time::Instant::now() < end {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100).min(end - std::time::Instant::now()));
+    }
+    Ok(())
+}
+
+/// A web page's title (to say what came back instead of a zip).
+fn page_title(b: &[u8]) -> Option<String> {
+    let t = String::from_utf8_lossy(&b[..b.len().min(20_000)]).into_owned();
+    let lower = t.to_ascii_lowercase();
+    let i = lower.find("<title")?;
+    let i = i + lower[i..].find('>')? + 1;
+    let j = i + lower[i..].find("</title")?;
+    let title = t[i..j].split_whitespace().collect::<Vec<_>>().join(" ");
+    (!title.is_empty()).then(|| title.chars().take(80).collect())
+}
+
+/// What one request for a zip gave.
+enum Got {
+    Zip(Vec<u8>),
+    /// Not changed since the copy we have (304).
+    Unchanged,
+    /// Something else: why, and whether to try again after a wait (a web page instead of
+    /// the file, too many requests, server busy) with the wait the server asked for.
+    No(String, bool, Option<u64>),
+}
+
+fn fetch_zip(c: &reqwest::blocking::Client, url: &str, since: Option<std::time::SystemTime>) -> Got {
+    let mut q = c.get(url);
+    if let Some(t) = since {
+        q = q.header("If-Modified-Since", chrono::DateTime::<chrono::Utc>::from(t).format("%a, %d %b %Y %H:%M:%S GMT").to_string());
+    }
+    let r = match q.send() {
+        Ok(r) => r,
+        Err(e) => return Got::No(why(&e), true, None),
+    };
+    let status = r.status().as_u16();
+    if status == 304 {
+        return Got::Unchanged;
+    }
+    let after = r.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).map(|s| s.min(120) * 1000);
+    if !r.status().is_success() {
+        return Got::No(format!("HTTP {status} from {url}"), matches!(status, 403 | 429 | 500..=599), after);
+    }
+    match r.bytes() {
+        Ok(b) if b.starts_with(b"PK") => Got::Zip(b.to_vec()),
+        Ok(b) => {
+            let what = page_title(&b).map_or_else(|| format!("{} bytes", b.len()), |t| format!("a page titled \"{t}\""));
+            Got::No(format!("not a zip ({what}) from {url}"), true, after)
+        }
+        Err(e) => Got::No(why(&e), true, after),
+    }
+}
+
 /// Download LINZ's maritime boundary zips into `dir/boundaries`. Each zip's address comes
 /// from LINZ's downloads page when it lists it, with the old fixed address as a fallback.
-/// A zip that fails is skipped (and named in the result, saying when an earlier copy is
-/// still in use); it's an error only when none could be had.
+/// The requests are paced, a zip we already have is asked for only if it has changed, and
+/// a refused one is tried again after a wait (twice); after two zips in a row are refused
+/// even so, the rest are left for another time. A zip that fails is named in the result,
+/// saying when an earlier copy is still in use; it's an error only when none could be had.
+/// The count is of zips now up to date (downloaded or unchanged).
 pub fn boundaries(dir: &Path, progress: &(dyn Fn(u64, u64) + Sync), cancel: &AtomicBool) -> Result<(usize, Vec<String>)> {
     let out = dir.join("boundaries");
     std::fs::create_dir_all(&out)?;
     let c = client()?;
+    let pause = linz_pause_ms();
     let page = linz_page();
     let links = c
         .get(&page)
@@ -174,42 +245,57 @@ pub fn boundaries(dir: &Path, progress: &(dyn Fn(u64, u64) + Sync), cancel: &Ato
         .map(|html| boundary_links(&html, &site_of(&page)))
         .unwrap_or_default();
     let (mut got, mut failed) = (0, Vec::new());
+    let mut refused_in_a_row = 0;
     for (i, name) in BOUNDARY_ZIPS.iter().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Error::Cancelled);
-        }
         progress(i as u64, BOUNDARY_ZIPS.len() as u64);
+        let have = out.join(name);
+        let kept = if have.is_file() { " (the earlier copy is still used)" } else { "" };
+        if refused_in_a_row >= 2 {
+            failed.push(format!("{name}: not tried, LINZ is refusing downloads for now; try again later{kept}"));
+            continue;
+        }
+        let since = std::fs::metadata(&have).and_then(|m| m.modified()).ok();
         let mut urls: Vec<String> = links.iter().filter(|(n, _)| n == name).map(|(_, u)| u.clone()).collect();
         let fixed = format!("{}/{name}", linz_base());
         if !urls.contains(&fixed) {
             urls.push(fixed);
         }
-        let mut last = String::new();
-        let mut ok = false;
-        for url in &urls {
-            let r = c.get(url).send().map_err(|e| Error::Http(why(&e))).and_then(|r| {
-                if !r.status().is_success() {
-                    return Err(Error::Http(format!("HTTP {} from {url}", r.status().as_u16())));
+        let mut why_not = Vec::new();
+        let mut done = false;
+        let mut refused = false;
+        'urls: for url in &urls {
+            for attempt in 0..3 {
+                wait(if attempt == 0 { pause } else { 0 }, cancel)?;
+                match fetch_zip(&c, url, since) {
+                    Got::Zip(b) => {
+                        let part = out.join(format!("{name}.part"));
+                        std::fs::write(&part, &b)?;
+                        std::fs::rename(&part, &have)?;
+                        done = true;
+                        break 'urls;
+                    }
+                    Got::Unchanged => {
+                        done = true;
+                        break 'urls;
+                    }
+                    Got::No(e, again, after) => {
+                        refused = again;
+                        if !again || attempt == 2 {
+                            why_not.push(e);
+                            break;
+                        }
+                        // wait longer each time (16 s, then 40 s by default), or as asked
+                        wait(after.unwrap_or(pause * if attempt == 0 { 8 } else { 20 }), cancel)?;
+                    }
                 }
-                r.bytes().map_err(|e| Error::Http(why(&e)))
-            });
-            match r {
-                Ok(b) if b.starts_with(b"PK") => {
-                    let part = out.join(format!("{name}.part"));
-                    std::fs::write(&part, &b)?;
-                    std::fs::rename(&part, out.join(name))?;
-                    ok = true;
-                    break;
-                }
-                Ok(_) => last = format!("not a zip from {url}"),
-                Err(e) => last = e.to_string(),
             }
         }
-        if ok {
+        if done {
             got += 1;
+            refused_in_a_row = 0;
         } else {
-            let kept = if out.join(name).is_file() { " (the earlier copy is still used)" } else { "" };
-            failed.push(format!("{name}: {last}{kept}"));
+            refused_in_a_row = if refused { refused_in_a_row + 1 } else { 0 };
+            failed.push(format!("{name}: {}{kept}", why_not.join("; ")));
         }
     }
     progress(BOUNDARY_ZIPS.len() as u64, BOUNDARY_ZIPS.len() as u64);
@@ -577,6 +663,7 @@ mod tests {
         let base = serve(vec![("/page", page), ("/files/2026-01/ShpCHA_0.zip", zip.clone()), ("/old/ShpNZ.zip", zip)]);
         std::env::set_var("RACENAV_LINZ_MB_PAGE", format!("{base}/page"));
         std::env::set_var("RACENAV_LINZ_MB_URL", format!("{base}/old"));
+        std::env::set_var("RACENAV_LINZ_MB_PAUSE_MS", "0");
         let dir = std::env::temp_dir().join(format!("tp-mb-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (got, failed) = boundaries(&dir, &|_, _| {}, &AtomicBool::new(false)).unwrap();
@@ -587,6 +674,32 @@ mod tests {
         assert_eq!(failed.len(), BOUNDARY_ZIPS.len() - 2);
         assert!(failed.iter().any(|f| f.starts_with("ShpAUC.zip: HTTP 404")), "{failed:?}");
         let _ = std::fs::remove_dir_all(&dir);
+
+        // LINZ refusing: a web page instead of the zip. Tried again, then after two zips in
+        // a row the rest are left; the page's title says what came back; copies we have stay.
+        let html = "<html><head><title>Request blocked</title></head><body>slow down</body></html>".to_string();
+        let base = serve(vec![("/old/ShpNZ.zip", "PK\u{3}\u{4}fake".to_string()), ("/old/", html)]);
+        std::env::set_var("RACENAV_LINZ_MB_PAGE", format!("{base}/nopage"));
+        std::env::set_var("RACENAV_LINZ_MB_URL", format!("{base}/old"));
+        std::fs::create_dir_all(dir.join("boundaries")).unwrap();
+        std::fs::write(dir.join("boundaries/24CZ.zip"), b"PK old").unwrap();
+        let (got, failed) = boundaries(&dir, &|_, _| {}, &AtomicBool::new(false)).unwrap();
+        for v in ["RACENAV_LINZ_MB_PAGE", "RACENAV_LINZ_MB_URL", "RACENAV_LINZ_MB_PAUSE_MS"] {
+            std::env::remove_var(v);
+        }
+        assert_eq!(got, 1);
+        assert!(failed[0].starts_with("24CZ.zip: not a zip (a page titled \"Request blocked\")") && failed[0].ends_with("(the earlier copy is still used)"), "{failed:?}");
+        assert!(failed[1].starts_with("eez_website.zip: not a zip"), "{failed:?}");
+        assert!(failed[2].starts_with("ShpAUS-NZ.zip: not tried, LINZ is refusing"), "{failed:?}");
+        assert_eq!(failed.len(), BOUNDARY_ZIPS.len() - 1);
+        assert_eq!(std::fs::read(dir.join("boundaries/24CZ.zip")).unwrap(), b"PK old");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn page_titles() {
+        assert_eq!(page_title(b"<HTML><Title>\n Access  denied </title>").as_deref(), Some("Access denied"));
+        assert_eq!(page_title(b"no title here"), None);
     }
 
     #[test]
