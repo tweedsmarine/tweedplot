@@ -32,7 +32,20 @@ fn sources() -> Vec<String> {
     }
 }
 const WORKERS: usize = 4;
-const GLOBAL_CACHE_LIMIT: u64 = 5 * 1024 * 1024 * 1024;
+const GLOBAL_CACHE_LIMIT_DEFAULT: u64 = 5 * 1024 * 1024 * 1024;
+
+/// The 0.1° global-field cache's size limit: `RACENAV_ECMWF_CACHE_GB` (the TweedsMarine data
+/// server sets a larger one), else 5 GB.
+fn global_cache_limit() -> u64 {
+    std::env::var("RACENAV_ECMWF_CACHE_GB").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|g| *g > 0.0).map_or(GLOBAL_CACHE_LIMIT_DEFAULT, |g| (g * 1024.0 * 1024.0 * 1024.0) as u64)
+}
+
+/// Where the 0.1° global fields are kept for re-use: `RACENAV_ECMWF_CACHE` (the TweedsMarine
+/// data server shares one folder between all its downloads, so each run's global fields are
+/// fetched once however many areas are asked for), else beside the downloads.
+fn global_cache_dir(dir: &Path) -> PathBuf {
+    std::env::var_os("RACENAV_ECMWF_CACHE").map(PathBuf::from).unwrap_or_else(|| dir.join(".ecmwf-cache"))
+}
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
 static CACHE_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -179,7 +192,8 @@ fn read_cached_range(path: &Path, expected_len: u64) -> Result<Option<Vec<u8>>> 
 }
 
 fn cache_range(cache_dir: &Path, path: &Path, data: &[u8]) -> Result<()> {
-    if data.len() as u64 > GLOBAL_CACHE_LIMIT {
+    let limit = global_cache_limit();
+    if data.len() as u64 > limit {
         return Ok(());
     }
     let _guard = CACHE_LOCK.lock().map_err(|_| Error::Bad("ECMWF cache lock poisoned".into()))?;
@@ -200,7 +214,7 @@ fn cache_range(cache_dir: &Path, path: &Path, data: &[u8]) -> Result<()> {
     }
     entries.sort_by_key(|entry| entry.0);
     for (_, len, old) in entries {
-        if used.saturating_add(data.len() as u64) <= GLOBAL_CACHE_LIMIT {
+        if used.saturating_add(data.len() as u64) <= limit {
             break;
         }
         std::fs::remove_file(old)?;
@@ -357,7 +371,7 @@ pub fn download(req: &Request, run: &Run, dir: &Path, progress: Progress, cancel
     let path = dir.join(crate::file_name(req, run, *hours.last().unwrap()));
     let c = client()?;
     let process = process(req.model);
-    let cache_dir = matches!(req.model, Model::EcmwfIfs0p1 | Model::EcmwfWave0p1).then(|| dir.join(".ecmwf-cache"));
+    let cache_dir = matches!(req.model, Model::EcmwfIfs0p1 | Model::EcmwfWave0p1).then(|| global_cache_dir(dir));
     let source = AtomicUsize::new(0);
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
