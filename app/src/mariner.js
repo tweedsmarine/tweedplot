@@ -192,7 +192,9 @@ export function setupMariner(map, { settings, saveSettings, colours, usingS52, l
     }
   }
 
+  let ownAt = null; // where the own ship's screen-sized parts were last drawn (ownStale)
   function drawOwn() {
+    ownAt = { z: map.getZoom(), b: map.getBearing(), c: map.getCenter() };
     const l = [], p = [];
     groups.own = [l, p];
     if (!boat) return flush();
@@ -559,6 +561,16 @@ export function setupMariner(map, { settings, saveSettings, colours, usingS52, l
   // ---------- redraws -------------------------------------------------------------------------
   let moveQueued = false;
   let followMove = false;
+  // The own ship's screen-sized parts (vector ticks and arrowheads in millimetres, lines to the
+  // edge, drawn 1.3 times past it) only need drawing again for a zoom or turn, or a pan of more
+  // than a quarter of the view: not on every frame of a pan, each a GeoJSON update for the map
+  let viewSize = { w: map.getCanvas().clientWidth, h: map.getCanvas().clientHeight };
+  map.on("resize", () => { viewSize = { w: map.getCanvas().clientWidth, h: map.getCanvas().clientHeight }; ownAt = null; });
+  function ownStale() {
+    if (!ownAt || Math.abs(map.getZoom() - ownAt.z) > 1e-6 || map.getBearing() !== ownAt.b) return true;
+    const p = map.project(ownAt.c);
+    return Math.hypot(p.x - viewSize.w / 2, p.y - viewSize.h / 2) > Math.min(viewSize.w, viewSize.h) / 4;
+  }
   map.on("move", (e) => {
     followMove = isFollow(e);
     if (moveQueued) return;
@@ -568,7 +580,7 @@ export function setupMariner(map, { settings, saveSettings, colours, usingS52, l
       drawScale();
       // screen-sized parts (vector marks and arrowheads, lines to the edge) follow the view (not while
       // following the boat: each fix draws the own ship anyway, and the ease only moves it a few pixels)
-      if (boat && !followMove && (iho() || settings.beamLine)) drawOwn();
+      if (boat && !followMove && (iho() || settings.beamLine) && ownStale()) drawOwn();
       if (ebls.length) drawEbls();
     });
   });
@@ -585,15 +597,28 @@ export function setupMariner(map, { settings, saveSettings, colours, usingS52, l
   library?.onChange?.(() => { findMarkRings(); drawRings(); });
   route?.onChange?.(() => drawRings());
   function all() { styleMainLayers(); drawOwn(); drawTrack(); drawRings(); drawEbls(); drawScale(); checkOverscale(); }
+  const boatEvery = 333;
+  let boatAt = -Infinity, boatTimer = 0;
+  function boatDraw() {
+    clearTimeout(boatTimer);
+    boatTimer = 0;
+    boatAt = performance.now();
+    drawOwn();
+    if (settings.ownRings) drawRings();
+    if (ebls.some((e) => e.origin === "boat")) drawEbls();
+  }
   all();
 
   return {
     /** Own ship moved (or placed): position, heading/course (°T), vessel data, drawn to scale. */
     boat(pos, dir, v, big) {
       boat = pos ? { pos, dir, v, big } : null;
-      drawOwn();
-      if (settings.ownRings) drawRings();
-      if (ebls.some((e) => e.origin === "boat")) drawEbls();
+      // Fixes come up to ten a second; each redraw re-tiles both the IHO layers' sources. Three
+      // a second can't be told apart on the chart (8 kn is 1.4 m a third of a second), and
+      // the last fix is always drawn. A move of the chart still redraws at once (ownStale).
+      const wait = boatEvery - (performance.now() - boatAt);
+      if (!boat || wait <= 0) return boatDraw();
+      if (!boatTimer) boatTimer = setTimeout(boatDraw, wait);
     },
     /** The past track and its times (Unix seconds). */
     track(pts, times) { trk = { pts, times }; drawTrack(); },

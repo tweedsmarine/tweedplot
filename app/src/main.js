@@ -1,7 +1,10 @@
 // racenav front end: offline chart, own boat, track and instrument panel.
 import { placing } from "./modes.js";
 import "./clock24.js";
+import { installFastImageCanvases } from "./canvasfast.js";
 import * as maplibregl from "maplibre-gl";
+import { setupTileFetch, tileUrl } from "./tilefetch.js";
+import { setupPerfWatch } from "./perfwatch.js";
 import "@fontsource/noto-sans/400.css";
 import "@fontsource/noto-sans/600.css";
 import "@fontsource/noto-sans/700.css";
@@ -32,7 +35,6 @@ import { setupTrips } from "./trips.js";
 import { setupVoyage } from "./voyage.js";
 import { setupOverlays } from "./overlays.js";
 import { setupEvents } from "./events.js";
-let tripsTimer = 0;
 // the Library's one-line messages go on activity cards (seen with the drawer closed)
 const libNote = (s) => import("./activity.js").then((a) => a.note(s));
 import { setupRuler } from "./ruler.js";
@@ -96,6 +98,7 @@ import { hullRing, bigEnough } from "./hull.js";
 import { setupStations, stationImage } from "./stations.js";
 import { setupInstruments, waypointData, targetAt } from "./instruments.js";
 import { setupLibrary, labelImage } from "./library.js";
+import { setupLibraryView } from "./libview.js";
 import { setupSettings } from "./settings.js";
 import { setupSidePanel } from "./sidepanel.js";
 import { setupAutopilot } from "./autopilot.js";
@@ -105,6 +108,8 @@ import { setupRadarTargets } from "./arpa.js";
 import { setupHistorySettings, restoreHistoryCards, recorder as histRecorder } from "./history.js";
 import { setupNmeaMonitor, openMonitorWindow } from "./nmeamonitor.js";
 import { FOLLOW, isFollow } from "./settle.js";
+import { setupTableCols } from "./tablecols.js";
+import { onLibChange } from "./libchange.js";
 
 /** A "1"/"0" flag from localStorage; false where storage is unavailable. */
 const storedFlag = (key) => { try { return localStorage.getItem(key) === "1"; } catch { return false; } };
@@ -139,8 +144,11 @@ function saveSettings() { try { localStorage.setItem("racenav.chart", JSON.strin
 // Chart tiles come from the Rust chart store through the app's own "chart" protocol.
 // The tiles change when the chart data or the drawing code does, so they must never
 // come from the WebView's HTTP cache: a new query each start (and no-store from Rust).
-const TILE_URL = window.RACENAV_TILE_URL
-  ?? `${navigator.userAgent.includes("Windows") ? "http://chart.localhost" : "chart://localhost"}/{z}/{x}/{y}.pbf?s=${Date.now().toString(36)}`;
+// Fetched through tilefetch.js, so a tile the map gives up is dropped from Rust's queue too.
+setupTileFetch(maplibregl, { invokeFn: invoke });
+installFastImageCanvases(); // symbol images read back quickly (canvasfast.js)
+const TILE_URL = tileUrl(window.RACENAV_TILE_URL
+  ?? `${navigator.userAgent.includes("Windows") ? "http://chart.localhost" : "chart://localhost"}/{z}/{x}/{y}.pbf?s=${Date.now().toString(36)}`);
 
 // S-52 style depth shades (day palette).
 const DEPTH_DAY = { drying: "#a9c8a0", vshallow: "#7fb8e8", mshallow: "#a6cdf0", mdeep: "#c9e1ee", deep: "#e9f3f6" };
@@ -496,8 +504,10 @@ map.on("sourcedata", (e) => {
   finishStartupWhenReady();
 });
 
+// what the window spends its time on (chart-tiles.log, with TWEEDPLOT_TILE_LOG set)
+const perfWatch = setupPerfWatch(map, { invokeFn: invoke });
 // Sounding figures are drawn on demand: no font files needed offline.
-map.setMissingStyleImageResolver((id) => {
+map.setMissingStyleImageResolver(perfWatch.timeImages((id) => {
   if (map.hasImage(id)) return;
   if (id === "pat:nodata") { map.addImage(id, noDataPattern(), { pixelRatio: 2 }); return; }
   if (id.startsWith("dpat:")) { const im = depthPatternImage(id); if (im) map.addImage(id, im, { pixelRatio: 2 }); return; }
@@ -507,7 +517,7 @@ map.setMissingStyleImageResolver((id) => {
   if (cl) { map.addImage(id, contourLabelIcon(parseFloat(cl[1])), { pixelRatio: 2 }); return; }
   const img = barbImage(id) || markImage(id) || marinerImage(id) || labelImage(id) || searchImage(id) || featureImage(id) || tideImage(id) || poiImage(id) || symImage(id) || stationImage(id) || tidalImage(id);
   if (img) map.addImage(id, img, { pixelRatio: 2 });
-});
+}));
 
 // Weather: GRIB wind shading sits under the land, barbs under the boat and track.
 let weather = null;
@@ -519,7 +529,7 @@ let library = null;
 let search = null; // search patterns (search.js)
 setupOpenBridgeShell();
 const ui = setupRail(map);
-const views = setupViews(map, { livePosition: () => live && positionWatch.age() != null && !positionWatch.lost(), onPlanningTimeout: (view) => toast(`${view === "env" ? "Environment" : "Planning"} inactive: returned to Navigation`, 8000) });
+const views = setupViews(map, { livePosition: () => live && positionWatch.age() != null && !positionWatch.lost(), onPlanningTimeout: (view) => toast(`${{ env: "Environment", lib: "Library" }[view] ?? "Planning"} inactive: returned to Navigation`, 8000) });
 setupCards();
 const use = setupUse();
 
@@ -578,6 +588,34 @@ document.getElementById("nmea-popout").addEventListener("click", () => openMonit
 setupNmeaMonitor(document.getElementById("nmea-monitor-inline"), { openSettings: openNmeaSettings });
 setupNmeaMonitor(document.getElementById("nmea-monitor-window"), { standalone: true, openSettings: openNmeaSettings, onClose: PRIMARY ? () => views.back() : null });
 const dock = setupDock(map);
+// the Dock button (Shift+D): open the dock at the view shown last, or close it
+{
+  const b = document.getElementById("dock-btn");
+  if (b) {
+    b.onclick = () => dock.toggleAny();
+    dock.onChange((cur) => { b.classList.toggle("on", !!cur); b.setAttribute("aria-pressed", String(!!cur)); });
+  }
+}
+/** "Get…" under Below the surface: Weather and tides › Download GRIBs with the Copernicus ocean model chosen. */
+function getDepthStack() {
+  const box = document.getElementById("dl-box");
+  if (!box) return;
+  if (!box.offsetParent) ui.open("weather");
+  box.open = true;
+  const sel = document.getElementById("dl-model");
+  if (sel && [...sel.options].some((o) => o.value === "cmems_phy") && sel.value !== "cmems_phy") {
+    sel.value = "cmems_phy";
+    sel.dispatchEvent(new Event("change"));
+  }
+  requestAnimationFrame(() => {
+    const row = document.getElementById("dl-params") ?? box;
+    row.scrollIntoView({ block: "center" });
+    row.classList.remove("goto-flash");
+    void row.offsetWidth;
+    row.classList.add("goto-flash");
+    setTimeout(() => row.classList.remove("goto-flash"), 1700);
+  });
+}
 const polarEdit = setupPolarEdit({ dock, getBoatPolar: () => boat.get().polar, toast });
 document.getElementById("boat-polar-edit")?.addEventListener("click", () => polarEdit.open());
 let features = null;
@@ -798,7 +836,6 @@ map.on("load", () => {
   });
   setupStations(map, { weather });
   // marks, routes and routings changed in any window (the backend announces every save and delete)
-  let libraryTimer = null, tracksTimer = null;
   // the one-off move of a library kept as JSON files into its database (first start after the change)
   let convertJob = null;
   listen("library-converting", (e) => {
@@ -812,10 +849,7 @@ map.on("load", () => {
     if (e.payload.ok) job.done("Done.", { details: [e.payload.text], keep: true });
     else job.fail(`It failed: ${e.payload.text}`);
   });
-  listen("library-changed", () => {
-    clearTimeout(libraryTimer);
-    libraryTimer = setTimeout(() => library?.refresh(), 150);
-  });
+  listen("library-changed", onLibChange(["marks", "routes", "routings"], 150, (kinds) => library?.refresh(kinds)));
   setupMonitors(toast);
   activity.setupActivityLog();
   activity.setupSystemInfo().catch(() => {});
@@ -832,6 +866,9 @@ map.on("load", () => {
     showStatus();
   } });
   library = setupLibrary(map, { ui, toast, getBoat: () => lastBoat });
+  // the Library view (F7): the marks in a table beside the chart, folders and groups as a tree
+  setupLibraryView(map, { library, views, ui, getBoat: () => lastBoat });
+  setupTableCols(); // every table's columns can be dragged wider or narrower
   route = setupRoute(map, { library, getBoat: () => lastBoat, getArrivalNm: () => Number(document.getElementById("rt-radius").value) || 0.1 });
   // navigation started or stopped, or the view changed: the readings, highway and laylines follow at once
   route.onChange(() => { feed(); laylines?.refresh(); });
@@ -866,7 +903,7 @@ map.on("load", () => {
   gribTools = setupGribTools(map, { weather, dock });
   setupWeatherPanel(map, weather, sidePanel, ui);
   setupScreenshots();
-  depthStack = setupDepthStack(map, { weather, dock });
+  depthStack = setupDepthStack(map, { weather, dock, getDepths: getDepthStack, getMarks: () => quickMarks });
   readout = setupReadout(map, { weather });
   // the navigated route's weather runs at the speed over ground, while live data is arriving
   const routeWx = setupRouteWeather(map, { weather, routing, course: route, dock,
@@ -881,7 +918,10 @@ map.on("load", () => {
   ruler = setupRuler(map, { before: "track", ui, library, route, toast, getVariation: variationAt });
   tracks = setupTracks(map, { before: "track", getTime: boatTime, onTime: (fn) => weather.onTime(fn),
     status: (s) => { if (s) libNote(s); } });
-  listen("library-changed", () => { clearTimeout(tracksTimer); tracksTimer = setTimeout(() => { tracks.refresh(); barriers?.refresh(); }, 150); });
+  listen("library-changed", onLibChange(["tracks", "barriers"], 150, (kinds) => {
+    if (!kinds || kinds.has("tracks")) tracks.refresh();
+    if (!kinds || kinds.has("barriers")) barriers?.refresh();
+  }));
   barriers = setupBarriers(map, { before: "track", library, toast, getVariation: variationAt });
   anchor = setupAnchor(map, { library, alarms, before: "track", toast,
     getBoat: () => ({ pos: lastBoat, v: vessel }), getVessel: () => boat.get(), getAntenna: () => antennas.offsets(boat.get()) });
@@ -914,7 +954,7 @@ map.on("load", () => {
   if (PRIMARY) setupVoyage({ toast, openTracks: () => ui.openTab("library", "tracks"), alarms: () => alarms });
   setupOverlays(map, { library });
   setupEvents(map, { ui, getBoat: () => ({ pos: live ? lastBoat : null, v: vessel }) });
-  listen("library-changed", () => { clearTimeout(tripsTimer); tripsTimer = setTimeout(() => trips.refresh(), 200); });
+  listen("library-changed", onLibChange(["trips", "tracks", "marks"], 200, () => trips.refresh())); // a trip counts its marks and tracks
   arrows = setupWindArrows(map, { before: "boat" });
   const wa = document.getElementById("inst-arrows");
   wa.checked = arrows.enabled();
@@ -1326,6 +1366,7 @@ function cursorText(lngLat) {
   return leg ? `${where}  ·  ${leg}` : where;
 }
 let cursorOwn = "", cursorSurvey = "", cursorWhere = "";
+let pointerAt = null; // the mouse over the chart (for Shift+1…0), null when it's off the chart
 const showCursor = () => { document.getElementById("cursor").textContent = [cursorWhere, cursorSurvey, cursorOwn].filter(Boolean).join("  ·  "); };
 map.on("mousemove", (e) => {
   cursorWhere = cursorText(e.lngLat);
@@ -1334,10 +1375,11 @@ map.on("mousemove", (e) => {
   pbathyAt(e.lngLat.lng, e.lngLat.lat, (t, s) => { cursorOwn = t || ""; showCursor(); inst.update({ sounding: s }); });
   surveyDepthAt(map, e.lngLat.lng, e.lngLat.lat, (t) => { cursorSurvey = t; showCursor(); });
   setCursor([e.lngLat.lng, e.lngLat.lat]);
+  pointerAt = [e.lngLat.lng, e.lngLat.lat];
 });
 // a click sets the cursor too (it then stays put while the hover moves on)
 map.on("click", (e) => setCursor([e.lngLat.lng, e.lngLat.lat]));
-map.getCanvas().addEventListener("mouseleave", () => { setCursor(null); inst.update({ sounding: null }); arrowsAtCursor = false; boatArrows(); });
+map.getCanvas().addEventListener("mouseleave", () => { pointerAt = null; setCursor(null); inst.update({ sounding: null }); arrowsAtCursor = false; boatArrows(); });
 
 // ---------- follow / track -------------------------------------------------
 let follow = true;
@@ -1422,6 +1464,14 @@ const quickMarks = setupQuickMarks({ getBoat: () => lastBoat, toast, refresh: ()
 setupKeys(map, {
   ui, views,
   quickMark: (e) => quickMarks.drop(slotForKey(e)),
+  // Shift+1…0: at the point shown on a section in the dock, else at the cursor on the chart
+  quickMarkAt: (e) => {
+    const i = slotForKey(e);
+    const sp = depthStack?.markPoint();
+    if (sp) { quickMarks.dropAt(i, sp.at, { how: "on a section", notes: sp.notes }); return; }
+    if (pointerAt) { quickMarks.dropAt(i, pointerAt, { how: "at the cursor" }); return; }
+    toast("Point at the chart or a section to drop a mark there (without Shift it drops at the boat)", 4000);
+  },
   followOff: () => setFollow(false),
   readoutPin: () => readout?.pinAt(),
   centreBoat: () => {
@@ -1703,6 +1753,10 @@ map.on("contextmenu", (e) => {
   ctx.querySelector('[data-act="anc-weigh"]').hidden = !watching;
   ctx.querySelector('[data-act="goto-clear"]').hidden = !gotoTarget;
   ctx.querySelector('[data-act="readout-follow"]').hidden = !readout?.shown();
+  // below the surface: only with a file holding every depth
+  const stack = !!depthStack?.hasStack();
+  ctx.querySelector('[data-act="wc-here"]').hidden = !stack;
+  ctx.querySelector('[data-act="sect-from"]').hidden = !stack || !!depthStack?.isDrawing();
   ctx.querySelector('[data-act="readout-pin"]').hidden = !readout?.shown();
   ctx.querySelector('[data-act="readout-follow"]').textContent = readout?.following() ? "Readout: stay where it is put" : "Readout: ride beside the cursor";
   ctxRose = !!varRoses?.hit();
@@ -1835,6 +1889,8 @@ ctx.addEventListener("click", (e) => {
   if (act === "ebl-del" && ctxEbl != null) mariner?.deleteEbl(ctxEbl);
   if (act === "meteogram") gribTools?.meteogramAt(ctxAt);
   if (act === "readout-open") readout?.open();
+  if (act === "wc-here") depthStack?.waterColumnAt(ctxAt);
+  if (act === "sect-from") depthStack?.sectionFrom(ctxAt);
   if (act === "readout-pin") readout?.pinAt(ctxAt);
   if (act === "readout-follow") readout?.toggleFollow();
   if (act === "ruler-toggle") {
@@ -2090,8 +2146,8 @@ function soundingIcon(depth, shallow) {
   const w2 = tenth ? g.measureText(String(tenth)).width : 0;
   c.width = Math.ceil(w1 + w2 + pad * 2);
   c.height = big + 8;
-  const cc = chartColours();
-  g.fillStyle = shallow ? cc.soundShallow : cc.soundDeep;
+  // (just its own colour: chartColours() reads the page's style three times)
+  g.fillStyle = shallow ? iho("SNDG2", "#1d2a33") : iho("SNDG1", "#7d8f99");
   g.textBaseline = "alphabetic";
   g.font = fBig;
   g.fillText(String(whole), pad, big - 2);

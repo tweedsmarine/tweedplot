@@ -297,6 +297,14 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi, centreOn = (ll, 
     layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 14], "icon-allow-overlap": false } });
 
   const CULL_ABOVE = 400;
+  /** While zooming the symbols are drawn again once the zoom has moved this far, at most this often. */
+  const ZOOM_STEP = 0.35, ZOOM_DRAW_MS = 120;
+  let drawnZoom = null, drawPending = false;
+  /** draw(), or once the chart stops moving. */
+  function drawSoon() {
+    if (map.isMoving?.()) { drawPending = true; return; }
+    draw();
+  }
   /** The view's centre and half-sizes in degrees, 30 % wider than the screen. */
   function viewBox() {
     const b = map.getBounds(), c = map.getCenter();
@@ -367,6 +375,8 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi, centreOn = (ll, 
   mapTheme();
   let drawnEmpty = false;
   function draw() {
+    drawnZoom = map.getZoom();
+    drawPending = false;
     // AIS hidden in this view still shows any distress transmitter (AIS-SART, MOB device, EPIRB): a person in
     // the water mustn't be hidden by a display setting
     const onlyDistress = !shownInView();
@@ -586,8 +596,17 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi, centreOn = (ll, 
     map.on("click", l, (e) => { const f = e.features?.[0]; if (f) openPopup(f.properties.mmsi); });
     hoverCursor(map, l);
   }
-  // symbols or outlines to scale, by zoom
+  // symbols or outlines to scale, by zoom. The symbols are areas sized for the zoom they were
+  // drawn at, so a fast zoom onto a cluster blew them up (or shrank them) until it ended:
+  // they're drawn again as the zoom goes, at most every ZOOM_DRAW_MS, once it has moved ZOOM_STEP
   map.on("zoomend", () => draw());
+  let zoomTimer = null;
+  map.on("zoom", () => {
+    if (zoomTimer || drawnZoom == null || Math.abs(map.getZoom() - drawnZoom) < ZOOM_STEP) return;
+    zoomTimer = setTimeout(() => { zoomTimer = null; draw(); }, ZOOM_DRAW_MS);
+  });
+  // the feed's updates while the chart moves wait for it to stop (a pan stays smooth)
+  map.on("moveend", () => { if (drawPending) draw(); });
   let panTimer = null;
   onSettled(map, () => { if (targets.size > CULL_ABOVE) { clearTimeout(panTimer); panTimer = setTimeout(draw, 150); } }, 5000);
   window.addEventListener("racenav-screen-calibration", () => draw());
@@ -732,7 +751,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi, centreOn = (ll, 
     if (payload.reset) targets.clear();
     for (const t of payload.targets || []) targets.set(t.mmsi, t);
     for (const m of payload.gone || []) targets.delete(m);
-    draw();
+    drawSoon();
     renderList();
     renderWin();
     checkAlarms();
@@ -740,7 +759,7 @@ export function setupAis(map, { getOwn, alarms, ui, getOwnMmsi, centreOn = (ll, 
   });
   listen("ais-status", ({ payload }) => { if (online[payload.provider]) online[payload.provider] = payload; statusUi(); });
   invoke("ais_targets").then((list) => { for (const t of list || []) targets.set(t.mmsi, t); draw(); }).catch(() => {});
-  setInterval(() => { draw(); renderList(); renderWin(); renderFleet(); checkAlarms(); refreshPopup(); }, 5000);
+  setInterval(() => { drawSoon(); renderList(); renderWin(); renderFleet(); checkAlarms(); refreshPopup(); }, 5000);
 
   // the online feed follows the chart: the view (wider when zoomed out), at most every 5 s
   function boxes() {

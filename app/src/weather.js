@@ -999,9 +999,17 @@ export function setupWeather(map, layers) {
   // ---------- drawing --------------------------------------------------------------
   let pending = false;
   let drawVersion = 0;
+  // The grids are asked for over the view and half as much again on every side (PAD), with
+  // the point counts scaled to match, so the view's detail is the same. A pan that stays inside
+  // that area at about the same zoom draws nothing new: the shading picture, contours and arrows
+  // are already in place on the chart. Before, every small pan fetched and drew it all again.
+  const PAD = 0.5;
+  const AREA = (1 + 2 * PAD) ** 2;
+  let fetched = null; // { bbox, z } of the last grids asked for
+  let mustFetch = true; // something other than a move asked for a draw
   // `moved`: drawn again because the chart moved, not the time: the time listeners aren't told
   async function draw(moved = false) {
-    drawVersion++;
+    if (moved !== true) mustFetch = true;
     const slider = $("side-wx-time");
     slider.step = times.length ? sliderStepForTime(t, Number(slider.min), timeStep) : timeStep;
     slider.value = t;
@@ -1012,8 +1020,14 @@ export function setupWeather(map, layers) {
     pending = true;
     requestAnimationFrame(async () => {
       pending = false;
-      const version = drawVersion;
+      const vb = map.getBounds(), vz = map.getZoom();
+      const view = [vb.getWest(), vb.getSouth(), vb.getEast(), vb.getNorth()];
+      if (!mustFetch && fetched && view[0] >= fetched.bbox[0] && view[2] <= fetched.bbox[2] && view[1] >= fetched.bbox[1] && view[3] <= fetched.bbox[3]
+        && Math.abs(vz - fetched.z) < 0.6) return;
+      mustFetch = false;
+      const version = ++drawVersion;
       if (!display || !times.length || !weatherVisibleInView(weatherView, wx.hidden, wx.navShow)) {
+        fetched = null;
         map.getSource("wx-cells").setData(fc([]));
         cellsDrawn = false;
         shadeImg.show(null);
@@ -1027,16 +1041,17 @@ export function setupWeather(map, layers) {
         showCompareNote({}, null);
         return;
       }
-      const b = map.getBounds();
-      const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+      const dx = (view[2] - view[0]) * PAD, dy = (view[3] - view[1]) * PAD;
+      const bbox = [view[0] - dx, Math.max(-85, view[1] - dy), view[2] + dx, Math.min(85, view[3] + dy)];
+      fetched = { bbox, z: vz };
       const layer = LAYERS[wx.layer] ?? LAYERS.wind;
       const timeAllowed = (path, params) => weatherView !== "env" ||
         dataTimeStatus(loaded.get(path), params, t, allowPastAnalysis).state !== "missing";
-      const arrowPts = Math.round(DENSITY_POINTS[wx.density - 1]);
+      const arrowPts = Math.round(DENSITY_POINTS[wx.density - 1] * AREA);
       const shade = wx.shading !== "off";
       // Barbs and wave arrows at the chosen density; shading at full GRIB resolution (up to 40 000 cells
       // as a picture, 20 000 as polygon cells).
-      const shadePts = wx.shadeCells ? 20000 : 40000;
+      const shadePts = wx.shadeCells ? 20000 * AREA : Math.min(120000, 40000 * AREA);
       const curPath = wx.currArrows ? oceanPath(LAYERS.current) : null;
       const curPts = Math.max(40, arrowPts / 2);
       const flowPath = wx.currFlow ? oceanPath(LAYERS.current) : null;
@@ -1057,14 +1072,14 @@ export function setupWeather(map, layers) {
           : timeAllowed(shadePath(layer), layer.params)
           ? invoke("grib_grid", { path: shadePath(layer), layer: wx.layer, t, bbox, maxPoints: shadePts, depth: layer.depth ? wx.depth : null, over: over(shadePath(layer)) }).catch(failed) : null,
         wx.waveArrows && hasIn(pWaves, "WaveDir") ? invoke("grib_grid", { path: pWaves, layer: "wavedir", t, bbox, maxPoints: Math.max(40, arrowPts / 2), over: over(pWaves) }).catch(failed) : null,
-        wx.isobars && hasIn(pIso, "Mslp") ? invoke("grib_grid", { path: pIso, layer: "mslp", t, bbox, maxPoints: 20000, over: over(pIso) }).catch(failed) : null,
+        wx.isobars && hasIn(pIso, "Mslp") ? invoke("grib_grid", { path: pIso, layer: "mslp", t, bbox, maxPoints: 20000 * AREA, over: over(pIso) }).catch(failed) : null,
         curPath && timeAllowed(curPath, ["CurrentU"])
           ? Promise.all(["currentdir", "current"].map((layer) => invoke("grib_grid", { path: curPath, layer, t, bbox, maxPoints: curPts, over: over(curPath) }).catch(failed)))
           : [null, null],
-        breakPath && timeAllowed(breakPath, LAYERS[breakKey].params) ? invoke("grib_grid", { path: breakPath, layer: breakKey, t, bbox, maxPoints: 20000, over: over(breakPath) }).catch(failed) : null,
+        breakPath && timeAllowed(breakPath, LAYERS[breakKey].params) ? invoke("grib_grid", { path: breakPath, layer: breakKey, t, bbox, maxPoints: 20000 * AREA, over: over(breakPath) }).catch(failed) : null,
         // the flow at the file's own resolution in view (up to 6 000 points)
         flowPath && timeAllowed(flowPath, ["CurrentU"])
-          ? Promise.all(["currentdir", "current"].map((layer) => invoke("grib_grid", { path: flowPath, layer, t, bbox, maxPoints: 6000, over: over(flowPath) }).catch(failed)))
+          ? Promise.all(["currentdir", "current"].map((layer) => invoke("grib_grid", { path: flowPath, layer, t, bbox, maxPoints: 6000 * AREA, over: over(flowPath) }).catch(failed)))
           : [null, null],
       ]);
       if (version !== drawVersion) return;

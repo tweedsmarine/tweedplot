@@ -5,6 +5,7 @@
 // kept by the Rust side.
 import { placing } from "./modes.js";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import * as activity from "./activity.js";
 import { ask, askPassphrase } from "./ask.js";
 import { fmt } from "./weather.js";
@@ -18,8 +19,11 @@ import { sharedTest, sharedActive, sharedState, viewMoved, mountShared } from ".
 import { exportDialog, chooseFromLibraryFile, importSoundings } from "./libshare.js";
 import { askAfterImport } from "./depthref.js";
 import { addKindOptions, symImage, SYMBOL_KINDS } from "./marksymbols.js";
+import { addStyleOptions, styleOf, styleIcon } from "./quickmarks.js";
 import { onSettled } from "./settle.js";
 import { hoverCursor } from "./hover.js";
+import { relay } from "./relay.js";
+import { stamp } from "./timefmt.js";
 
 const KEY = "racenav.library";
 
@@ -66,6 +70,9 @@ export function addMarkLayers(map, p, before) {
 export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }) {
   const $ = (id) => document.getElementById(id);
   let marks = [];
+  // folders and groups (library groups.rs): { id, parent, kind, name, shown, locked, system, marks, … }
+  let groups = [];
+  let offGroups = new Set(), lockGroups = new Set(); // group ids hidden or locked, themselves or by a folder above
   let boxIds = null; // the marks in the box last drawn on the chart (Select on chart)
   let routes = [];
   let routings = [];
@@ -96,8 +103,8 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     map.setLayoutProperty("lib-sym", "visibility", vis);
     // every mark, or only those the list shows ("Chart shows only the marks listed")
     let shown = prefs.chartFiltered && markList ? markList.filtered() : sharedActive() ? marks.filter((m) => sharedTest(m, SHARED_MARK_CHART)) : marks;
-    // groups hidden in Marks > Groups stay off the chart
-    if (prefs.hiddenGroups?.length) { const h = new Set(prefs.hiddenGroups); shown = shown.filter((m) => !h.has(m.group || "")); }
+    // groups hidden in Marks > Groups (or in a hidden folder) stay off the chart
+    if (offGroups.size) shown = shown.filter((m) => m.group_id == null || !offGroups.has(m.group_id));
     map.getSource("lib-marks").setData({ type: "FeatureCollection", features: shown.filter((m) => !hidden.has(m.id) && !excluded.has(m.id)).map((m) => ({
       type: "Feature", properties: m.colour ? { id: m.id, name: m.name, kind: m.kind, colour: m.colour } : { id: m.id, name: m.name, kind: m.kind }, geometry: { type: "Point", coordinates: [m.lon, m.lat] } })) });
   }
@@ -173,22 +180,128 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
   });
 
   // ---------- data ----------------------------------------------------------
-  async function refresh() {
+  // the group of the marks dropped with the number keys was "Number-key marks" until 10 Dec 2026:
+  // their marks, and the group's shown/locked state, move to "Quick marks" once
+  let renamedQuick = false;
+  async function renameQuickGroup() {
+    const OLD = "Number-key marks", NEW = "Quick marks";
+    const old = marks.filter((m) => m.group === OLD);
+    if (!old.length || renamedQuick) return false;
+    renamedQuick = true;
+    try { await invoke("marks_update", { ids: old.map((m) => m.id), group: NEW }); } catch { return false; }
+    prefs.hiddenGroups = [...new Set(prefs.hiddenGroups.map((g) => (g === OLD ? NEW : g)))];
+    prefs.lockedGroups = [...new Set(prefs.lockedGroups.map((g) => (g === OLD ? NEW : g)))];
+    savePrefs();
+    return true;
+  }
+  // Group shown/locked were kept on this PC (by name) until schema 9 put them in the library:
+  // carried over once, then the PC's lists are emptied
+  async function movePrefsToLibrary() {
+    if (!prefs.hiddenGroups?.length && !prefs.lockedGroups?.length) return false;
+    const hid = new Set(prefs.hiddenGroups || []), lock = new Set(prefs.lockedGroups || []);
+    for (const g of groups) {
+      if ((!hid.has(g.name) && !lock.has(g.name))) continue;
+      try { await invoke("group_save", { group: { ...g, shown: g.shown && !hid.has(g.name), locked: g.locked || lock.has(g.name) } }); } catch { /* left as it is */ }
+    }
+    prefs.hiddenGroups = [];
+    prefs.lockedGroups = [];
+    savePrefs();
+    return true;
+  }
+  /** The ids of the groups hidden or locked, by themselves or by a folder they are in. */
+  function groupStates() {
+    const byG = new Map(groups.map((g) => [g.id, g]));
+    const up = (g, key) => { for (let x = g, n = 0; x && n < 64; x = byG.get(x.parent), n++) if (key === "shown" ? !x.shown : x.locked) return true; return false; };
+    offGroups = new Set(groups.filter((g) => up(g, "shown")).map((g) => g.id));
+    lockGroups = new Set(groups.filter((g) => up(g, "locked")).map((g) => g.id));
+  }
+  /** "Fishing › 2026 › Tuna": a folder with the folders it is in. */
+  function groupPath(g) {
+    const byG = new Map(groups.map((x) => [x.id, x]));
+    const names = [];
+    for (let x = g, n = 0; x && n < 64; x = byG.get(x.parent), n++) names.unshift(x.name);
+    return names.join(" › ");
+  }
+  // `kinds`: a Set of what changed ("marks", "routes", "routings": from "library-changed") to
+  // reload only those lists; none (or anything else) reloads all of them. Marks bring the routes
+  // with them (a route is drawn through its marks, and a deleted mark leaves its routes).
+  async function refresh(kinds = null) {
+    if (!(kinds instanceof Set)) kinds = null;
+    const wM = !kinds || kinds.has("marks"), wR = wM || kinds.has("routes"), wG = !kinds || kinds.has("routings");
     try {
-      [marks, routes, routings] = await Promise.all([invoke("marks_list"), invoke("routes_list"), invoke("routings_list")]);
-      marks ||= []; routes ||= []; routings ||= [];
-      index();
+      const [m, r, g, gr] = await Promise.all([wM ? invoke("marks_list") : null, wR ? invoke("routes_list") : null,
+        wG ? invoke("routings_list") : null, wM ? invoke("groups_list").catch(() => []) : null]);
+      if (wM) { marks = m || []; groups = gr || []; }
+      if (wR) routes = r || [];
+      if (wG) routings = g || [];
+      if (wM && await renameQuickGroup()) { refresh(); return; }
+      if (wM && await movePrefsToLibrary()) { refresh(); return; }
+      if (wM) groupStates();
+      if (wR) index();
     } catch (e) { status(`Library: ${e}`); }
     if (sel && !byId(sel)) deselectMark(); // the selected mark was deleted
     if (editing?.id && !byId(editing.id)) closeForm();
-    routeList.setItems(routes);
-    routingList.setItems(routings);
-    markList.setItems(marks); // draws the chart too (changed)
-    renderDupes();
-    loadSymbols();
-    renderGroups();
+    if (wR) routeList.setItems(routes);
+    if (wG) routingList.setItems(routings);
+    if (wM) {
+      markList.setItems(marks); // draws the chart too (changed)
+      renderDupes();
+      loadSymbols();
+      renderGroups();
+    }
     showName();
     for (const f of listeners) f();
+  }
+  // Showing or hiding folders changes only the folders, so only they are reloaded ("library-groups",
+  // from group_show in any window), not every mark, route and track as refresh() does
+  const shownKey = () => groups.map((g) => `${g.id}:${g.shown ? 1 : 0}`).join(",");
+  async function reloadGroups() {
+    const before = shownKey();
+    let next;
+    try { next = (await invoke("groups_list")) || []; } catch { return; }
+    const counts = new Map(groups.map((g) => [g.id, g.marks]));
+    groups = next.map((g) => (g.marks == null && counts.has(g.id) ? { ...g, marks: counts.get(g.id) } : g));
+    if (shownKey() === before) return; // this window has already shown it (showGroups)
+    groupStates(); draw(); renderGroups();
+    for (const f of listeners) f();
+  }
+  let groupsTimer = 0;
+  listen("library-groups", () => { clearTimeout(groupsTimer); groupsTimer = setTimeout(reloadGroups, 80); }).catch(() => {});
+  /** The ids of these folders and every folder below them. */
+  function foldersBelow(ids) {
+    const kids = new Map();
+    for (const g of groups) if (g.parent != null) { if (!kids.has(g.parent)) kids.set(g.parent, []); kids.get(g.parent).push(g.id); }
+    const todo = [...ids], seen = new Set();
+    while (todo.length) {
+      const id = todo.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const c of kids.get(id) ?? []) todo.push(c);
+    }
+    return seen;
+  }
+  const shownChanged = () => { groupStates(); draw(); renderGroups(); for (const f of listeners) f(); };
+  /** Show or hide folders, and every folder below each: on the chart at once, then saved. */
+  async function showGroups(ids, shown) {
+    if (!ids.length) return;
+    const ch = foldersBelow(ids);
+    for (const g of groups) if (ch.has(g.id)) g.shown = shown;
+    // a folder shows only when the folders it is in do: showing one shows them (each alone)
+    if (shown) {
+      const byG = new Map(groups.map((g) => [g.id, g]));
+      for (const id of ids) for (let x = byG.get(byG.get(id)?.parent), n = 0; x && n < 64; x = byG.get(x.parent), n++) x.shown = true;
+    }
+    shownChanged();
+    try { await invoke("group_show", { ids, shown }); } catch (e) { activity.note(`Showing folders: ${e}`); await reloadGroups(); }
+  }
+  /** Show only these folders (with what is inside them, and the folders they are in); hide the rest. */
+  async function showOnly(ids) {
+    if (!ids.length) return;
+    const keep = foldersBelow(ids), byG = new Map(groups.map((g) => [g.id, g]));
+    for (const id of ids) for (let x = byG.get(byG.get(id)?.parent), n = 0; x && n < 64; x = byG.get(x.parent), n++) keep.add(x.id);
+    for (const g of groups) if (g.system !== "inbox") g.shown = keep.has(g.id); // the Inbox is left as it is
+    shownChanged();
+    try { await invoke("groups_show_only", { ids }); } catch (e) { activity.note(`Showing folders: ${e}`); await reloadGroups(); }
   }
 
   // ---------- routes tab ----------------------------------------------------------
@@ -250,8 +363,70 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
       activity.note(`${what} written as GPX`, { details: [`Written to ${p}`] });
     } catch (e) { activity.start(`Writing ${what} as GPX`).fail(String(e)); }
   };
+  // the full-window table (Library view): the marks it goes round, which of them are gone
+  const routePts = (r) => [
+    ...(r.start_mark ? [{ id: r.start_mark, m: byId(r.start_mark), start: true }] : r.start ? [{ pos: r.start, start: true }] : []),
+    ...r.marks.map((x) => ({ id: x.mark, m: byId(x.mark) })),
+  ];
+  const missingOf = (r) => routePts(r).filter((p) => p.id && !p.m).length;
+  const ptName = (p) => (p.m ? p.m.name || "(no name)" : p.pos ? "a position" : "? (not in the library)");
+  const dayOf = (t) => (t ? stamp(t) : "");
+  const isImported = (r) => !!r.import_id || /^Rte |^Imported route/.test(r.name);
+  function routeDetails(r, el) {
+    const pts = routePts(r), miss = missingOf(r);
+    el.innerHTML = `<div class="lld-head"><b class="grow"></b><button data-act="open" class="on" title="Load it into the Route drawer (in the main window) to sail it or change it">Open in the Route drawer</button></div>
+      <p class="wx-note lld-sum"></p><p class="lld-warn" hidden></p>
+      <table class="lld-legs"><thead><tr><th>#</th><th>Mark</th><th class="num">Bearing</th><th class="num">Distance</th><th class="num">Total</th><th>Position</th></tr></thead><tbody></tbody></table>`;
+    el.querySelector("b").textContent = r.name;
+    el.querySelector(".lld-sum").textContent = [`${pts.length} point${pts.length === 1 ? "" : "s"}`, `${routeLength(r).toFixed(1)} NM`, r.modified ? `changed ${dayOf(r.modified)}` : "", isImported(r) ? "imported" : "", r.notes || ""].filter(Boolean).join(" · ");
+    const warn = el.querySelector(".lld-warn");
+    if (miss) {
+      warn.hidden = false;
+      warn.textContent = `⚠ ${miss} of its marks ${miss === 1 ? "is" : "are"} no longer in this library (deleted, or kept in another library), so the route can't be sailed as it is. Open it to put marks back in, or delete it. Deleted marks may still be in the Trash (Library menu › Trash…).`;
+    }
+    const tb = el.querySelector("tbody");
+    let prev = null, total = 0;
+    pts.forEach((p, i) => {
+      const pos = p.m ? [p.m.lon, p.m.lat] : p.pos ?? null;
+      const tr = document.createElement("tr");
+      let brg = "", dist = "";
+      if (pos && prev) { const d = distNm(prev, pos); total += d; brg = `${bearing(prev, pos).toFixed(0).padStart(3, "0")}°T`; dist = `${d.toFixed(1)} NM`; }
+      tr.innerHTML = "<td></td><td></td><td class='num'></td><td class='num'></td><td class='num'></td><td></td>";
+      const td = tr.children;
+      td[0].textContent = p.start ? "Start" : String(i + (pts[0]?.start ? 0 : 1));
+      td[1].textContent = ptName(p);
+      if (!p.m && p.id) tr.classList.add("missing");
+      td[2].textContent = brg;
+      td[3].textContent = dist;
+      td[4].textContent = prev && pos ? `${total.toFixed(1)} NM` : "";
+      td[5].textContent = pos ? `${ddm(pos[1], "N", "S")} ${ddm(pos[0], "E", "W")}` : "";
+      tb.append(tr);
+      if (pos) prev = pos;
+    });
+    el.querySelector('[data-act="open"]').onclick = () => openRouteId(r.id);
+  }
   const routeList = libList($("lib-routes-list"), {
     key: "routes",
+    columns: [
+      { id: "name", label: "Name", w: "minmax(180px, 2fr)", text: (r) => r.name, key: (r) => r.name.toLowerCase() },
+      { id: "n", label: "Points", w: "72px", num: true, text: (r) => String(routePts(r).length), key: (r) => routePts(r).length },
+      { id: "len", label: "Length", w: "96px", num: true, text: (r) => `${routeLength(r).toFixed(1)} NM`, key: (r) => routeLength(r) },
+      { id: "from", label: "From", w: "minmax(100px, 1fr)", text: (r) => { const p = routePts(r)[0]; return p ? ptName(p) : ""; } },
+      { id: "to", label: "To", w: "minmax(100px, 1fr)", text: (r) => { const p = routePts(r).at(-1); return p && routePts(r).length > 1 ? ptName(p) : ""; } },
+      { id: "miss", label: "Missing", w: "84px", num: true, title: "Marks the route uses that are no longer in this library", text: (r) => { const n = missingOf(r); return n ? `⚠ ${n}` : ""; }, key: (r) => missingOf(r) },
+      { id: "changed", label: "Changed", w: "150px", text: (r) => dayOf(r.modified), key: (r) => r.modified || 0 },
+      { id: "notes", label: "Notes", w: "minmax(100px, 1.5fr)", text: (r) => (r.notes || "").split("\n")[0] },
+    ],
+    side: {
+      title: "Routes",
+      options: (rs) => [
+        { v: "here", label: "Made here", n: rs.filter((r) => !isImported(r)).length },
+        { v: "imported", label: "Imported", n: rs.filter(isImported).length },
+        { v: "missing", label: "With missing marks", n: rs.filter((r) => missingOf(r) > 0).length },
+      ],
+      test: (r, v) => (v === "here" ? !isImported(r) : v === "imported" ? isImported(r) : v === "missing" ? missingOf(r) > 0 : true),
+    },
+    details: routeDetails,
     // routes have no date that means anything: only In chart view applies to them
     shared: { inView: (r) => [r.start_mark, ...r.marks.map((x) => x.mark)].some((id) => { const m = id && byId(id); return m && inView(m); }) || (!!r.start && inView({ lon: r.start[0], lat: r.start[1] })) },
     noun: ["route", "routes"],
@@ -269,10 +444,10 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
         el.innerHTML = `<div class="main" title="Open this route in the Route drawer"><b></b><small></small></div><button data-act="open">Open</button>`;
         el.querySelector("b").textContent = r.name;
         el.querySelector("small").textContent = routeSummary(r);
-        el.querySelector('[data-act="open"]').onclick = () => openRoute(r);
+        el.querySelector('[data-act="open"]').onclick = () => openRouteId(r.id);
       },
       update(r, row) { row.classList.toggle("active", route?.current().routeId === r.id); },
-      click: (r) => openRoute(r),
+      click: (r) => openRouteId(r.id),
     },
     actions: [
       { label: "GPX", title: "Write the selected routes (and their marks) as one GPX file", run: (rs) => exportGpx(rs.length === 1 ? rs[0].name : "routes", [], rs.map((r) => r.id), rs.length === 1 ? rs[0].name : `${rs.length} routes`) },
@@ -288,6 +463,32 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     empty: () => "No saved routes. Make one in the Route drawer and press Save, or import a GPX or TimeZero file (Library menu).",
   });
   function openRoute(r) { route?.loadRoute(r, marks); ui.open("course"); }
+  /** Before marks are deleted (or sent to the Trash with their folder): if routes use any of
+   *  them, say which and ask. "Delete anyway" goes on (true); "Open the route" opens one of them
+   *  in the Route drawer to change it instead, and nothing is deleted (false); Cancel: false.
+   *  how: "delete" (taken out of the routes) or "trash" (with a folder: the routes keep a gap). */
+  async function checkRouteUse(ms, how = "delete") {
+    const ids = new Set(ms.map((m) => m.id));
+    const users = routes.filter((r) => (r.start_mark && ids.has(r.start_mark)) || r.marks.some((x) => ids.has(x.mark)));
+    if (!users.length) return true;
+    const n = ms.filter((m) => usedBy.has(m.id) || users.some((r) => r.start_mark === m.id)).length || 1;
+    const names = users.slice(0, 6).map((r) => `“${r.name}”`).join(", ") + (users.length > 6 ? ` and ${users.length - 6} more` : "");
+    const it = n === 1 ? "it" : "them", rt = users.length === 1 ? "that route" : "those routes";
+    const v = await ask({
+      title: `${n === 1 ? (ms.length === 1 ? "This mark is" : "One of these marks is") : `${n.toLocaleString()} of these marks are`} in ${users.length === 1 ? "a route" : `${users.length} routes`}`,
+      note: `Used by ${names}. ${how === "trash"
+        ? `Sending ${it} to the Trash leaves a gap in ${rt}, shown as “?”, until ${n === 1 ? "it is" : "they are"} brought back from the Trash.`
+        : `Deleting ${it} takes ${it} out of ${rt}: ${users.length === 1 ? "it" : "each"} then goes straight from the mark before to the mark after.`} To change the route instead, open it in the Route drawer.`,
+      fields: users.length > 1 ? [{ key: "route", label: "Route to open", type: "select", options: users.map((r) => [r.id, r.name]) }] : [],
+      buttons: [{ label: users.length === 1 ? "Open the route" : "Open the route chosen", value: "open", title: "Nothing is deleted: the route opens in the Route drawer to change it" }],
+      ok: how === "trash" ? "Go on" : "Delete anyway",
+    });
+    if (!v) return false;
+    if (v.button === "open") { openRouteId(v.route ?? users[0].id); return false; }
+    return true;
+  }
+  // from the Library's own window, the main window opens it (it has the Route drawer)
+  const openRouteId = relay("route.open", (id) => { const r = routes.find((x) => x.id === id); if (r) openRoute(r); }, { focus: true });
 
   // ---------- marks tab ----------------------------------------------------------
   const COURSE = new Set(["mark", "waypoint", "start", "finish"]);
@@ -295,6 +496,9 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
   let kindPicker = null;
   const DOTS = { danger: "#c0392b", waypoint: "#5b6b75" };
   function kindIcon(k, colour = "") {
+    // one of the twenty mark styles (Settings › Number-key marks): its symbol in its colour
+    const st = styleOf(k);
+    if (st) return styleIcon(st.kind, st.colour);
     if (SYMBOL_KINDS[k]) return imageUrl(symImage(`sym:${k}:${colour || ""}`));
     if (BUOY_ICONS[k]) return imageUrl(featureImage(`s57:${BUOY_ICONS[k]}`));
     if (POI_KINDS[k]) return imageUrl(poiImage(`poi:${k}`));
@@ -338,7 +542,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     const used = usedBy.get(m.id) || 0;
     const t = tagsOf(m).filter((x) => x !== "at-boat" && x !== "depth");
     return [fromBoat(m), m.group, `${ddm(m.lat, "N", "S")} ${ddm(m.lon, "E", "W")}`,
-      m.created ? (m.date_unknown ? "date unknown" : new Date(m.created * 1000).toLocaleDateString()) : "",
+      m.created ? (m.date_unknown ? "date unknown" : stamp(m.created)) : "",
       m.depth != null ? `${Math.round(m.depth)} m` : "", m.temp != null ? `${m.temp.toFixed(1)} °C` : "",
       t.join(", "), used ? `in ${used} route${used > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
   };
@@ -366,7 +570,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
       { key: "near", label: "Nearest the chart centre", cmp: (a, b) => { const c = map.getCenter(); return distNm([c.lng, c.lat], [a.lon, a.lat]) - distNm([c.lng, c.lat], [b.lon, b.lat]); } },
     ],
     filters: [
-      { key: "group", label: "Group", type: "choice", options: (ms) => countBy(ms, (m) => m.group || "", (g) => g || "(no group)"), test: (m, v) => (m.group || "") === v },
+      { key: "group", label: "Folder", type: "choice", options: (ms) => countBy(ms, (m) => m.group || "", (g) => g || "(no folder)"), test: (m, v) => (m.group || "") === v },
       { key: "type", label: "Type", type: "choice", options: (ms) => { const L = KIND_LABEL(); return countBy(ms, (m) => m.kind || "mark", (k) => L[k] || k); }, test: (m, v) => (m.kind || "mark") === v },
       { key: "tag", label: "Tag", type: "choice", options: (ms) => countBy(ms, tagsOf, (t) => TAG_LABEL[t] || t), test: (m, v) => tagsOf(m).includes(v) },
       { key: "symbol", label: "TimeZero symbol", type: "choice", options: (ms) => countBy(ms.filter((m) => m.symbol?.startsWith("tz:")), (m) => m.symbol, (s) => `Symbol ${s.slice(3)}`), test: (m, v) => m.symbol === v },
@@ -395,10 +599,14 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     actions: [
       { label: "GPX", title: "Write the selected marks as one GPX file", run: (ms) => exportGpx(ms.length === 1 ? (ms[0].name || "mark") : "marks", ms.map((m) => m.id), [], `${ms.length.toLocaleString()} mark${ms.length === 1 ? "" : "s"}`) },
       { label: "Library file…", title: "Write the selected marks as a library file of their own (to give another boat, or keep apart)", run: (ms) => exportLibraryFile({ marks: ms.map((m) => m.id) }, `${ms.length.toLocaleString()} mark${ms.length === 1 ? "" : "s"}`, ms.length === 1 ? ms[0].name || "mark" : "marks") },
-      { label: "Group…", title: "Move the selected marks to a group (marks in locked groups stay)", input: { type: "text", label: "Group", list: () => [...new Set(marks.map((m) => m.group).filter(Boolean))].sort(collate), value: (ms) => (new Set(ms.map((m) => m.group)).size === 1 ? ms[0].group : "") },
-        run: (ms, v) => { const free = unlocked(ms, "moved"); if (free.length) bulk(free, { group: (v ?? "").trim() }, `moved to ${v?.trim() ? `“${v.trim()}”` : "no group"}`); } },
-      { label: "Type…", title: "Give the selected marks a type (a symbol)", input: { type: "select", label: "Type", select: () => kindSelect(), icons: (v) => kindIcon(v) },
-        run: (ms, v) => bulk(ms, { kind: v }, `now ${(KIND_LABEL()[v] || v).toLowerCase()}`) },
+      { label: "Folder…", title: "Move the selected marks to a folder (marks in locked folders stay)", input: { type: "text", label: "Folder", list: () => [...new Set(marks.map((m) => m.group).filter(Boolean))].sort(collate), value: (ms) => (new Set(ms.map((m) => m.group)).size === 1 ? ms[0].group : "") },
+        run: (ms, v) => { const free = unlocked(ms, "moved"); if (free.length) bulk(free, { group: (v ?? "").trim() }, `moved to ${v?.trim() ? `“${v.trim()}”` : "no folder"}`); } },
+      { label: "Type…", title: "Give the selected marks a type (a symbol); one of your mark styles gives its colour too", input: { type: "select", label: "Type", select: () => kindSelect(true), icons: (v) => kindIcon(v) },
+        run: (ms, v) => {
+          const st = styleOf(v);
+          if (st) bulk(ms, { kind: st.kind, colour: st.colour }, `now ${(st.name.trim() || KIND_LABEL()[st.kind] || st.kind).toLowerCase()}`);
+          else bulk(ms, { kind: v }, `now ${(KIND_LABEL()[v] || v).toLowerCase()}`);
+        } },
       { label: "Colour…", title: "Give the selected marks a colour", input: { type: "colour", label: "Colour", value: (ms) => ms[0].colour || "#e67e22" },
         run: (ms, v) => bulk(ms, { colour: v }, `coloured ${v}`) },
       { label: "Route", title: "Make a route of the selected marks, in the order listed (opens in the Route drawer)", run: (ms) => {
@@ -414,7 +622,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
         },
         run: async (ms) => {
           ms = unlocked(ms, "deleted");
-          if (!ms.length) return;
+          if (!ms.length || !(await checkRouteUse(ms))) return;
           const inR = ms.filter((m) => usedBy.has(m.id)).length;
           try {
             const n = await invoke("marks_delete", { ids: ms.map((m) => m.id), force: true });
@@ -454,14 +662,22 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
   }, 15000);
   $("lib-show").checked = prefs.show;
   $("lib-show").onchange = (e) => { prefs.show = e.target.checked; savePrefs(); draw(); };
-  $("lib-f-chart").checked = !!prefs.chartFiltered;
+  // the drawer no longer lists marks (the Library view does): its list can't filter the chart
+  prefs.chartFiltered = false;
+  $("lib-f-chart").checked = false;
   $("lib-f-chart").onchange = (e) => { prefs.chartFiltered = e.target.checked; savePrefs(); draw(); };
 
   // ---------- the mark editor (above the list) ----------
   const form = $("mark-edit");
   addKindOptions(form.kind, POI_KINDS); // every type: course marks, buoys, points of interest, shapes, seabed, fish
-  /** A copy of the full type list, for the selection's Type… and the TimeZero symbols. */
-  const kindSelect = () => { const s = form.kind.cloneNode(true); s.removeAttribute("name"); return s; };
+  /** A copy of the full type list, for the selection's Type… (with the mark styles first) and the TimeZero symbols (without). */
+  const kindSelect = (styles = false) => {
+    const s = form.kind.cloneNode(true);
+    s.removeAttribute("name");
+    for (const og of s.querySelectorAll("optgroup.styles")) og.remove();
+    if (styles) addStyleOptions(s);
+    return s;
+  };
   // where the mark will go while it is edited (a ring on the chart that follows the typed position)
   map.addSource("lib-edit-pos", { type: "geojson", data: empty });
   map.addLayer({ id: "lib-edit-pos", type: "circle", source: "lib-edit-pos",
@@ -516,7 +732,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     drawEditPos();
     markList.redraw();
   }
-  /** The groups in the library, offered as you type a group name. */
+  /** The folders in the library, offered as you type a folder name. */
   function fillGroupNames() {
     const names = [...new Set(marks.map((m) => m.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     $("lib-group-names").replaceChildren(...names.map((n) => new Option(n)));
@@ -546,6 +762,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     fillGroupNames();
     form.hidden = false;
     form.name.value = m.name;
+    addStyleOptions(form.kind); // the twenty mark styles first, as set now
     form.kind.value = m.kind || "mark";
     kindPicker ??= iconSelect(form.kind, kindIcon);
     kindPicker.refresh();
@@ -571,6 +788,9 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     const bn = Number(form.barrier.value);
     const m = { ...editing, name: form.name.value.trim(), kind: form.kind.value, group: form.group.value.trim(), notes: form.notes.value.trim(), lat, lon,
       barrier_nm: Number.isFinite(bn) && bn > 0 ? bn : 0 };
+    // one of the mark styles: its symbol and colour (and its name for a mark left unnamed)
+    const st = styleOf(m.kind);
+    if (st) { m.kind = st.kind; m.colour = st.colour; if (!m.name) m.name = st.name.trim(); }
     const isNew = !m.id;
     try {
       const saved = await invoke("mark_save", { mark: m });
@@ -590,6 +810,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     if (isLocked(editing)) { activity.note(`${editing.name || "The mark"} is in a locked group`, { details: [`Unlock “${editing.group}” in Library > Marks > Groups to delete it.`] }); return; }
     if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = usedBy.has(editing.id) ? "Delete (in routes)?" : "Delete it?"; setTimeout(() => { delete b.dataset.armed; b.textContent = "Delete"; }, 4000); return; }
     delete b.dataset.armed; b.textContent = "Delete";
+    if (!(await checkRouteUse([editing]))) return;
     try { await invoke("mark_delete", { id: editing.id, force: true }); activity.note(`Deleted ${editing.name || "the mark"}`); } catch (err) { status(String(err)); }
     closeForm();
     refresh();
@@ -679,39 +900,62 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
   })();
 
   // ---------- groups as layers: shown or hidden on the chart, locked against deleting and moving ----------
-  const isLocked = (m) => !!m.group && prefs.lockedGroups.includes(m.group);
+  const isLocked = (m) => m.group_id != null && lockGroups.has(m.group_id);
   function unlocked(ms, what) {
     const free = ms.filter((m) => !isLocked(m));
-    if (free.length < ms.length) activity.note(`${(ms.length - free.length).toLocaleString()} mark${ms.length - free.length === 1 ? " is" : "s are"} in locked groups and weren't ${what}`, { details: ["Unlock a group in Library > Marks > Groups."] });
+    if (free.length < ms.length) activity.note(`${(ms.length - free.length).toLocaleString()} mark${ms.length - free.length === 1 ? " is" : "s are"} in locked folders and weren't ${what}`, { details: ["Unlock the folder in the Library view (F7)."] });
     return free;
   }
   function renderGroups() {
     const ul = $("lib-grp-list");
     if (!$("lib-groups").open) return;
     ul.innerHTML = "";
-    const c = new Map();
-    for (const m of marks) c.set(m.group || "", (c.get(m.group || "") || 0) + 1);
-    const hidden = new Set(prefs.hiddenGroups), locked = new Set(prefs.lockedGroups);
-    for (const [g, n] of [...c].sort((a, b) => collate(a[0] || "~", b[0] || "~"))) {
+    // a flat list for now (the Library view will show the folders as a tree); the Inbox first
+    const rows = groups.map((g) => [g, groupPath(g)])
+      .sort((a, b) => (b[0].system === "inbox") - (a[0].system === "inbox") || collate(a[1], b[1]));
+    const save = async (g, change) => {
+      try { await invoke("group_save", { group: { ...g, ...change } }); } catch (e) { activity.note(`${g.name}: ${e}`); }
+      await refresh();
+    };
+    for (const [g, path] of rows) {
+      const n = g.marks, off = offGroups.has(g.id), locked = lockGroups.has(g.id);
       const li = document.createElement("li");
       li.className = "grp-row";
       li.innerHTML = `<input type="checkbox" title="Show this group's marks on the chart"><div class="main"><b></b><small></small></div><button data-act="lock"></button><button data-act="list" title="List only this group's marks">List</button>`;
-      li.querySelector("b").textContent = g || "(no group)";
-      li.querySelector("small").textContent = `${n.toLocaleString()} mark${n === 1 ? "" : "s"}${hidden.has(g) ? " · hidden" : ""}${locked.has(g) ? " · locked" : ""}`;
+      li.querySelector("b").textContent = path;
+      li.querySelector("small").textContent = `${n.toLocaleString()} mark${n === 1 ? "" : "s"}${g.system === "inbox" ? " · quick marks: to the Trash after 5 days unless moved to a folder" : ""}${off ? " · hidden" : ""}${locked ? " · locked" : ""}`;
       const cb = li.querySelector("input");
-      cb.checked = !hidden.has(g);
-      cb.onchange = () => { prefs.hiddenGroups = cb.checked ? prefs.hiddenGroups.filter((x) => x !== g) : [...prefs.hiddenGroups, g]; savePrefs(); draw(); renderGroups(); };
+      cb.checked = !off;
+      cb.disabled = !g.shown ? false : off; // hidden by a folder above: change it there
+      cb.onchange = () => showGroups([g.id], cb.checked);
       const lk = li.querySelector('[data-act="lock"]');
-      lk.hidden = !g;
-      lk.textContent = locked.has(g) ? "Unlock" : "Lock";
-      lk.classList.toggle("on", locked.has(g));
-      lk.title = locked.has(g) ? "Let this group's marks be deleted and moved again" : "Keep this group's marks from being deleted or moved by accident";
-      lk.onclick = () => { prefs.lockedGroups = locked.has(g) ? prefs.lockedGroups.filter((x) => x !== g) : [...prefs.lockedGroups, g]; savePrefs(); renderGroups(); };
-      li.querySelector('[data-act="list"]').onclick = () => markList.setFilter("group", g);
+      lk.hidden = g.system === "inbox";
+      lk.textContent = g.locked ? "Unlock" : "Lock";
+      lk.classList.toggle("on", locked);
+      lk.title = g.locked ? "Let this group's marks be deleted and moved again" : "Keep this group's marks from being deleted or moved by accident";
+      lk.onclick = () => save(g, { locked: !g.locked });
+      li.querySelector('[data-act="list"]').onclick = () => markList.setFilter("group", g.name);
+      ul.append(li);
+    }
+    const none = marks.filter((m) => m.group_id == null).length;
+    if (none) {
+      const li = document.createElement("li");
+      li.className = "grp-row";
+      li.innerHTML = `<div class="main"><b>(no group)</b><small></small></div><button data-act="list" title="List only the marks in no group">List</button>`;
+      li.querySelector("small").textContent = `${none.toLocaleString()} mark${none === 1 ? "" : "s"}`;
+      li.querySelector('[data-act="list"]').onclick = () => markList.setFilter("group", "");
       ul.append(li);
     }
   }
   $("lib-groups").addEventListener("toggle", renderGroups);
+
+  // quick marks left in the Inbox five days go to the Trash (also each time the library opens)
+  setInterval(async () => {
+    try {
+      const n = await invoke("inbox_sweep");
+      if (n) activity.note(`${n.toLocaleString()} quick mark${n === 1 ? "" : "s"} left in the Inbox for 5 days went to the Trash`, { details: ["Library menu › Trash brings them back for 30 days. Move a quick mark to a group to keep it."] });
+    } catch { /* tried again in an hour */ }
+  }, 3600 * 1000);
 
   function renderSymbols() {
     const ul = $("lib-sym-list");
@@ -759,8 +1003,32 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
 
 
   // ---------- routings tab ----------------------------------------------------------
+  const showRouting = relay("routing.show", (id) => routing?.showSaved(id), { focus: true });
+  const routingResult = (r) => (r.status === "arrived" ? `ETA ${stamp(r.arrival)}` : r.status === "grib end" ? "to GRIB end" : r.status ?? "");
   const routingList = libList($("lib-routings-list"), {
     key: "routings",
+    columns: [
+      { id: "name", label: "Name", w: "minmax(160px, 2fr)", text: (r) => r.name },
+      { id: "route", label: "Route", w: "minmax(120px, 1.2fr)", text: (r) => r.route_name || "" },
+      { id: "t0", label: "Start", w: "160px", text: (r) => stamp(r.t0), key: (r) => r.t0 || 0 },
+      { id: "result", label: "Result", w: "minmax(120px, 1fr)", text: routingResult, key: (r) => r.arrival || 0 },
+      { id: "dist", label: "Distance", w: "96px", num: true, text: (r) => (r.distance_nm != null ? `${r.distance_nm.toFixed(1)} NM` : ""), key: (r) => r.distance_nm ?? 0 },
+      { id: "grib", label: "Weather", w: "minmax(120px, 1fr)", text: (r) => r.grib_name || "" },
+      { id: "polar", label: "Polar", w: "minmax(90px, 0.8fr)", text: (r) => r.polar || "" },
+      { id: "made", label: "Made", w: "150px", text: (r) => dayOf(r.created), key: (r) => r.created || 0 },
+    ],
+    details(r, el) {
+      el.innerHTML = `<div class="lld-head"><b class="grow"></b><button data-act="show" class="on" title="Draw it on the chart (in the main window), with its isochrones">Show on the chart</button></div><dl class="lld-dl"></dl>`;
+      el.querySelector("b").textContent = r.name;
+      const dl = el.querySelector("dl");
+      for (const [k, v] of [["Route", r.route_name], ["Start", stamp(r.t0)], ["Result", routingResult(r)], ["Distance", r.distance_nm != null ? `${r.distance_nm.toFixed(1)} NM` : ""], ["Weather", r.grib_name], ["Polar", r.polar], ["Made", stamp(r.created)]]) {
+        if (!v) continue;
+        const dt = document.createElement("dt"), dd = document.createElement("dd");
+        dt.textContent = k; dd.textContent = v;
+        dl.append(dt, dd);
+      }
+      el.querySelector('[data-act="show"]').onclick = () => showRouting(r.id);
+    },
     shared: { time: (r) => r.created || null, inTrip: (r, t) => !!r.created && r.created >= t.started && r.created <= (t.ended ?? Date.now() / 1000) },
     noun: ["routing", "routings"],
     search: (r, q) => r.name.toLowerCase().includes(q) || (r.route_name || "").toLowerCase().includes(q),
@@ -774,9 +1042,9 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
         el.innerHTML = `<div class="main" title="Show this routing"><b></b><small></small></div><button data-act="open">Show</button>`;
         el.querySelector("b").textContent = r.name;
         el.querySelector("small").textContent = [r.t0 ? `start ${fmt(r.t0, true)}` : "", result, r.distance_nm != null ? `${r.distance_nm.toFixed(1)} NM` : "", r.grib_name, r.polar].filter(Boolean).join(" · ");
-        el.querySelector('[data-act="open"]').onclick = () => routing?.showSaved(r.id);
+        el.querySelector('[data-act="open"]').onclick = () => showRouting(r.id);
       },
-      click: (r) => routing?.showSaved(r.id),
+      click: (r) => showRouting(r.id),
     },
     actions: [
       { label: "Delete", danger: true, confirm: (rs) => `Delete ${rs.length === 1 ? `“${rs[0].name}”` : `${rs.length} routings`}?`,
@@ -797,13 +1065,14 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
   mountShared($("lib-shared")); // any tab (or opening from the chart) leaves them
   function showSub(name) {
     lastTab = tabBar.querySelector("button.on")?.dataset.tab ?? lastTab;
-    tabBar.style.display = "none";
-    $("lib-shared").style.display = "none"; // the Trash and imports aren't filtered
+    // the tabs stay (they are the way back, with ‹ Back); the Trash and imports aren't filtered
+    for (const b of tabBar.querySelectorAll("button")) b.classList.remove("on");
+    $("lib-shared").style.display = "none";
     for (const t of pane.querySelectorAll(".tab")) t.hidden = t.dataset.tab !== name;
-    ui.open("library");
+    ui.openTab("library", name); // the Library view shows it in place of the lists
   }
   for (const b of pane.querySelectorAll(".lib-back")) b.onclick = () => tabBar.querySelector(`button[data-tab="${lastTab}"]`)?.click();
-  const when = (t) => new Date(t * 1000).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const when = (t) => stamp(t);
   const KINDS = { mark: ["mark", "marks"], route: ["route", "routes"], track: ["track", "tracks"], routing: ["routing", "routings"], barrier: ["barrier", "barriers"], trip: ["trip", "trips"], event: ["log event", "log events"] };
   const howMany = (n, k) => `${n.toLocaleString()} ${KINDS[k][n === 1 ? 0 : 1]}`;
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -945,6 +1214,7 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     item("New library…", "Start an empty library (another boat, another fishery): the one in use stays as it is", newLibrary);
     item("Open library…", "Use another TweedPlot library (.gpkg): one shared from another boat, or for another fishery", openLibrary);
     for (const r of current?.recent ?? []) item(`   ${r.name}`, r.path, () => useLibrary(r.path, false));
+    item("Unload a library…", "Take a library off this list (and off the chart, if shown alongside). Its file isn't deleted: Open library… brings it back", unloadLibrary);
     item("Save a copy as…", "A copy of the whole library as it is (to keep): the one in use stays in use. To give only some of it, use Export…", saveCopy);
     item("Merge from another library…", "Look into another library file and bring in what you choose of its marks, routes, tracks, trips, logs, routings, barriers and own soundings (matched as imports are)", mergeLibrary);
     line();
@@ -972,6 +1242,28 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
       activity.note(`${isNew ? "New library" : "Library"} ${name} in use`, { details: [path] });
       await refresh();
     } catch (e) { activity.start(`${isNew ? "Making" : "Opening"} library ${name}`).fail(String(e)); }
+  }
+  /** Take a library off the list; its file stays on disk. The one in use: another opens in its place. */
+  async function unloadLibrary() {
+    if (!current) return;
+    const nm = (n) => (n === "library" ? "My library" : n);
+    const opts = [[current.path, `${nm(current.name)} (in use)`], ...(current.recent ?? []).map((r) => [r.path, nm(r.name)])];
+    const v = await ask({
+      title: "Unload a library",
+      note: "It goes from TweedPlot's list of libraries, and from the chart if it is shown alongside. The file itself isn't deleted or changed: Library menu › Open library… brings it back. Unloading the one in use opens the one you used before it.",
+      fields: [{ key: "path", label: "Library", type: "select", value: opts[opts.length > 1 ? 1 : 0][0], options: opts }],
+      ok: "Unload",
+    });
+    if (!v) return;
+    const name = v.path.split(/[\\/]/).pop().replace(/\.gpkg$/i, "");
+    try {
+      const now = await invoke("library_unload", { path: v.path });
+      closeForm();
+      markList.clearSelection();
+      const inUse = now.split(/[\\/]/).pop().replace(/\.gpkg$/i, "");
+      activity.note(`Library ${nm(name)} unloaded`, { details: [`The file is still at ${v.path}`, `In use: ${nm(inUse)}`] });
+      await refresh();
+    } catch (e) { activity.note(`Unloading ${nm(name)}: ${e}`); }
   }
   async function newLibrary() {
     const p = await invoke("library_pick_db", { save: true, title: "New library", suggest: "Tuna.gpkg" }).catch(() => null);
@@ -1144,6 +1436,26 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     inTrip: (trip) => marks.filter((m) => markInTrip(m, trip)),
     marks: () => marks,
     byId,
+    // for the Library view (libview.js)
+    /** The folders and groups, with each group's mark count. */
+    groups: () => groups,
+    /** Show or hide folders (ids), and everything below each, on the chart. */
+    showGroups: (ids, shown) => showGroups(ids, shown),
+    /** Show only these folders (ids), with what is inside them; hide the rest. */
+    showOnly: (ids) => showOnly(ids),
+    /** "Fishing › 2026 › Tuna". */
+    groupPath: (g) => groupPath(g),
+    /** In a locked group (or a locked folder above it). */
+    isLocked: (m) => isLocked(m),
+    /** Used by a saved route. */
+    inRoute: (m) => inRoute(m),
+    /** Ask before deleting marks routes use (true: go on). how: "delete" or "trash". */
+    checkRouteUse: (ms, how) => checkRouteUse(ms, how),
+    /** A type's picture (or one of the mark styles'), and its name in the Type list. */
+    kindIcon: (k, colour) => kindIcon(k, colour),
+    kindLabel: (k) => KIND_LABEL()[k],
+    /** The full Type list (styles: the twenty mark styles first). */
+    kindSelect: (styles = false) => kindSelect(styles),
     attach(r, x) { route = r; routing = x; routeList.redraw(); },
     onChange: (f) => listeners.push(f),
     /** Library marks drawn under the route's own (hide the ones the route shows). */

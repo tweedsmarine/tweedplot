@@ -17,6 +17,9 @@ import { sharedTest, sharedActive, onShared } from "./libfilter.js";
 import { distNm } from "./instruments.js";
 import { infoBox } from "./infobox.js";
 import { hoverCursor } from "./hover.js";
+import { relay } from "./relay.js";
+import { stamp } from "./timefmt.js";
+import { onLibChange } from "./libchange.js";
 
 const $ = (id) => document.getElementById(id);
 const KEY = "racenav.events";
@@ -40,8 +43,9 @@ const KINDS = {
 const SHOOT = { net: "net-shot", line: "line-set", pot: "pot-set" };
 const HAUL = { net: "net-haul", line: "line-haul", pot: "pot-haul" };
 const GEAR = { net: "Net", line: "Longline", pot: "Pots" };
-const clock = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-const day = (t) => new Date(t * 1000).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+// when each event happened: the full date and time (timefmt.js), "2026-12-11 09:40:00"
+const clock = (t) => stamp(t);
+const day = (t) => stamp(t);
 const toLocal = (t) => { const d = new Date(t * 1000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const dur = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; };
 
@@ -301,8 +305,34 @@ export function setupEvents(map, { ui, getBoat }) {
       e.notes,
     ].filter(Boolean).join(" · ");
   }
+  const goTo = relay("log.goto", (id) => { const e = byId(id); if (e?.lat != null) map.easeTo({ center: [e.lon, e.lat], zoom: Math.max(map.getZoom(), 11) }); }, { focus: true });
+  const towOf = (e) => { const shot = e.pair && byId(e.pair); return shot && e.at > shot.at ? e.at - shot.at : null; };
   const list = libList($("lib-log-list"), {
     key: "log",
+    columns: [
+      { id: "at", label: "Time", w: "160px", text: (e) => day(e.at), key: (e) => e.at },
+      { id: "name", label: "Event", w: "minmax(120px, 1.2fr)", text: (e) => e.name },
+      { id: "pos", label: "Position", w: "200px", text: (e) => (e.lat != null ? `${ddm(e.lat, "N", "S")} ${ddm(e.lon, "E", "W")}` : ""), key: (e) => e.lat ?? 99 },
+      { id: "depth", label: "Depth", w: "74px", num: true, text: (e) => (e.depth != null ? `${e.depth.toFixed(0)} m` : ""), key: (e) => e.depth ?? -1 },
+      { id: "temp", label: "Sea temp", w: "80px", num: true, text: (e) => (e.temp != null ? `${e.temp.toFixed(1)} °C` : ""), key: (e) => e.temp ?? -99 },
+      { id: "tow", label: "Tow", w: "96px", num: true, text: (e) => { const t = towOf(e); return t ? dur(t) : ""; }, key: (e) => towOf(e) ?? 0 },
+      { id: "notes", label: "Notes", w: "minmax(140px, 2fr)", text: (e) => (e.notes || "").split("\n")[0] },
+    ],
+    side: {
+      title: "Event",
+      options: (es) => { const c = new Map(); for (const e of es) c.set(e.kind, (c.get(e.kind) || 0) + 1); return [...c].map(([k, n]) => ({ v: k, label: KINDS[k]?.label ?? k, n })).sort((a, b) => a.label.localeCompare(b.label)); },
+      test: (e, v) => e.kind === v,
+    },
+    details(e, el) {
+      el.innerHTML = `<div class="lld-head"><b class="grow"></b><button data-act="go" class="on" title="Go to it on the chart (in the main window)">Go to it</button><button data-act="edit">Edit</button></div><p class="wx-note lld-sum"></p><p class="lld-notes"></p>`;
+      el.querySelector("b").textContent = `${e.name} · ${day(e.at)}`;
+      el.querySelector(".lld-sum").textContent = detail(e);
+      el.querySelector(".lld-notes").textContent = e.notes || "";
+      const go = el.querySelector('[data-act="go"]');
+      go.disabled = e.lat == null;
+      go.onclick = () => goTo(e.id);
+      el.querySelector('[data-act="edit"]').onclick = () => edit(e);
+    },
     noun: ["event", "events"],
     searchPlaceholder: "Find an event",
     search: (e, q) => `${e.name} ${e.notes}`.toLowerCase().includes(q),
@@ -321,7 +351,7 @@ export function setupEvents(map, { ui, getBoat }) {
         el.querySelector("small").textContent = detail(e);
         el.querySelector('[data-act="edit"]').onclick = () => edit(e);
       },
-      click: (e) => { if (e.lat != null) map.easeTo({ center: [e.lon, e.lat], zoom: Math.max(map.getZoom(), 11) }); },
+      click: (e) => goTo(e.id),
     },
     actions: [
       { label: "CSV", title: "Write the selected events as a CSV file (a spreadsheet, or an e-logbook)", run: async (es) => {
@@ -435,7 +465,7 @@ export function setupEvents(map, { ui, getBoat }) {
     renderOpen();
   }
   listen("events-changed", () => refresh());
-  listen("library-changed", () => refresh());
+  listen("library-changed", onLibChange(["trips"], 100, () => refresh())); // a trip deleted takes its events
   renderButtons();
   renderTimer();
   refresh();
