@@ -509,6 +509,38 @@ impl Model {
     }
 }
 
+impl Model {
+    /// Whether this model's data comes only with a TweedsMarine data subscription
+    /// (through data.tweedsmarine.nz), as decided on 10 Dec 2026: ECMWF 0.1° weather and
+    /// waves, every sea temperature source except HYCOM's surface temperature, Copernicus
+    /// Marine, chlorophyll, and HYCOM's other fields (salinity, currents, sea level, depths).
+    /// GFS, AIGFS, GFS-Wave, ECMWF 0.25° and AIFS, HYCOM surface temperature and sea ice
+    /// stay free and are fetched direct. See [`Request::needs_subscription`].
+    pub fn subscription(self) -> bool {
+        matches!(
+            self,
+            Model::EcmwfIfs0p1
+                | Model::EcmwfWave0p1
+                | Model::MurSst
+                | Model::AcspoSst
+                | Model::BlendedSst
+                | Model::Himawari
+                | Model::ChlViirs
+                | Model::CmemsPhy
+                | Model::CmemsBgc
+                | Model::CmemsChl
+        )
+    }
+}
+
+impl Request {
+    /// Whether this download comes only with a subscription: a subscription model, or
+    /// HYCOM with anything beyond its surface temperature.
+    pub fn needs_subscription(&self) -> bool {
+        self.model.subscription() || (self.model == Model::HycomEspc && self.params.iter().any(|p| p != "sst"))
+    }
+}
+
 /// A download request.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Request {
@@ -526,7 +558,7 @@ pub struct Request {
 }
 
 /// A model run: date "YYYYMMDD" and cycle "00"/"06"/"12"/"18".
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Run {
     pub date: String,
     pub hh: String,
@@ -909,6 +941,20 @@ pub(crate) fn file_name(req: &Request, run: &Run, last: u32) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn what_needs_a_subscription() {
+        let r = |model: Model, params: &[&str]| Request { model, area: [170.0, -45.0, 176.0, -39.0], params: params.iter().map(|p| p.to_string()).collect(), hours: 48, every: 3, depth: 0.0 };
+        assert!(!r(Model::Gfs0p25, &["wind"]).needs_subscription());
+        assert!(!r(Model::EcmwfIfs0p25, &["wind"]).needs_subscription());
+        assert!(!r(Model::IceAsi, &["ice"]).needs_subscription());
+        assert!(!r(Model::HycomEspc, &["sst"]).needs_subscription());
+        assert!(r(Model::HycomEspc, &["sst", "current"]).needs_subscription());
+        assert!(r(Model::HycomEspc, &["depth"]).needs_subscription());
+        assert!(r(Model::EcmwfIfs0p1, &["wind"]).needs_subscription());
+        assert!(r(Model::CmemsPhy, &["sst"]).needs_subscription());
+        assert!(r(Model::MurSst, &["sst"]).needs_subscription());
+    }
+
     use super::*;
 
     #[test]
