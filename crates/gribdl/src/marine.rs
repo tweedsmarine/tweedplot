@@ -219,16 +219,91 @@ pub fn boundaries(dir: &Path, progress: &(dyn Fn(u64, u64) + Sync), cancel: &Ato
     Ok((got, failed))
 }
 
-/// MPI services fetched: (file name, kind of data, service name, the layers wanted: all
-/// when empty).
-pub const MPI_SERVICES: &[(&str, &str, &str, &[i64])] = &[
-    ("regs", "regs", "CommercialFishing", &[]),
-    // mātaitai, s 186 temporary closures, taiāpure (not the coordinate points or rohe moana)
-    ("customary", "customary", "Marine_Customary_Restrictions", &[1, 6, 8]),
-    ("voluntary", "voluntary", "OtherFisheriesManagementAreas", &[1]),
-    ("areas_fma", "areas", "Marine_FMAs", &[7]),
-    ("areas_stat", "areas", "StatisticalAreas", &[2]),
+/// A layer a fishing-rules set must have: what it is (for messages), words its name
+/// contains (lower case, macrons dropped), its number when this was written (used only
+/// when no name matches, and then reported), and whether its areas are wanted (or just
+/// which regulations belong to it).
+#[derive(Debug, Clone, Copy)]
+pub struct MpiLayer {
+    pub what: &'static str,
+    pub words: &'static [&'static str],
+    pub id: i64,
+    pub areas: bool,
+}
+
+const fn want(what: &'static str, words: &'static [&'static str], id: i64, areas: bool) -> MpiLayer {
+    MpiLayer { what, words, id, areas }
+}
+
+/// An MPI service fetched: file name, kind of data, service name, the layers it must
+/// have, and whether its other layers come too (as members only).
+pub type MpiService = (&'static str, &'static str, &'static str, &'static [MpiLayer], bool);
+
+/// MPI's layer names as of December 2026: CommercialFishing 0 "All Commercial Fishing
+/// Regulations" (areas) and 1–30 the categories ("Trawl prohibitions for vessels over 46m"
+/// is 18); Marine_Customary_Restrictions 1 "Mataitai Reserves", 6 "S186 Temporary
+/// Closures", 8 "Taiapure" (not the coordinate points or rohe moana);
+/// OtherFisheriesManagementAreas 1 "All Voluntary closures"; Marine_FMAs 7 "FMAs";
+/// StatisticalAreas 2 "General Statistical Areas".
+pub const MPI_SERVICES: &[MpiService] = &[
+    (
+        "regs",
+        "regs",
+        "CommercialFishing",
+        &[want("all regulations", &["all commercial fishing regulations", "all regulations"], 0, true), want("the over 46 m trawl rule", &["46"], 18, false)],
+        true,
+    ),
+    (
+        "customary",
+        "customary",
+        "Marine_Customary_Restrictions",
+        &[
+            want("mataitai reserves", &["mataitai"], 1, true),
+            want("s 186 temporary closures", &["186", "temporary closure"], 6, true),
+            want("taiapure", &["taiapure"], 8, true),
+        ],
+        false,
+    ),
+    ("voluntary", "voluntary", "OtherFisheriesManagementAreas", &[want("voluntary closures", &["voluntary"], 1, true)], false),
+    ("areas_fma", "areas", "Marine_FMAs", &[want("fisheries management areas", &["fma", "management area"], 7, true)], false),
+    ("areas_stat", "areas", "StatisticalAreas", &[want("statistical areas", &["statistical"], 2, true)], false),
 ];
+
+/// Layers that are never the areas themselves.
+const NOT_AREAS: &[&str] = &["coordinat", "point", "label", "annotation", "rohe"];
+
+/// A layer name for matching: lower case, macrons dropped.
+fn plain(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'ā' => 'a',
+            'ē' => 'e',
+            'ī' => 'i',
+            'ō' => 'o',
+            'ū' => 'u',
+            c => c,
+        })
+        .collect()
+}
+
+/// A service's leaf layer: id, name, whether it holds points.
+pub type ServiceLayer = (i64, String, bool);
+
+/// Which of a service's layers `w` is: by name (the one with the old number if several
+/// match), else by its old number when that layer could be it (not points, coordinates,
+/// labels...). The flag says it was taken by number.
+pub fn pick_layer<'a>(layers: &'a [ServiceLayer], w: &MpiLayer) -> Option<(&'a ServiceLayer, bool)> {
+    let usable = |l: &&ServiceLayer| {
+        let n = plain(&l.1);
+        !l.2 && !NOT_AREAS.iter().any(|x| n.contains(x))
+    };
+    let named: Vec<&ServiceLayer> = layers.iter().filter(usable).filter(|l| w.words.iter().any(|x| plain(&l.1).contains(x))).collect();
+    if let Some(l) = named.iter().find(|l| l.0 == w.id).or(named.first()) {
+        return Some((l, false));
+    }
+    layers.iter().filter(usable).find(|l| l.0 == w.id).map(|l| (l, true))
+}
 
 /// Features asked for in one query (their areas can be big).
 const BATCH: usize = 50;
@@ -246,14 +321,15 @@ fn get_json(c: &reqwest::blocking::Client, url: &str) -> Result<Value> {
     Ok(v)
 }
 
-/// The leaf layers of a map service: (id, name).
-fn service_layers(c: &reqwest::blocking::Client, base: &str) -> Result<Vec<(i64, String)>> {
+/// The leaf layers of a map service: (id, name, holds points).
+fn service_layers(c: &reqwest::blocking::Client, base: &str) -> Result<Vec<ServiceLayer>> {
     let v = get_json(c, &format!("{base}/FeatureServer?f=json"))?;
     let mut out = Vec::new();
     for l in v["layers"].as_array().into_iter().flatten() {
         let group = l["subLayerIds"].as_array().is_some_and(|s| !s.is_empty());
         if let (Some(id), false) = (l["id"].as_i64(), group) {
-            out.push((id, l["name"].as_str().unwrap_or("").to_string()));
+            let points = l["geometryType"].as_str().is_some_and(|g| g.contains("Point"));
+            out.push((id, l["name"].as_str().unwrap_or("").to_string(), points));
         }
     }
     Ok(out)
@@ -326,8 +402,11 @@ pub struct MpiSummary {
     pub files: Vec<String>,
     /// Areas downloaded, over all services.
     pub features: usize,
-    /// Services that failed, with why.
+    /// Services that failed, with why (their last download is kept).
     pub failed: Vec<String>,
+    /// Things worth checking in what did come: a layer taken by its number because no
+    /// name matched, far fewer areas than last time.
+    pub notes: Vec<String>,
 }
 
 /// Download MPI's fishing rules into `dir/mpi`. `progress(stage, done, total)` is
@@ -338,17 +417,21 @@ pub fn mpi(dir: &Path, progress: &(dyn Fn(&str, u64, u64) + Sync), cancel: &Atom
     std::fs::create_dir_all(&out_dir)?;
     let c = client()?;
     let mut sum = MpiSummary::default();
-    for (file, key, service, wanted) in MPI_SERVICES {
+    for (file, key, service, wants, others) in MPI_SERVICES {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
-        match mpi_service(&c, file, key, service, wanted, &out_dir, progress, cancel) {
-            Ok((path, n)) => {
+        match mpi_service(&c, file, key, service, wants, *others, &out_dir, progress, cancel) {
+            Ok((path, n, notes)) => {
                 sum.files.push(path.to_string_lossy().into_owned());
                 sum.features += n;
+                sum.notes.extend(notes.into_iter().map(|m| format!("{service}: {m}")));
             }
             Err(Error::Cancelled) => return Err(Error::Cancelled),
-            Err(e) => sum.failed.push(format!("{service}: {e}")),
+            Err(e) => {
+                let kept = if out_dir.join(format!("{file}.json")).is_file() { " (the earlier download is still used)" } else { "" };
+                sum.failed.push(format!("{service}: {e}{kept}"));
+            }
         }
     }
     if sum.files.is_empty() {
@@ -357,28 +440,61 @@ pub fn mpi(dir: &Path, progress: &(dyn Fn(&str, u64, u64) + Sync), cancel: &Atom
     Ok(sum)
 }
 
+/// Areas in a saved set (all its layers), if there is one.
+fn saved_areas(path: &Path) -> Option<usize> {
+    let v: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    Some(v["layers"].as_array()?.iter().map(|l| l["features"]["features"].as_array().map_or(0, Vec::len)).sum())
+}
+
+/// Fetch one service and save it, unless something it must have is missing or came
+/// back empty: then the saved set stays as it was and the reason is the error.
+#[allow(clippy::too_many_arguments)]
 fn mpi_service(
     c: &reqwest::blocking::Client,
     file: &str,
     key: &str,
     service: &str,
-    wanted: &[i64],
+    wants: &[MpiLayer],
+    others: bool,
     out_dir: &Path,
     progress: &(dyn Fn(&str, u64, u64) + Sync),
     cancel: &AtomicBool,
-) -> Result<(PathBuf, usize)> {
+) -> Result<(PathBuf, usize, Vec<String>)> {
     let base = format!("{}/{service}", mpi_base());
-    let layers: Vec<(i64, String)> = service_layers(c, &base)?.into_iter().filter(|(id, _)| wanted.is_empty() || wanted.contains(id)).collect();
-    // the regulations: the "all regulations" layer with its areas, the others just their members
-    let all_layer = (key == "regs").then(|| layers.iter().find(|(id, _)| *id == 0).map(|l| l.0)).flatten();
+    let all = service_layers(c, &base)?;
+    let listed = || all.iter().map(|l| format!("{} \"{}\"", l.0, l.1)).collect::<Vec<_>>().join(", ");
+    let mut notes = Vec::new();
+    // (id, name, areas wanted, what it is when it must have areas)
+    let mut layers: Vec<(i64, String, bool, Option<&str>)> = Vec::new();
+    for w in wants {
+        let Some(((id, name, _), by_number)) = pick_layer(&all, w) else {
+            return Err(Error::Http(format!("no layer for {} any more (layers: {})", w.what, listed())));
+        };
+        if by_number {
+            notes.push(format!("took layer {id} \"{name}\" for {} by its number (no layer name matched): check it", w.what));
+        }
+        if !layers.iter().any(|l| l.0 == *id) {
+            layers.push((*id, name.clone(), w.areas, w.areas.then_some(w.what)));
+        }
+    }
+    if others {
+        for (id, name, _) in &all {
+            if !layers.iter().any(|l| l.0 == *id) {
+                layers.push((*id, name.clone(), false, None));
+            }
+        }
+    }
+    layers.sort_by_key(|l| l.0);
     let mut out_layers = Vec::new();
     let mut n = 0;
-    for (k, (id, name)) in layers.iter().enumerate() {
+    for (k, (id, name, areas, must)) in layers.iter().enumerate() {
         progress(service, k as u64, layers.len() as u64);
         let url = format!("{base}/FeatureServer/{id}");
-        let geometry = all_layer.is_none_or(|a| a == *id);
-        let feats = layer_features(c, &url, geometry, cancel)?;
-        if geometry {
+        let feats = layer_features(c, &url, *areas, cancel)?;
+        if let (Some(what), true) = (must, feats.is_empty()) {
+            return Err(Error::Http(format!("{what} (layer {id} \"{name}\") came back empty")));
+        }
+        if *areas {
             n += feats.len();
             out_layers.push(json!({"id": id, "name": name, "features": {"type": "FeatureCollection", "features": feats}}));
         } else {
@@ -386,12 +502,15 @@ fn mpi_service(
         }
     }
     progress(service, layers.len() as u64, layers.len() as u64);
-    let doc = json!({"key": key, "service": service, "fetched": chrono::Utc::now().to_rfc3339(), "layers": out_layers});
     let path = out_dir.join(format!("{file}.json"));
+    if let Some(was) = saved_areas(&path).filter(|&was| n * 2 < was) {
+        notes.push(format!("{n} areas, far fewer than the {was} last time"));
+    }
+    let doc = json!({"key": key, "service": service, "fetched": chrono::Utc::now().to_rfc3339(), "layers": out_layers});
     let part = out_dir.join(format!("{file}.json.part"));
     std::fs::write(&part, doc.to_string())?;
     std::fs::rename(&part, &path)?;
-    Ok((path, n))
+    Ok((path, n, notes))
 }
 
 #[cfg(test)]
@@ -485,11 +604,27 @@ mod tests {
     }
 
     #[test]
+    fn layers_are_picked_by_name_then_number() {
+        let w = want("taiapure", &["taiapure"], 8, true);
+        let l = |id: i64, n: &str, p: bool| (id, n.to_string(), p);
+        // renumbered: found by name, macron and all
+        let a = vec![l(3, "Mataitai Reserve Coordinates", true), l(8, "Rohe Moana", false), l(9, "Taiāpure Areas", false)];
+        assert_eq!(pick_layer(&a, &w).map(|(x, n)| (x.0, n)), Some((9, false)));
+        // renamed: the old number, reported as such
+        let b = vec![l(8, "Local fisheries", false)];
+        assert_eq!(pick_layer(&b, &w).map(|(x, n)| (x.0, n)), Some((8, true)));
+        // the old number now holds points or coordinates: not taken
+        assert!(pick_layer(&[l(8, "Something", true)], &w).is_none());
+        assert!(pick_layer(&[l(8, "Taiapure Coordinates", false)], &w).is_none());
+    }
+
+    #[test]
     fn downloads_regulations_and_customary_areas() {
         let square = |x: f64| json!({"type": "Polygon", "coordinates": [[[x, -41.0], [x + 0.1, -41.0], [x + 0.1, -40.9], [x, -40.9], [x, -41.0]]]});
         let regs_layers = json!({"layers": [
-            {"id": 0, "name": "All Commercial Fishing Regulations", "subLayerIds": null},
+            {"id": 0, "name": "All Commercial Fishing Regulations", "subLayerIds": null, "geometryType": "esriGeometryPolygon"},
             {"id": 17, "name": "Trawl prohibitions", "subLayerIds": null},
+            {"id": 18, "name": "Trawl prohibitions for vessels over 46m", "subLayerIds": null},
             {"id": 30, "name": "A group", "subLayerIds": [17]}
         ]});
         let all = json!({"type": "FeatureCollection", "features": [
@@ -497,41 +632,70 @@ mod tests {
             {"type": "Feature", "properties": {"OBJECTID": 2, "Name": "B", "Identifier": "R2", "SetNet": 1}, "geometry": square(174.0)}
         ]});
         let members = json!({"features": [{"attributes": {"OBJECTID": 7, "Name": "A", "Identifier": "R1"}}]});
-        // customary: a server that only does Esri JSON
-        let cust_layers = json!({"layers": [{"id": 1, "name": "Mataitai Reserves"}, {"id": 3, "name": "Mataitai Reserve Coordinates"}]});
-        let cust = json!({"features": [{"attributes": {"OBJECTID": 5, "Name": "M"}, "geometry": {"rings": [[[173.0, -41.0], [173.0, -40.9], [173.1, -40.9], [173.0, -41.0]]]}}]});
-        let base = serve(vec![
-            ("CommercialFishing/FeatureServer?f=json", regs_layers.to_string()),
-            ("CommercialFishing/FeatureServer/0/query?where", json!({"objectIds": [2, 1]}).to_string()),
-            ("CommercialFishing/FeatureServer/0/query?objectIds=1,2", all.to_string()),
-            ("CommercialFishing/FeatureServer/17/query?where", json!({"objectIds": [7]}).to_string()),
-            ("CommercialFishing/FeatureServer/17/query?objectIds=7", members.to_string()),
-            ("Customary_Restrictions/FeatureServer?f=json", cust_layers.to_string()),
-            ("Customary_Restrictions/FeatureServer/1/query?where", json!({"objectIds": [5]}).to_string()),
-            (
-                "Customary_Restrictions/FeatureServer/1/query?objectIds=5&outFields=*&returnGeometry=true&outSR=4326&geometryPrecision=7&f=geojson",
-                json!({"error": {"message": "no geojson"}}).to_string(),
-            ),
-            (
-                "Customary_Restrictions/FeatureServer/1/query?objectIds=5&outFields=*&returnGeometry=true&outSR=4326&geometryPrecision=7&f=json",
-                cust.to_string(),
-            ),
-        ]);
-        std::env::set_var("RACENAV_MPI_URL", &base);
+        // customary, renumbered since: found by name (the points layer and rohe moana left
+        // out), from a server that only does Esri JSON
+        let cust_layers = json!({"layers": [
+            {"id": 2, "name": "Mataitai Reserves", "geometryType": "esriGeometryPolygon"},
+            {"id": 3, "name": "Mataitai Reserve Coordinates", "geometryType": "esriGeometryPoint"},
+            {"id": 6, "name": "S186 Temporary Closures"},
+            {"id": 8, "name": "Rohe Moana"},
+            {"id": 9, "name": "Taiāpure"}
+        ]});
+        let cust = |oid: i64| json!({"features": [{"attributes": {"OBJECTID": oid, "Name": "M"}, "geometry": {"rings": [[[173.0, -41.0], [173.0, -40.9], [173.1, -40.9], [173.0, -41.0]]]}}]});
+        let cust_routes = |without_taiapure: bool| {
+            let mut v = vec![("Customary_Restrictions/FeatureServer?f=json", cust_layers.to_string())];
+            for (layer, oid) in [("2", 5), ("6", 6), ("9", 7)] {
+                let ids = if without_taiapure && layer == "9" { json!({"objectIds": []}) } else { json!({"objectIds": [oid]}) };
+                let q: &'static str = Box::leak(format!("Customary_Restrictions/FeatureServer/{layer}/query?where").into_boxed_str());
+                let g: &'static str = Box::leak(format!("Customary_Restrictions/FeatureServer/{layer}/query?objectIds={oid}&outFields=*&returnGeometry=true&outSR=4326&geometryPrecision=7&f=json").into_boxed_str());
+                v.push((q, ids.to_string()));
+                v.push((g, cust(oid).to_string()));
+            }
+            v
+        };
+        let regs_routes = || {
+            vec![
+                ("CommercialFishing/FeatureServer?f=json", regs_layers.to_string()),
+                ("CommercialFishing/FeatureServer/0/query?where", json!({"objectIds": [2, 1]}).to_string()),
+                ("CommercialFishing/FeatureServer/0/query?objectIds=1,2", all.to_string()),
+                ("CommercialFishing/FeatureServer/17/query?where", json!({"objectIds": [7]}).to_string()),
+                ("CommercialFishing/FeatureServer/17/query?objectIds=7", members.to_string()),
+                ("CommercialFishing/FeatureServer/18/query?where", json!({"objectIds": [7]}).to_string()),
+                ("CommercialFishing/FeatureServer/18/query?objectIds=7", members.to_string()),
+            ]
+        };
         let dir = std::env::temp_dir().join(format!("tp_mpi_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+
+        let mut routes = regs_routes();
+        routes.extend(cust_routes(false));
+        std::env::set_var("RACENAV_MPI_URL", serve(routes));
         let sum = mpi(&dir, &|_, _, _| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(sum.files.len(), 2, "{sum:?}");
-        assert_eq!(sum.features, 3);
+        assert_eq!(sum.features, 5);
         assert_eq!(sum.failed.len(), 3, "the services the fake server doesn't have");
+        assert!(sum.notes.is_empty(), "{sum:?}");
         let regs: Value = serde_json::from_slice(&std::fs::read(dir.join("mpi/regs.json")).unwrap()).unwrap();
         assert_eq!(regs["key"], "regs");
         let ls = regs["layers"].as_array().unwrap();
-        assert_eq!(ls.len(), 2, "the group layer is skipped");
+        assert_eq!(ls.len(), 3, "the group layer is skipped");
         assert_eq!(ls[0]["features"]["features"].as_array().unwrap().len(), 2);
         assert_eq!(ls[1]["members"][0]["Identifier"], "R1");
         let cust: Value = serde_json::from_slice(&std::fs::read(dir.join("mpi/customary.json")).unwrap()).unwrap();
+        let ids: Vec<i64> = cust["layers"].as_array().unwrap().iter().map(|l| l["id"].as_i64().unwrap()).collect();
+        assert_eq!(ids, vec![2, 6, 9]);
         assert_eq!(cust["layers"][0]["features"]["features"][0]["geometry"]["type"], "MultiPolygon");
+
+        // next time the taiāpure come back empty: the saved set stays as it was
+        let before = std::fs::read(dir.join("mpi/customary.json")).unwrap();
+        let mut routes = regs_routes();
+        routes.extend(cust_routes(true));
+        std::env::set_var("RACENAV_MPI_URL", serve(routes));
+        let sum = mpi(&dir, &|_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        std::env::remove_var("RACENAV_MPI_URL");
+        let f = sum.failed.iter().find(|f| f.starts_with("Marine_Customary_Restrictions")).expect("customary failed");
+        assert!(f.contains("taiapure") && f.contains("came back empty") && f.contains("earlier download is still used"), "{f}");
+        assert_eq!(std::fs::read(dir.join("mpi/customary.json")).unwrap(), before);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

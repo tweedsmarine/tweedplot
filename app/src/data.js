@@ -61,10 +61,15 @@ export function setupData(map, { toast, reloadTiles } = {}) {
     $("data-mb-state").textContent = mb.lines > 0 ? `${mb.zips} files` : mb.zips > 0 ? "downloaded, being prepared…" : "not downloaded";
     $("data-mb").textContent = mb.zips > 0 ? "Update" : "Download";
     const mpi = status.mpi || { files: [] };
-    const when = mpi.files.map((f) => f.fetched).filter(Boolean).sort()[0];
+    // the newest download's day, and any set left from an earlier one (its update failed)
+    const days = mpi.files.filter((f) => f.fetched).map((f) => ({ name: f.name, day: isoDay(new Date(f.fetched)) }));
+    const newest = days.map((d) => d.day).sort().at(-1);
+    const setName = { regs: "regulations", customary: "customary", voluntary: "voluntary closures", areas_fma: "FMAs", areas_stat: "statistical areas" };
+    const older = days.filter((d) => d.day !== newest).map((d) => `${setName[d.name] || d.name} ${d.day}`);
+    const when = newest && `${newest}${older.length ? `; older: ${older.join(", ")}` : ""}`;
     dot("data-mpi-dot", mpi.pieces > 0 ? "ok" : mpi.files.length ? "part" : "");
     $("data-mpi-state").textContent = mpi.files.length
-      ? `${mpi.files.length} sets, ${fmtMB(mpi.files.reduce((a, f) => a + f.bytes, 0))}${when ? `, from ${isoDay(new Date(when))}` : ""}${mpi.pieces > 0 ? "" : " (being prepared…)"}`
+      ? `${mpi.files.length} sets, ${fmtMB(mpi.files.reduce((a, f) => a + f.bytes, 0))}${when ? `, from ${when}` : ""}${mpi.pieces > 0 ? "" : " (being prepared…)"}`
       : "not downloaded (NZ only)";
     $("data-mpi").textContent = mpi.files.length ? "Update" : "Download";
     dot("data-linz-dot", status.linz_off ? "" : status.linz_tables > 0 ? "ok" : "");
@@ -255,8 +260,9 @@ export function setupData(map, { toast, reloadTiles } = {}) {
     say("Downloading MPI's fishing rules…");
     try {
       const r = await invoke("data_mpi");
-      const failed = r.failed.length ? `; some sets failed: ${r.failed.join("; ")}` : "";
-      say(`Fishing rules downloaded: ${r.features} areas${failed}. Preparing them…`, r.failed.length ? "warn" : "good");
+      const failed = r.failed.length ? `; not updated: ${r.failed.join("; ")}` : "";
+      const notes = r.notes?.length ? `; check: ${r.notes.join("; ")}` : "";
+      say(`Fishing rules downloaded: ${r.features} areas${failed}${notes}. Preparing them…`, r.failed.length || r.notes?.length ? "warn" : "good");
       // the charts reopen with the rules built into them: say so when they're ready
       const ready = (e) => {
         if (e.detail?.ready === false) return;

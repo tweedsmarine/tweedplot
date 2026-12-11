@@ -612,6 +612,7 @@ fn regs_rules(layers: &[Value]) -> Vec<Rule> {
             }
         }
     }
+    let named_46 = layers.iter().any(|l| l["name"].as_str().is_some_and(|n| n.contains("46")));
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut take = |f: &Value, extra: Option<(i64, String)>, out: &mut Vec<Rule>| {
@@ -627,7 +628,8 @@ fn regs_rules(layers: &[Value]) -> Vec<Rule> {
         if !seen.insert((key, f["geometry"].to_string().len())) {
             return;
         }
-        let v46 = cats.iter().any(|(id, n)| *id == 18 || n.contains("46"));
+        // by the layer's name; its old number (18) only if no layer's name says 46 m
+        let v46 = cats.iter().any(|(id, n)| n.contains("46") || (*id == 18 && !named_46));
         out.push(Rule {
             flags: rule_flags(1, &props, false, v46),
             polys: geojson_polygons(&f["geometry"]),
