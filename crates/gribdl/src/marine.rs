@@ -213,10 +213,12 @@ fn fetch_zip(c: &reqwest::blocking::Client, url: &str, since: Option<std::time::
     if !r.status().is_success() {
         return Got::No(format!("HTTP {status} from {url}"), matches!(status, 403 | 429 | 500..=599), after);
     }
+    let ctype = r.headers().get("content-type").and_then(|v| v.to_str().ok()).map(str::to_string);
     match r.bytes() {
         Ok(b) if b.starts_with(b"PK") => Got::Zip(b.to_vec()),
         Ok(b) => {
-            let what = page_title(&b).map_or_else(|| format!("{} bytes", b.len()), |t| format!("a page titled \"{t}\""));
+            let kind = ctype.map_or(String::new(), |t| format!(", {t}"));
+            let what = page_title(&b).map_or_else(|| format!("{} bytes{kind}", b.len()), |t| format!("a page titled \"{t}\""));
             Got::No(format!("not a zip ({what}) from {url}"), true, after)
         }
         Err(e) => Got::No(why(&e), true, after),
@@ -266,7 +268,9 @@ pub fn boundaries(dir: &Path, progress: &(dyn Fn(u64, u64) + Sync), cancel: &Ato
         'urls: for url in &urls {
             for attempt in 0..3 {
                 wait(if attempt == 0 { pause } else { 0 }, cancel)?;
-                match fetch_zip(&c, url, since) {
+                // "only if changed" on the first try; the retries ask for the file outright,
+                // in case the server answers that question badly (an empty reply, 12 Dec)
+                match fetch_zip(&c, url, if attempt == 0 { since } else { None }) {
                     Got::Zip(b) => {
                         let part = out.join(format!("{name}.part"));
                         std::fs::write(&part, &b)?;
