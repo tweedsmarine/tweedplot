@@ -43,12 +43,14 @@ const ICONS = {
   "clear-track": ["#clear-track svg"], screenshot: ["#shot-btn svg"], snap: ["#wxp-snap svg"],
 };
 for (const v of VIEWS) ICONS[`view-${v.id}`] = [null, null, v.icon];
+ICONS.library = ICONS["view-lib"]; // the Library is a view now, not a drawer
 
 /** In the OpenBridge layout the drawers, views and toolbar buttons show OpenBridge icons
  *  (obshell.js): elements that draw their SVG in their own shadow root. Where one is on the
  *  screen, the manual copies it, so it shows the icon the user sees. */
 const OB_ICONS = {
-  ...Object.fromEntries(["weather", "course", "routing", "fleet", "library", "chart", "inst", "alarms", "search", "settings"]
+  library: '#ob-views [data-view-select="lib"] .ob-ic',
+  ...Object.fromEntries(["weather", "course", "routing", "fleet", "chart", "inst", "alarms", "search", "settings"]
     .map((p) => [p, `#ob-nav obc-navigation-item[data-pane="${p}"] [slot="icon"]`])),
   manual: '#ob-nav obc-navigation-item[data-act="manual"] [slot="icon"]',
 };

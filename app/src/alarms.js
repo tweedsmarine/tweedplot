@@ -13,6 +13,7 @@ import { ddm } from "./navmath.js";
 import { checkShallowWater } from "./depth-watch.js";
 import { lookAheadDefaults, lookAheadPath, lookAheadRing, makeTrackTurn, positionErrorM } from "./lookahead.js";
 import { mobChartImage, MOB_SVG } from "./mobsymbol.js";
+import { stampMs, isoStamp } from "./timefmt.js";
 
 const KEY = "racenav.alarms";
 const DEFAULTS = {
@@ -268,7 +269,7 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
     for (const [id, a] of all) {
       const li = document.createElement("li");
       li.className = `al-${a.level}${a.acked ? " acked" : ""}`;
-      const t = new Date(a.since).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+      const t = stampMs(a.since);
       li.innerHTML = `<span class="al-lv">${a.level === "alarm" ? "Alarm" : a.level === "caution" ? "Caution" : "Warning"}</span><span class="grow"><b>${esc(a.text)}</b>${a.detail ? `<br><small>${esc(a.detail)}</small>` : ""}</span><span class="wx-note">${t}${a.heldUntil ? " · dismissed for a minute" : a.acked ? " · silenced" : ""}</span>` +
         (a.acked ? "" : '<button data-act="ack">Silence</button>') +
         (a.dismiss && id !== "mob" && !a.heldUntil ? `<button data-act="dismiss" title="${esc(a.dismissTitle || "Dismiss")}">${esc(a.dismissLabel || "Dismiss")}</button>` : "");
@@ -300,7 +301,7 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
     layout: { "icon-image": ["concat", "lbl:", ["get", "name"]], "icon-anchor": "top", "icon-offset": [0, 16],
               "icon-allow-overlap": true, "icon-ignore-placement": false } });
   let mobLabelOnTop = false;
-  const mobName = (m) => `MOB ${new Date(m.t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+  const mobName = (m) => `MOB ${stampMs(m.t)}`;
   function circle(c, rM) {
     const pts = [];
     for (let i = 0; i <= 64; i++) {
@@ -418,7 +419,7 @@ export function setupAlarms(map, { getBoat, getBow = () => null, getSafetyDepth,
     const p = getBoat().pos ?? [map.getCenter().lng, map.getCenter().lat];
     const when = new Date();
     try {
-      await invoke("mark_save", { mark: { name: `Event ${when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`,
+      await invoke("mark_save", { mark: { name: `Event ${isoStamp(when)}`,
         lat: p[1], lon: p[0], kind: "waypoint", group: "Event marks", notes: `Event mark ${when.toISOString()}` } });
       toast("Event mark saved", 2500);
       onMobMarkDeleted(); // refreshes the library and the marks on the chart

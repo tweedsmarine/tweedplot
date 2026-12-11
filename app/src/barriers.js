@@ -12,6 +12,7 @@
 import { placing } from "./modes.js";
 import { invoke } from "@tauri-apps/api/core";
 import { libList } from "./liblist.js";
+import { relay } from "./relay.js";
 import { fmtBrg, clearingZone, clearingInfo } from "./navmath.js";
 
 const KEY = "racenav.barriers";
@@ -152,8 +153,48 @@ export function setupBarriers(map, { before, library, toast, getVariation }) {
 
   // the list: the same as every library tab (liblist.js); the tick at the left of a row
   // (the swatch) says whether routings use it
+  const fitR = relay("barriers.fit", (id) => { const b = list.find((x) => x.id === id); if (b) fit(b.points); }, { focus: true });
+  const isImp = (b) => b.id.startsWith("tz-") || b.id.startsWith("kml-");
+  const sizeOf = (b) => (b.kind === "clearing" && b.points.length === 3 ? clearingText(b.points) : `${b.points.length} points`);
   const barrierList = libList($("lib-barriers-list"), {
     key: "barriers",
+    columns: [
+      { id: "use", label: "Used", w: "56px", title: "Routings keep to the barriers ticked", key: (b) => (b.active ? 0 : 1), cell(b, td) {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "ll-use";
+        cb.title = "Used by routings";
+        cb.checked = b.active;
+        cb.onchange = () => save({ ...b, active: cb.checked });
+        td.append(cb);
+      } },
+      { id: "name", label: "Name", w: "minmax(180px, 2fr)", text: (b) => b.name, key: (b) => b.name.toLowerCase() },
+      { id: "kind", label: "Kind", w: "130px", text: (b) => KIND_WORD[b.kind] ?? "Line" },
+      { id: "size", label: "Points", w: "minmax(100px, 1fr)", text: sizeOf, key: (b) => b.points.length },
+      { id: "from", label: "From", w: "100px", text: (b) => (b.id.startsWith("tz-") ? "TimeZero" : b.id.startsWith("kml-") ? "KML" : "drawn here") },
+      { id: "notes", label: "Notes", w: "minmax(120px, 2fr)", text: (b) => (b.notes || "").split("\n")[0] },
+    ],
+    side: {
+      title: "Barriers",
+      options: (bs) => [
+        ...["line", "zone", "clearing"].map((k) => ({ v: k, label: { line: "Lines", zone: "Zones", clearing: "Clearing bearings" }[k], n: bs.filter((b) => (b.kind || "line") === k).length })).filter((o) => o.n),
+        { v: "off", label: "Not used", n: bs.filter((b) => !b.active).length },
+        { v: "imported", label: "Imported", n: bs.filter(isImp).length },
+      ],
+      test: (b, v) => (v === "off" ? !b.active : v === "imported" ? isImp(b) : (b.kind || "line") === v),
+    },
+    details(b, el) {
+      el.innerHTML = `<div class="lld-head"><b class="grow"></b><button data-act="fit" class="on" title="Zoom the chart (in the main window) to it">Zoom to it</button></div>
+        <form class="lld-form"><label>Name <input name="name" type="text"></label><label class="lld-check"><input name="active" type="checkbox"> Routings keep to it</label><label>Notes <textarea name="notes" rows="2"></textarea></label><div class="wx-row"><button type="submit" class="on">Save</button><span class="wx-note grow"></span></div></form>`;
+      el.querySelector("b").textContent = b.name;
+      const f = el.querySelector("form");
+      f.elements.name.value = b.name;
+      f.elements.active.checked = b.active;
+      f.elements.notes.value = b.notes || "";
+      f.querySelector(".wx-note").textContent = `${KIND_WORD[b.kind] ?? "Line"} · ${sizeOf(b)}`;
+      f.onsubmit = (e) => { e.preventDefault(); save({ ...b, name: f.elements.name.value.trim() || b.name, active: f.elements.active.checked, notes: f.elements.notes.value }); };
+      el.querySelector('[data-act="fit"]').onclick = () => fitR(b.id);
+    },
     noun: ["barrier", "barriers"],
     search: (b, q) => b.name.toLowerCase().includes(q) || (b.notes || "").toLowerCase().includes(q),
     sorts: [
@@ -178,7 +219,7 @@ export function setupBarriers(map, { before, library, toast, getVariation }) {
         nm.onchange = () => save({ ...b, name: nm.value.trim() });
         el.querySelector("small").textContent = `${KIND_WORD[b.kind] ?? "Line"} · ${b.kind === "clearing" && b.points.length === 3 ? clearingText(b.points) : `${b.points.length} points`}${b.active ? "" : " · not used"}`;
       },
-      click: (b) => fit(b.points),
+      click: (b) => fitR(b.id),
     },
     actions: [
       { label: "Use", title: "Routings keep to the selected barriers", run: async (bs) => { for (const b of bs) await save({ ...b, active: true }); } },

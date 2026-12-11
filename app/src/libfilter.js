@@ -9,6 +9,7 @@
 
 import { MONTHS, seasonOrder } from "./liblist.js";
 import { getTrips, tripById, onTrips } from "./tripstore.js";
+import { dateOf } from "./timefmt.js";
 
 const KEY = "racenav.libfilter";
 let state = {};
@@ -241,7 +242,7 @@ function open(key, chip) {
       o.classList.toggle("on", String(state.trip) === String(t.id));
       o.innerHTML = `<span class="grow"></span><small></small>`;
       o.firstChild.textContent = `${t.name}${t.fishery ? ` · ${t.fishery}` : ""}`;
-      o.lastChild.textContent = t.started ? new Date(t.started * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+      o.lastChild.textContent = t.started ? dateOf(t.started) : "";
       o.onclick = () => { state.trip = t.id; changed(); closePop(); render(); };
       pop.append(o);
     }

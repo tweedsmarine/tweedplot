@@ -3,6 +3,7 @@
 // position, stop.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { stampMs } from "./timefmt.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -12,8 +13,7 @@ export function setupReplay({ onState, onProgress } = {}) {
   let dragging = false;
 
   const fmtT = (ms) => {
-    const d = new Date(ms);
-    return d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    return stampMs(ms);
   };
   const fmtDur = (ms) => {
     const m = Math.round(ms / 60000);

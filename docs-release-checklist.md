@@ -83,3 +83,17 @@
 - [ ] Run `cargo test` and `npm test` after the test data is removed.
 - [ ] Build a fresh clone to confirm it compiles using only the test credentials.
 - [ ] Re-read `README.md`, `NOTICE.md` and `TRADEMARKS.md` for accuracy.
+
+## Every beta release (from `main`)
+- [ ] Set the new version in `app/src-tauri/tauri.conf.json`, `app/src-tauri/Cargo.toml`, `app/package.json`, `app/package-lock.json` (two places) and the `racenav-app` entry in `Cargo.lock`.
+- [ ] Run `npm test` in `app`.
+- [ ] **Try a local release build before tagging.** The dev build (`npm run tauri dev`) doesn't apply the content security policy in `tauri.conf.json`, so anything it blocks only fails in the installed app (in beta.8 the weather shading and the search pattern's swept area didn't draw). In `app`, run `npm run tauri build` and start the `tweedplot.exe` it makes under `target\release\`, then check for a few minutes:
+  - [ ] the charts and depths draw, and online maps if they are on;
+  - [ ] the weather shading draws with "Draw as grid cells" off, and the wind barbs and current arrows show;
+  - [ ] a search pattern shades the water searched;
+  - [ ] AIS targets, the tide card, the manual and its pictures;
+  - [ ] anything new in this release.
+- [ ] Commit, push `main`, then tag (`git tag v<version>`, `git push origin v<version>`).
+- [ ] Wait for the release workflow's **check** job to say every platform is in `latest.json`; re-run any failed build until it does.
+- [ ] Paste the release notes into the draft and Publish (that's what offers the update to installed copies).
+- [ ] Install the published build from GitHub and check it starts and updates.

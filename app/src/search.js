@@ -8,6 +8,7 @@ import { parseCoord } from "./library.js";
 import { setDrift } from "./setdrift.js";
 import { patternOutline, patternPoints, pathAlong, patternLegs, patternLength, groundPoints, arrivalAtCsp, datumAt, offset, between, polar,
   spacingNm, markerDrift, defaultRadius, PATTERNS } from "./sarpattern.js";
+import { stamp } from "./timefmt.js";
 
 const KEY = "tweedplot.search";
 const CLEAR = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -199,7 +200,7 @@ export function setupSearch(map, { route, library, ui, toast, getBoat, getSog, g
     return h ? `${h} h ${String(m).padStart(2, "0")} min` : m >= 10 ? `${m} min` : `${m} min ${String(s % 60).padStart(2, "0")} s`; };
   /** A position for the boxes, in the form parseCoord reads back: 41 05.200 S */
   const ddmIn = (v, p, n) => { const a = Math.abs(v), d = Math.floor(a); return `${d} ${((a - d) * 60).toFixed(3).padStart(6, "0")} ${v >= 0 ? p : n}`; };
-  const clock = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const clock = (t) => stamp(t);
 
   function draw() {
     const P = st.run ? null : plan();

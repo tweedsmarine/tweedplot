@@ -17,13 +17,15 @@ import { sharedTest, sharedActive, onShared } from "./libfilter.js";
 import { listen } from "@tauri-apps/api/event";
 import { askDepthRef, setDepthRef, DEPTH_REF } from "./depthref.js";
 import { hoverCursor } from "./hover.js";
+import { relay } from "./relay.js";
+import { stamp } from "./timefmt.js";
 
 const KEY = "racenav.tracks";
 const PALETTE = ["#d35400", "#8e44ad", "#16a085", "#c0392b", "#2c3e50", "#27ae60", "#2980b9", "#b7950b"];
 const empty = { type: "FeatureCollection", features: [] };
 
-const fmtTime = (t) => (t == null ? "–" : new Date(t * 1000).toLocaleString("en-NZ", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
-const fmtClock = (t) => new Date(t * 1000).toLocaleTimeString("en-NZ", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const fmtTime = (t) => (t == null ? "–" : stamp(t));
+const fmtClock = (t) => stamp(t);
 function fmtDur(s) {
   if (s == null || s <= 0) return "";
   const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
@@ -290,7 +292,7 @@ export function setupTracks(map, { before, getTime, onTime, status }) {
     if (!best) return;
     const el = document.createElement("div");
     el.className = "feat-pop";
-    const rows = [["Time", best[2] == null ? "–" : `${fmtTime(best[2])}:${String(new Date(best[2] * 1000).getSeconds()).padStart(2, "0")}`],
+    const rows = [["Time", best[2] == null ? "–" : fmtTime(best[2])],
       ["SOG", best[3] == null ? "–" : `${best[3].toFixed(1)} kn`], ["COG", best[4] == null ? "–" : `${Math.round(best[4])}°T`]];
     if (best[5] != null) rows.push(["Depth", `${best[5].toFixed(1)} m`]);
     if (best[6] != null) rows.push(["Sea temperature", `${best[6].toFixed(1)} °C`]);
@@ -326,6 +328,9 @@ export function setupTracks(map, { before, getTime, onTime, status }) {
     return (m.length <= MAX_AUTO ? m : m.filter((x) => prefs.shown.includes(x.id))).filter((x) => !suppressed.has(x.id));
   }
   const isShown = (t) => drawnSet.has(t.id);
+  // (from the Library's own window, the main window shows them too: it has the chart)
+  const setShownR = relay("tracks.show", (ids, on) => setShown(ids, on));
+  const zoomToR = relay("tracks.zoom", (id) => { const t = list.find((x) => x.id === id); if (t) zoomTo(t); }, { focus: true });
   function setShown(ids, on) {
     const set = new Set(prefs.shown);
     for (const id of ids) { if (on) { set.add(id); suppressed.delete(id); } else { set.delete(id); suppressed.add(id); } }
@@ -341,8 +346,94 @@ export function setupTracks(map, { before, getTime, onTime, status }) {
   };
   const SOURCE = { log: "Logged here", gpx: "GPX", timezero: "TimeZero" };
   const collate = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
+  // the full-window table (Library view)
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const ym = (t) => { const s0 = t.stats?.start; if (!s0) return null; const d = new Date(s0 * 1000); return [d.getFullYear(), d.getMonth()]; };
+  const avgSog = (t) => { const st = t.stats || {}; const h = (st.end - st.start) / 3600; return h > 0 && st.distance_nm ? st.distance_nm / h : null; };
+  const logged = (t) => [t.has_temp ? "°C" : "", t.has_depth ? "depth" : ""].filter(Boolean).join(", ");
+  function trackDetails(t, el) {
+    const st = t.stats || {};
+    const recording = rec.on && rec.id === t.id;
+    el.innerHTML = `<div class="lld-head"><b class="grow"></b><button data-act="show"></button><button data-act="zoom" title="Show it and zoom the chart (in the main window) to it">Zoom to it</button></div>
+      <div class="lld-cols"><dl class="lld-dl"></dl>
+      <form class="lld-form"><label>Name <input name="name" type="text"></label><label>Colour <input name="colour" type="color"></label><label>Notes <textarea name="notes" rows="3"></textarea></label><div class="wx-row"><button type="submit" class="on">Save</button></div></form></div>`;
+    el.querySelector("b").textContent = `${recording ? "● " : ""}${t.name}`;
+    const dl = el.querySelector("dl");
+    const avg = avgSog(t);
+    for (const [k, v] of [["Started", fmtTime(st.start)], ["Ended", fmtTime(st.end)], ["Duration", fmtDur(st.end - st.start)], ["Distance", `${(st.distance_nm ?? 0).toFixed(1)} NM`],
+      ["Average SOG", avg ? `${avg.toFixed(1)} kn` : ""], ["Max SOG", st.max_sog ? `${st.max_sog.toFixed(1)} kn` : ""], ["Fixes", st.points ? st.points.toLocaleString() : ""],
+      ["Logged", [t.has_temp ? "sea temperature" : "", t.has_depth ? `depth (${DEPTH_REF[t.depth_ref || ""] ?? "reference not set"})` : ""].filter(Boolean).join(", ")],
+      ["From", recording ? "being recorded" : SOURCE[t.source || "log"] ?? t.source]]) {
+      if (!v || v === "–") continue;
+      const dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = k; dd.textContent = v;
+      dl.append(dt, dd);
+    }
+    const sh = el.querySelector('[data-act="show"]');
+    sh.textContent = isShown(t) ? "Hide on the chart" : "Show on the chart";
+    sh.className = isShown(t) ? "" : "on";
+    sh.onclick = () => { setShownR([t.id], !isShown(t)); trackList.redraw(); trackList.redrawDetails(); };
+    el.querySelector('[data-act="zoom"]').onclick = () => zoomToR(t.id);
+    const f = el.querySelector("form");
+    f.elements.name.value = t.name;
+    f.elements.colour.value = colourOf(t);
+    f.elements.notes.value = t.notes || "";
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await invoke("track_update", { id: t.id, name: f.elements.name.value.trim() || t.name, notes: f.elements.notes.value, colour: f.elements.colour.value });
+        cache.delete(t.id);
+        activity.note(`Saved ${f.elements.name.value.trim() || t.name}`);
+      } catch (err) { activity.note(`Saving the track: ${err}`); }
+      refresh();
+    };
+  }
   const trackList = libList($("lib-tracks-list"), {
     key: "tracks",
+    columns: [
+      { id: "show", label: "", w: "34px", title: "", cell(t, td) {
+        const b = document.createElement("button");
+        b.className = "ll-show";
+        b.title = "Show on the chart, or hide";
+        b.onclick = (e) => { e.stopPropagation(); setShownR([t.id], !isShown(t)); trackList.redraw(); trackList.redrawDetails(); };
+        td.append(b);
+      } },
+      { id: "name", label: "Name", w: "minmax(160px, 2fr)", text: (t) => `${rec.on && rec.id === t.id ? "● " : ""}${t.name}`, key: (t) => t.name.toLowerCase() },
+      { id: "start", label: "Started", w: "160px", text: (t) => fmtTime(t.stats?.start), key: (t) => t.stats?.start ?? 0 },
+      { id: "dur", label: "Duration", w: "90px", num: true, text: (t) => fmtDur((t.stats?.end ?? 0) - (t.stats?.start ?? 0)), key: (t) => (t.stats?.end ?? 0) - (t.stats?.start ?? 0) },
+      { id: "dist", label: "Distance", w: "92px", num: true, text: (t) => `${(t.stats?.distance_nm ?? 0).toFixed(1)} NM`, key: (t) => t.stats?.distance_nm ?? 0 },
+      { id: "avg", label: "Avg SOG", w: "82px", num: true, text: (t) => { const a = avgSog(t); return a ? `${a.toFixed(1)} kn` : ""; }, key: (t) => avgSog(t) ?? 0 },
+      { id: "max", label: "Max SOG", w: "82px", num: true, text: (t) => (t.stats?.max_sog ? `${t.stats.max_sog.toFixed(1)} kn` : ""), key: (t) => t.stats?.max_sog ?? 0 },
+      { id: "logged", label: "Logged", w: "90px", text: logged },
+      { id: "from", label: "From", w: "100px", text: (t) => (rec.on && rec.id === t.id ? "recording" : SOURCE[t.source || "log"] ?? t.source) },
+      { id: "notes", label: "Notes", w: "minmax(100px, 1.5fr)", text: (t) => (t.notes || "").split("\n")[0] },
+    ],
+    side: {
+      title: "When",
+      // years, newest first; the months of the year picked (or of the month picked) under it
+      options(ts, cur) {
+        const years = new Map(), months = new Map();
+        for (const t of ts) { const d = ym(t); if (!d) continue; years.set(d[0], (years.get(d[0]) || 0) + 1); const k = `${d[0]}-${d[1]}`; months.set(k, (months.get(k) || 0) + 1); }
+        const open = typeof cur === "string" ? Number(cur.slice(2, 6)) : null;
+        const out = [];
+        for (const y of [...years.keys()].sort((a, b) => b - a)) {
+          out.push({ v: `y:${y}`, label: String(y), n: years.get(y) });
+          if (y === open) for (let m = 0; m < 12; m++) { const n = months.get(`${y}-${m}`); if (n) out.push({ v: `m:${y}-${m}`, label: MON[m], n, depth: 1 }); }
+        }
+        const none = ts.filter((t) => !ym(t)).length;
+        if (none) out.push({ v: "none", label: "No date", n: none });
+        return out;
+      },
+      test(t, v) {
+        const d = ym(t);
+        if (v === "none") return !d;
+        if (!d) return false;
+        if (v.startsWith("y:")) return d[0] === Number(v.slice(2));
+        const [y, m] = v.slice(2).split("-").map(Number);
+        return d[0] === y && d[1] === m;
+      },
+    },
+    details: trackDetails,
     shared: { time: (t) => (t.stats?.start ? [t.stats.start, t.stats.end ?? t.stats.start] : null), inView: (t) => overlapsView(t), inTrip: trackInTrip },
     noun: ["track", "tracks"],
     search: (t, q) => `${t.name} ${t.notes} ${fmtTime(t.stats?.start)}`.toLowerCase().includes(q),
@@ -367,7 +458,7 @@ export function setupTracks(map, { before, getTime, onTime, status }) {
         el.querySelector("small").textContent = [fmtTime(st.start), fmtDur(st.end - st.start), `${(st.distance_nm ?? 0).toFixed(1)} NM`,
           st.max_sog ? `max ${st.max_sog.toFixed(1)} kn` : "", t.has_temp ? "°C" : "", t.has_depth ? `depth ${DEPTH_REF[t.depth_ref || ""] ?? ""}` : "",
           t.source === "gpx" ? "GPX" : t.source === "timezero" ? "TimeZero" : recording ? "recording" : "log"].filter(Boolean).join(" · ");
-        el.querySelector(".ll-show").onclick = (e) => { e.stopPropagation(); setShown([t.id], !isShown(t)); };
+        el.querySelector(".ll-show").onclick = (e) => { e.stopPropagation(); setShownR([t.id], !isShown(t)); };
         el.querySelector('[data-act="edit"]').onclick = () => edit(t);
       },
       update(t, row) {
@@ -375,14 +466,14 @@ export function setupTracks(map, { before, getTime, onTime, status }) {
         b.style.setProperty("--c", colourOf(t));
         b.classList.toggle("on", isShown(t));
       },
-      click: (t) => zoomTo(t),
+      click: (t) => zoomToR(t.id),
     },
     actions: [
       { label: "Show", title: "Show the selected tracks on the chart", run: (ts) => {
         if (ts.length > 200) { activity.start("Showing tracks").fail(`${ts.length.toLocaleString()} tracks is too many to draw at once: choose 200 or fewer (filter by months, dates or the chart view).`); return; }
-        setShown(ts.map((t) => t.id), true);
+        setShownR(ts.map((t) => t.id), true); trackList.redraw(); trackList.redrawDetails();
       } },
-      { label: "Hide", title: "Hide the selected tracks", run: (ts) => setShown(ts.map((t) => t.id), false) },
+      { label: "Hide", title: "Hide the selected tracks", run: (ts) => { setShownR(ts.map((t) => t.id), false); trackList.redraw(); trackList.redrawDetails(); } },
       { label: "GPX", title: "Write the selected tracks as one GPX file", run: async (ts) => {
         const job = activity.start(`Writing ${ts.length.toLocaleString()} track${ts.length === 1 ? "" : "s"} as GPX`);
         try { const p = await invoke("tracks_export", { name: ts.length === 1 ? ts[0].name : "tracks", ids: ts.map((t) => t.id) }); job.done("Done.", { details: [`Written to ${p}`] }); } catch (e) { job.fail(String(e)); }

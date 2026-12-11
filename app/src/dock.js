@@ -17,7 +17,7 @@ export function setupDock(map) {
   const views = new Map();
   let current = null;
   const changeListeners = [];
-  let prefs = { height: 260, width: null }; // width: only once the person has dragged it (a view suggests one otherwise)
+  let prefs = { height: 260, width: null, last: null }; // width: only once the person has dragged it (a view suggests one otherwise); last: the view shown last
   let place = { side: "bottom" };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { /* ignore */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* ignore */ } };
@@ -74,6 +74,7 @@ export function setupDock(map) {
   window.addEventListener?.("resize", () => { if (current) renderTabs(); });
   function show(name) {
     current = name;
+    if (name && prefs.last !== name) { prefs.last = name; save(); }
     place = (name && views.get(name).placement?.()) || { side: "bottom" };
     layout(); // the dock's place first, so the view draws to the size it will have
     el.hidden = !name;
@@ -113,6 +114,12 @@ export function setupDock(map) {
     register(name, view) { views.set(name, view); if (current) renderTabs(); },
     show,
     toggle(name) { show(current === name ? null : name); },
+    /** The Dock button and Shift+D: close the dock, or open it at the view shown last (else the first). */
+    toggleAny() {
+      if (current) { show(null); return; }
+      const name = views.has(prefs.last) ? prefs.last : views.keys().next().value;
+      if (name) show(name);
+    },
     current: () => current,
     /** Called with the shown view's name (or null) whenever it changes. */
     onChange: (f) => changeListeners.push(f),

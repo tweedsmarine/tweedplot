@@ -168,7 +168,7 @@ export function setupPolarEdit({ dock, getBoatPolar, toast = () => {} }) {
     root.append(wrap);
     if (!t) { wrap.innerHTML = `<p class="wx-note">${list.length ? "Choose a polar." : "No polars found. Import one in Settings › Vessel › Performance."}</p>`; return; }
     wrap.innerHTML = `<div class="pe-plot"><svg viewBox="0 0 172 300" preserveAspectRatio="xMidYMid meet"></svg><div class="pe-tip" hidden></div></div>
-      <div class="pe-grid-wrap"><table class="pe-grid" role="grid" data-shape=""></table><div class="pe-msg wx-note"></div></div>`;
+      <div class="pe-grid-wrap"><table class="pe-grid no-col-resize" role="grid" data-shape=""></table><div class="pe-msg wx-note"></div></div>`;
     els.svg = wrap.querySelector("svg");
     els.tip = wrap.querySelector(".pe-tip");
     els.grid = wrap.querySelector("table");

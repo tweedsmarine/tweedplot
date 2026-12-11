@@ -10,6 +10,7 @@ import { linkPublications } from "./publications.js";
 import { listen } from "@tauri-apps/api/event";
 import { magneticVariation, fmtVariation } from "./wmm.js";
 import { hoverCursor } from "./hover.js";
+import { isoDay } from "./timefmt.js";
 
 const OBJECT_NAMES = { MAGVAR: "Magnetic variation" };
 
@@ -646,7 +647,7 @@ export function setupChartFeatures(map, { before, safetyContour = 5, shallow = f
       map.setPaintProperty("s52-sec-dash", "line-color", s52FillColour("tok"));
     }
     {
-      const fmt = (d) => d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+      const fmt = (d) => isoDay(d);
       // the standard display exactly (S-Mode), or the standard category changed by the mariner,
       // which must be indicated (IMO ECDIS PS 10.5)
       const isStd = Object.entries(STANDARD).every(([k, v]) => opts[k] === v);

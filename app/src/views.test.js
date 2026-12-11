@@ -81,7 +81,7 @@ test("view controls and chart positions stay in sync, including the Planning tim
   const views = setupViews(map);
   const selected = () => buttons.map((b) => b.attributes["aria-pressed"]);
 
-  assert.deepEqual(OPERATIONAL_VIEWS.map((v) => v.id), ["nav", "plan", "env", "inst"]);
+  assert.deepEqual(OPERATIONAL_VIEWS.map((v) => v.id), ["nav", "plan", "env", "inst", "lib"]);
   assert.deepEqual(selected(), ["true", "false", "false", "false"]);
   buttons[1].click();
   assert.equal(views.current(), "plan");

@@ -32,3 +32,7 @@ signing.key
 
 # git bundles passed between the sandbox and this PC
 *.bundle
+
+# the demo library and its data (tools/demo-library makes them again)
+/tools/demo-library/*.gpkg
+/tools/demo-library/*.json

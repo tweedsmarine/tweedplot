@@ -17,6 +17,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./clock24.js";
 import { setWindowDark } from "./winchrome.js";
+import { isoStamp } from "./timefmt.js";
 // the OpenBridge palette for each colour mode (as palette.js)
 const OBC_THEME = { bright: "bright", day: "day", dusk: "dusk", "iho-night": "night", "night-red": "day", "night-green": "day" };
 
@@ -129,7 +130,7 @@ let run = null; // { state, t0wall, beats, next: { off, at }, hooks, floats, bas
 let timerLoop = 0;
 
 function nameRun(r) {
-  r.startText = new Date().toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  r.startText = isoStamp(new Date());
   r.group = `Set ${r.startText}`;
 }
 function newRun() {

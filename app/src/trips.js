@@ -9,11 +9,14 @@ import { libList } from "./liblist.js";
 import { setTrips, getTrips, duration } from "./tripstore.js";
 import { setShared } from "./libfilter.js";
 import { exportLibraryFile } from "./library.js";
+import { relay } from "./relay.js";
+import { stamp, dateOf } from "./timefmt.js";
 
 const $ = (id) => document.getElementById(id);
 const now = () => Math.floor(Date.now() / 1000);
-const day = (t) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-const time = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+// "2026-12-11" and "09:40:00": day + " " + time is the full stamp (timefmt.js)
+const day = (t) => dateOf(t);
+const time = (t) => stamp(t).slice(11);
 // datetime-local works in local time
 const toLocal = (t) => { if (!t) return ""; const d = new Date(t * 1000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const fromLocal = (v) => (v ? Math.floor(new Date(v).getTime() / 1000) : null);
@@ -35,8 +38,36 @@ export function setupTrips(map, { ui, library, tracks }) {
     ].filter(Boolean).join(" · ");
   }
 
+  const showR = relay("trips.show", (id) => { const t = trips.find((x) => x.id === id); if (t) show(t); }, { focus: true });
+  const span = (t) => (t.ended ?? now()) - t.started;
   const list = libList($("lib-trips-list"), {
     key: "trips",
+    columns: [
+      { id: "name", label: "Name", w: "minmax(140px, 1.6fr)", text: (t) => `${t.name}${t.ended ? "" : " (on now)"}`, key: (t) => t.name.toLowerCase() },
+      { id: "number", label: "No.", w: "64px", num: true, text: (t) => t.number || "", key: (t) => Number(t.number) || 0 },
+      { id: "fishery", label: "Fishery", w: "minmax(90px, 1fr)", text: (t) => t.fishery || "" },
+      { id: "started", label: "Started", w: "160px", text: (t) => `${day(t.started)} ${time(t.started)}`, key: (t) => t.started },
+      { id: "ended", label: "Ended", w: "160px", text: (t) => (t.ended ? `${day(t.ended)} ${time(t.ended)}` : "on now"), key: (t) => t.ended ?? Infinity },
+      { id: "dur", label: "Time out", w: "92px", num: true, text: (t) => duration(span(t)), key: span },
+      { id: "dist", label: "Distance", w: "86px", num: true, text: (t) => (t.distance_nm ? `${t.distance_nm.toFixed(0)} NM` : ""), key: (t) => t.distance_nm || 0 },
+      { id: "marks", label: "Marks", w: "70px", num: true, text: (t) => (t.marks ? t.marks.toLocaleString() : ""), key: (t) => t.marks || 0 },
+      { id: "tracks", label: "Tracks", w: "70px", num: true, text: (t) => (t.tracks ? t.tracks.toLocaleString() : ""), key: (t) => t.tracks || 0 },
+      { id: "sets", label: "Sets", w: "60px", num: true, text: (t) => (t.sets ? String(t.sets) : ""), key: (t) => t.sets || 0 },
+      { id: "crew", label: "Crew", w: "minmax(90px, 1fr)", text: (t) => t.crew || "" },
+    ],
+    side: {
+      title: "Fishery",
+      options: (ts) => { const c = new Map(); for (const t of ts) if (t.fishery) c.set(t.fishery, (c.get(t.fishery) || 0) + 1); return [...c].sort((a, b) => collate(a[0], b[0])).map(([k, n]) => ({ v: k, label: k, n })); },
+      test: (t, v) => t.fishery === v,
+    },
+    details(t, el) {
+      el.innerHTML = `<div class="lld-head"><b class="grow"></b><button data-act="show" class="on" title="Filter every tab and the chart to this trip, and zoom the chart to it">Show it</button><button data-act="edit">Edit</button></div><p class="wx-note lld-sum"></p><p class="lld-notes"></p>`;
+      el.querySelector("b").textContent = `${t.name}${t.fishery ? ` · ${t.fishery}` : ""}${t.ended ? "" : " (on now)"}`;
+      el.querySelector(".lld-sum").textContent = [summary(t), t.crew ? `crew: ${t.crew}` : "", t.number ? `no. ${t.number}` : ""].filter(Boolean).join(" · ");
+      el.querySelector(".lld-notes").textContent = t.notes || "";
+      el.querySelector('[data-act="show"]').onclick = () => showR(t.id);
+      el.querySelector('[data-act="edit"]').onclick = () => edit(t);
+    },
     shared: { time: (t) => [t.started, t.ended ?? now()], inTrip: (x, t) => x.id === t.id },
     noun: ["trip", "trips"],
     search: (t, q) => `${t.name} ${t.number} ${t.fishery} ${t.crew} ${t.notes}`.toLowerCase().includes(q),
@@ -54,10 +85,10 @@ export function setupTrips(map, { ui, library, tracks }) {
         el.innerHTML = `<div class="main" title="Show this trip's marks and tracks"><b></b><small></small></div><button data-act="show">Show</button><button data-act="edit">Edit</button>`;
         el.querySelector("b").textContent = `${t.name}${t.fishery ? ` · ${t.fishery}` : ""}${t.ended ? "" : " (on now)"}`;
         el.querySelector("small").textContent = summary(t);
-        el.querySelector('[data-act="show"]').onclick = () => show(t);
+        el.querySelector('[data-act="show"]').onclick = () => showR(t.id);
         el.querySelector('[data-act="edit"]').onclick = () => edit(t);
       },
-      click: (t) => show(t),
+      click: (t) => showR(t.id),
     },
     actions: [
       { label: "Library file…", title: "Write the selected trips' marks and tracks as a library file of their own", run: async (ts) => {

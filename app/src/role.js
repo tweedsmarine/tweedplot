@@ -11,3 +11,5 @@ export const PRIMARY = LABEL === "main";
 export const own = (key) => (PRIMARY ? key : `${key}@${LABEL}`);
 
 export const startView = new URLSearchParams(location.search).get("view");
+/** The Library's own window (Library view › Pop out): the library page alone, no chart. */
+export const LIB_ONLY = new URLSearchParams(location.search).get("libonly") === "1";

@@ -126,7 +126,12 @@ export function isoSegments(vals, xs, ys, level) {
   return out;
 }
 
-export function setupDepthStack(map, { weather, dock }) {
+// layers about the water itself: with one of these shown, "Below the surface" shows too (its
+// buttons greyed out until a file with every depth is loaded), so the way in is seen
+const WATER = new Set(["sst", "sss", "skin", "subt", "subs", "subcur", "current", "mld", "thermo_depth", "thermo_str", "shear_depth", "shear_str"]);
+const NEEDS = "Needs a Copernicus ocean file with every depth to 500 m";
+
+export function setupDepthStack(map, { weather, dock, getDepths, getMarks }) {
   const $ = (id) => document.getElementById(id);
   // ---------- the water column at the cursor (a dock view) ------------------------------------
   // In the side panel: a one-line summary at the cursor and the buttons; the picture is in the dock,
@@ -137,6 +142,7 @@ export function setupDepthStack(map, { weather, dock }) {
   box.className = "wx-profile";
   box.hidden = true;
   box.innerHTML = `<div class="wx-profile-head"><b>Below the surface</b> <span class="wx-profile-note"></span></div>
+    <div class="wx-profile-need wx-note" hidden>${NEEDS}. <a href="#" class="wx-profile-get" title="Weather and tides › Download GRIBs, with the Copernicus ocean model chosen: tick Every depth to 500 m">Get…</a></div>
     <div class="wx-profile-btns"><button type="button" class="wx-wc-btn" title="Temperature, salinity and current against depth at the cursor, in the dock">Water column</button>
     <button type="button" class="wx-section-btn" title="Draw a line on the chart: a section along it shows the water from the surface down, in the dock">Section along a line…</button></div>`;
   // at the foot of the weather layers, above the data at the cursor (which grows and shrinks as
@@ -144,6 +150,21 @@ export function setupDepthStack(map, { weather, dock }) {
   const at = $("side-weather");
   at?.append(box);
   const note = box.querySelector(".wx-profile-note");
+  const need = box.querySelector(".wx-profile-need");
+  const btns = [box.querySelector(".wx-wc-btn"), box.querySelector(".wx-section-btn")];
+  const hasStack = () => !!weather.stackPath();
+  // shown with a depth stack loaded, or with a water layer on the chart (then saying what it needs)
+  function showBox() {
+    const stack = hasStack();
+    box.hidden = !stack && !WATER.has(weather.layerKey?.());
+    need.hidden = stack;
+    for (const b of btns) { b.disabled = !stack; b.title = stack ? b.dataset.tip : NEEDS; }
+    if (!stack) note.textContent = "";
+  }
+  for (const b of btns) b.dataset.tip = b.title;
+  box.querySelector(".wx-profile-get").onclick = (e) => { e.preventDefault(); getDepths?.(); };
+  showBox();
+  weather.onChange?.(showBox);
   map.addSource("wc-pin", { type: "geojson", data: empty });
   map.addLayer({ id: "wc-pin", type: "circle", source: "wc-pin", paint: { "circle-radius": 6, "circle-color": "#e4572e", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
   let prof = null, profAt = null, pinned = null, busy = false, again = null, wcBody = null;
@@ -154,7 +175,7 @@ export function setupDepthStack(map, { weather, dock }) {
   ].filter(Boolean).join(" · ");
   async function fetchProfile(at) {
     const path = weather.stackPath();
-    box.hidden = !path;
+    showBox();
     if (!path || !at) return;
     if (busy) { again = at; return; }
     busy = true;
@@ -170,7 +191,7 @@ export function setupDepthStack(map, { weather, dock }) {
   }
   weather.onPoint((_row, at) => { if (!pinned && at) fetchProfile(at); });
   weather.onTime(() => { if (profAt) fetchProfile(profAt); });
-  weather.onLoaded(() => { box.hidden = !weather.stackPath(); if (!box.hidden && profAt) fetchProfile(profAt); });
+  weather.onLoaded(() => { showBox(); if (hasStack() && profAt) fetchProfile(profAt); });
   box.querySelector(".wx-wc-btn").onclick = () => dock.show("watercol");
   box.querySelector(".wx-section-btn").onclick = () => startDrawing();
   map.on("click", (e) => {
@@ -212,6 +233,7 @@ export function setupDepthStack(map, { weather, dock }) {
       follow.title = "The water column follows the cursor; a click on the chart pins it to that place";
       follow.onclick = () => { unpin(); dock.refresh("watercol"); };
       tools.append(follow);
+      if (!hasStack()) { follow.hidden = true; body.innerHTML = `<p class="wx-note">${NEEDS} (Weather and tides › Download GRIBs).</p>`; return; }
       wcBody = document.createElement("div");
       wcBody.className = "wc-body";
       body.append(wcBody);
@@ -233,6 +255,7 @@ export function setupDepthStack(map, { weather, dock }) {
   map.addLayer({ id: "sect-pts", type: "circle", source: "sect-line", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 4, "circle-color": "#fff", "circle-stroke-color": "#b1005d", "circle-stroke-width": 2 } });
   map.addLayer({ id: "sect-here", type: "circle", source: "sect-here", paint: { "circle-radius": 6, "circle-color": "#b1005d", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
   let drawing = false, line = [], rubber = null, section = null, kind = "temp";
+  let hover = null; // the point of the section under the mouse: { xi, zi }
   const showLine = () => {
     const pts = rubber ? [...line, rubber] : line;
     map.getSource("sect-line").setData({ type: "FeatureCollection", features: [
@@ -243,7 +266,7 @@ export function setupDepthStack(map, { weather, dock }) {
   // the line before "Draw another line", back if the new one is cancelled
   let before = null;
   function startDrawing() {
-    if (!weather.stackPath()) { note.textContent = "· load a GRIB with every depth (Copernicus ocean) first"; return; }
+    if (!hasStack()) { showBox(); return; }
     before = line.length > 1 && section ? { line, section } : null;
     drawing = true; line = []; rubber = null; showLine();
     map.getCanvas().style.cursor = "crosshair";
@@ -337,7 +360,8 @@ export function setupDepthStack(map, { weather, dock }) {
       redraw.textContent = "Draw another line";
       redraw.onclick = () => startDrawing();
       tools.append(sel, redraw);
-      if (!section) { body.innerHTML = `<p class="wx-note">${line.length > 1 ? "Reading the section…" : "Draw a line on the chart (Section along a line…, under GRIB data at the cursor)."}</p>`; return; }
+      if (!hasStack()) { sel.hidden = redraw.hidden = true; body.innerHTML = `<p class="wx-note">${NEEDS} (Weather and tides › Download GRIBs).</p>`; return; }
+      if (!section) { body.innerHTML = `<p class="wx-note">${line.length > 1 ? "Reading the section…" : "Draw a line on the chart: Draw another line, Section along a line… at the foot of Weather layers and filters, or right-click the chart › Section from here."}</p>`; return; }
       drawSection(body);
     },
   });
@@ -464,9 +488,106 @@ export function setupDepthStack(map, { weather, dock }) {
       const vs = v == null ? "sea floor" : `${fmt(v)} ${unit}${dir == null ? "" : ` toward ${String(dir).padStart(3, "0")}°`}${flt?.tg != null ? ` (${v >= flt.tg ? "+" : "−"}${fmt(Math.abs(v - flt.tg))} on the target)` : ""}`;
       tip.textContent = `${vs} · ${Math.round(s.depths[zi])} m · ${s.dist[xi].toFixed(1)} NM`;
       map.getSource("sect-here").setData({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: s.pts[xi] } });
+      hover = { xi, zi };
     };
-    cv.onmouseleave = () => { tip.hidden = true; map.getSource("sect-here").setData(empty); };
+    cv.onmouseleave = () => { tip.hidden = true; hover = null; map.getSource("sect-here").setData(empty); };
+    // right-click: drop a quick mark at this point of the line, with the water there in its notes
+    cv.oncontextmenu = (e) => {
+      e.preventDefault();
+      cv.onmousemove(e);
+      if (hover) markMenu(e.clientX, e.clientY, { ...hover });
+    };
   }
 
-  return { isDrawing: () => drawing };
+  // ---------- quick marks on the section ------------------------------------------------------
+  /** The place of a section point and what the water does there, for a mark's notes. */
+  function pointInfo({ xi, zi }) {
+    const s = section;
+    if (!s?.pts?.[xi]) return null;
+    const at = s.pts[xi];
+    const z = s.depths[zi];
+    const dp = (v, n) => (v == null ? null : v.toFixed(n));
+    const set = s.set?.[zi]?.[xi];
+    const water = [
+      dp(s.temp?.[zi]?.[xi], 1) && `${dp(s.temp[zi][xi], 1)} °C`,
+      dp(s.sal?.[zi]?.[xi], 2) && `${dp(s.sal[zi][xi], 2)} PSU`,
+      dp(s.kn?.[zi]?.[xi], 1) && `current ${dp(s.kn[zi][xi], 1)} kn${set == null ? "" : ` toward ${String(Math.round(set)).padStart(3, "0")}°`}`,
+    ].filter(Boolean);
+    const thermo = s.thermocline?.[xi];
+    const t = new Date(weather.current().t * 1000).toLocaleString("en-NZ", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZoneName: "short" });
+    const depth = z < 10 ? z.toFixed(1) : Math.round(z);
+    const lines = [
+      `Section mark: ${s.dist[xi].toFixed(1)} NM along the line, at ${depth} m`,
+      water.length ? `${water.join(" · ")} (at ${depth} m)` : `No water at ${depth} m here (sea floor)`,
+      thermo != null ? `Thermocline ${Math.round(thermo)} m` : "Well mixed: no thermocline",
+      `Chart time ${t}`,
+      `Position ${fmtPos(at)}`,
+    ];
+    return { at, notes: lines.join("\n"), what: `${s.dist[xi].toFixed(1)} NM, ${depth} m` };
+  }
+  let menu = null;
+  const closeMenu = () => { menu?.remove(); menu = null; };
+  function markMenu(x, y, pt) {
+    closeMenu();
+    const info = pointInfo(pt);
+    if (!info) return;
+    const qm = getMarks?.();
+    const slots = qm?.setSlots() ?? [];
+    menu = document.createElement("div");
+    menu.className = "ctx sect-ctx";
+    const head = document.createElement("div");
+    head.className = "ctx-head";
+    head.textContent = `Quick mark at ${info.what}`;
+    menu.append(head);
+    slots.forEach((sl, n) => {
+      // set 1 (the number keys), a line, then set 2
+      if (sl.set === 2 && slots[n - 1]?.set === 1) menu.append(document.createElement("hr"));
+      const b = document.createElement("button");
+      b.innerHTML = `<img class="ctx-ic" alt="" src="${sl.icon}"> <span></span>${sl.key ? ` <kbd>Shift+${sl.key}</kbd>` : ""}`;
+      b.querySelector("span").textContent = sl.label;
+      b.title = "Drop this mark here, in the Inbox (kept 5 days unless moved to a folder), with the water at this point in its notes";
+      b.onclick = () => { closeMenu(); qm.dropAt(sl.i, info.at, { how: "on a section", notes: info.notes, set: sl.set }); };
+      menu.append(b);
+    });
+    if (!slots.length) {
+      const p = document.createElement("div");
+      p.className = "ctx-head"; p.style.whiteSpace = "normal";
+      p.textContent = "No quick marks set: Settings › Number-key marks";
+      menu.append(p);
+    }
+    document.body.append(menu);
+    menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - menu.offsetHeight - 4))}px`;
+    setTimeout(() => {
+      const away = (e) => { if (!menu?.contains(e.target)) { closeMenu(); off(); } };
+      const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); closeMenu(); off(); } };
+      const off = () => { document.removeEventListener("pointerdown", away, true); window.removeEventListener("keydown", esc, true); };
+      document.addEventListener("pointerdown", away, true);
+      window.addEventListener("keydown", esc, true);
+    }, 0);
+  }
+  dock.onChange((cur) => { if (cur !== "section") { closeMenu(); hover = null; } });
+
+  return {
+    isDrawing: () => drawing,
+    /** Shift+1…0 over the section: the point shown, with its notes; null when the mouse isn't on it. */
+    markPoint: () => (hover && dock.current() === "section" ? pointInfo(hover) : null),
+    hasStack,
+    /** Right-click › Water column here: the dock's water column, pinned at that place. */
+    waterColumnAt(at) {
+      if (!hasStack()) return;
+      dock.show("watercol");
+      pinned = at;
+      map.getSource("wc-pin").setData({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: pinned } });
+      fetchProfile(pinned);
+      dock.refresh("watercol");
+    },
+    /** Right-click › Section from here: start drawing a section line with its first point there. */
+    sectionFrom(at) {
+      startDrawing();
+      if (!drawing) return;
+      line.push(at); showLine();
+      dock.refresh("section");
+    },
+  };
 }

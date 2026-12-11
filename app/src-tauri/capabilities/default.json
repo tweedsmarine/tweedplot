@@ -5,7 +5,8 @@
   "windows": [
     "main",
     "monitor-*",
-    "line-set"
+    "line-set",
+    "library"
   ],
   "permissions": [
     "core:default",

@@ -15,8 +15,11 @@ export function setupRail(map) {
   const listeners = [];
   let current = null;
   let started = false;
+  // panes that live elsewhere now (the Library: the Library view): opening one calls go(tab)
+  const redirects = {};
 
   function open(name) {
+    if (name && redirects[name]) { redirects[name](); return; }
     // opening a panel from anywhere (a click on a target, a menu) must be seen
     if (name && started && document.documentElement.classList.contains("no-tools")) window.dispatchEvent(new Event("racenav-need-tools"));
     current = name;
@@ -41,6 +44,7 @@ export function setupRail(map) {
     if (!a) return;
     e.preventDefault();
     const [pane, tab] = a.dataset.goto.split(":");
+    if (redirects[pane]) { redirects[pane](tab); return; }
     open(pane);
     if (tab) drawer.querySelector(`.pane[data-pane="${pane}"] .tabs button[data-tab="${tab}"]`)?.click();
     const el = a.dataset.gotoEl && document.getElementById(a.dataset.gotoEl);
@@ -83,8 +87,17 @@ export function setupRail(map) {
     open,
     current: () => current,
     onChange: (f) => listeners.push(f),
+    /** A pane that lives elsewhere now: its rail button goes, and opening it calls go(tab). */
+    redirect(name, go) {
+      redirects[name] = go;
+      const i = panes.findIndex((p) => p.dataset.pane === name);
+      if (i >= 0) panes.splice(i, 1);
+      rail.querySelector(`button[data-pane="${name}"]`)?.remove();
+      if (current === name) open(null);
+    },
     /** Open a pane and one of its tabs. */
     openTab(pane, tab) {
+      if (redirects[pane]) { redirects[pane](tab); return; }
       open(pane);
       drawer.querySelector(`.pane[data-pane="${pane}"] .tabs button[data-tab="${tab}"]`)?.click();
     },

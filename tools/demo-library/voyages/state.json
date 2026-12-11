@@ -1,0 +1,11 @@
+{
+  "on": false,
+  "current": null,
+  "streams": {
+    "track": true,
+    "instruments": true,
+    "events": true,
+    "ais": false,
+    "nmea": false
+  }
+}

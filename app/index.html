@@ -366,10 +366,10 @@
         </div>
         <div id="lib-shared"></div>
         <div class="tab" data-tab="marks">
-          <div class="wx-row lib-acts"><button id="lib-add" class="on" title="Add a mark: type its position, or take the boat's, the chart centre's or a click on the chart">+ Add mark</button><button id="lib-box" title="Drag a box on the chart to select the marks in it (Esc stops)">Select on chart</button><span class="grow"></span><button id="lib-manage-btn" title="Manage groups (show, hide, lock) and TimeZero symbols" aria-expanded="false">Groups…</button></div>
+          <div class="wx-row lib-acts"><button id="lib-add" class="on" title="Add a mark: type its position, or take the boat's, the chart centre's or a click on the chart">+ Add mark</button><button id="lib-box" hidden title="Drag a box on the chart to select the marks in it (Esc stops)">Select on chart</button><span class="grow"></span><button id="lib-manage-btn" title="What the symbols of marks imported from TimeZero mean" aria-expanded="false">TimeZero symbols…</button></div>
           <div id="lib-manage" class="lib-manage" hidden>
-          <div class="wx-row"><b class="grow">Groups and symbols</b><button id="lib-manage-done" class="on">Done</button></div>
-          <details id="lib-groups" class="sub" open title="Each group (a TimeZero layer, a season, a mate's marks) shown or hidden on the chart, and locked so it can't be deleted or moved by accident">
+          <div class="wx-row"><b class="grow">TimeZero symbols</b><button id="lib-manage-done" class="on">Done</button></div>
+          <details id="lib-groups" class="sub" hidden open title="Each group (a TimeZero layer, a season, a mate's marks) shown or hidden on the chart, and locked so it can't be deleted or moved by accident">
             <summary>Groups</summary>
             <div class="wx-note">Untick a group to hide its marks on the chart. A locked group's marks can't be deleted or moved (on the chart or to another group) until it's unlocked.</div>
             <ul id="lib-grp-list" class="list"></ul>
@@ -395,15 +395,16 @@
               <button type="button" data-act="pos-boat" title="The boat's position now">Boat</button>
               <button type="button" data-act="pos-centre" title="The middle of the chart on screen">Chart centre</button>
               <button type="button" data-act="pos-pick" title="Click the chart where the mark goes (Esc stops); click again to put it somewhere else">Pick on chart</button></div>
-            <div class="wx-row"><label class="grow">Notes</label><input name="notes" type="text" /></div>
+            <div class="wx-row"><label class="grow">Notes</label></div>
+            <textarea name="notes" rows="4" title="Kept with the mark; may run to several lines (a mark dropped on a section keeps the water there)"></textarea>
             <div class="wx-row"><label class="grow" title="Routings keep at least this far off the mark (NM), unless it is on their course. Empty or 0: not a barrier.">Barrier radius (NM)</label><input name="barrier" type="number" min="0" max="50" step="any" placeholder="none" /></div>
             <div id="mark-made" class="wx-note"></div>
             <div class="wx-row"><button type="submit" class="on">Save mark</button><button type="button" data-act="cancel">Cancel</button><span class="grow"></span>
               <button type="button" data-act="start" title="Make this mark the start of the route being edited">Route start</button>
               <button type="button" data-act="delete" class="warn" title="Delete this mark (taken out of any routes)">Delete</button></div>
           </form>
-          <div class="wx-row lib-chartonly"><label class="grow" title="Draw only the marks the search and filters list (else every mark)"><input id="lib-f-chart" type="checkbox" /> Chart shows only the marks listed</label></div>
-          <div id="lib-marks-list"></div>
+          <div class="wx-row lib-chartonly" hidden><label class="grow" title="Draw only the marks the search and filters list (else every mark)"><input id="lib-f-chart" type="checkbox" /> Chart shows only the marks listed</label></div>
+          <div id="lib-marks-list" hidden></div>
         </div>
         <div class="tab" data-tab="routes" hidden>
           <div id="lib-dupes" class="wx-row lib-bulk" hidden><span class="grow"></span><button id="lib-dupes-go" class="on">Remove duplicates</button></div>
@@ -531,7 +532,7 @@
           <div class="ly-row"><label title="LINZ's multibeam and lidar survey depths (1–50 m grids, to approximate LAT), from TweedPlot depth packages. Visibility is separate for each view. Import packages in Get data"><input id="sd-show" type="checkbox" /> Survey depths (LINZ)</label><button class="ly-get" type="button" data-dot="sd-dot" data-go="chart|Get data|sd-import" hidden title="No packages yet: import them in Chart › Get data">Get…</button><button class="ly-gear" type="button" data-go="chart|Get data|sd-import" title="Its settings">⚙</button></div>
           <div class="ly-row ly-sub"><label title="The outline of each survey in the packages: click one for its date, grid and accuracy. Visibility is separate for each view"><input id="sd-outlines" type="checkbox" /> Survey outlines</label></div>
           <div class="ly-row"><label title="NIWA's 250 m seabed grid for the NZ region, at ocean and coastal scales. Not for navigation"><input id="data-nz-show" type="checkbox" /> NIWA bathymetry (250 m)</label><button class="ly-get" type="button" data-dot="data-nz-dot" data-go="chart|Get data|data-nz" hidden title="Not downloaded yet: get it in Chart › Get data">Get…</button><button class="ly-gear" type="button" data-go="chart|Get data|data-nz" title="Its settings">⚙</button></div>
-          <div class="ly-row"><label title="Your own soundings as a seabed (this view: Planning and Navigation keep their own choice). Not for navigation"><input id="pb-show" type="checkbox" /> Own soundings</label><button class="ly-gear" type="button" data-go="chart|Get data|pb-live" title="Its settings">⚙</button></div>
+          <div class="ly-row"><label title="Your own soundings as a seabed (this view: Planning and Navigation keep their own choice). Not for navigation"><input id="pb-show" type="checkbox" /> Own soundings</label><button class="ly-gear" type="button" data-go="chart|Own soundings|pb-live" title="Its settings">⚙</button></div>
           <div class="ly-row"><label title="The finer ETOPO depth shading and contours, where downloaded"><input id="lv-etopo" type="checkbox" /> Detailed depths (ETOPO)</label><button class="ly-get" type="button" data-dot="data-etopo-dot" data-go="chart|Get data|data-etopo" hidden title="Not downloaded yet: get it in Chart › Get data">Get…</button><button class="ly-gear" type="button" data-go="chart|Get data|data-etopo" title="Its settings">⚙</button></div>
           <div class="ly-row"><label title="The coarse Natural Earth depth shading drawn under the charts"><input id="lv-wdepth" type="checkbox" /> World depths</label></div>
           <div class="ly-row"><label title="The GSHHG world coastline"><input id="lv-wcoast" type="checkbox" /> World coastline</label><button class="ly-get" type="button" data-dot="data-gshhg-dot" data-go="chart|Get data|data-gshhg" hidden title="Not downloaded yet: get it in Chart › Get data">Get…</button><button class="ly-gear" type="button" data-go="chart|Get data|data-gshhg" title="Its settings">⚙</button></div>
@@ -660,7 +661,8 @@
             <button id="data-hr" title="Download LINZ's coastal elevation tiles (aerial laser surveys, to about 25 m depth) for the area shown on the chart">Get for chart view</button>
             <button id="data-hr-del" title="Delete all the downloaded high-resolution depths">✕ All</button></div>
           <div class="data-item"><span class="dot" id="sd-dot"></span><span class="grow"><b>Survey depths</b> (LINZ multibeam and lidar, 1–50 m): <span id="sd-state">—</span></span></div>
-          <ul id="sd-list" class="sd-list"></ul>
+          <details class="sub" id="sd-list-box" hidden><summary id="sd-list-sum" title="The depth packages imported: delete one with its ✕">Packages</summary>
+            <ul id="sd-list" class="sd-list"></ul></details>
           <div class="wx-row"><span class="grow wx-note" id="sd-note">Depth packages come from TweedsMarine (or your fleet manager) as .tpdepth files: one national package, and regional ones with the full detail.</span></div>
           <div class="wx-row"><button id="sd-import" title="Import depth packages (.tpdepth files), e.g. from a USB stick or a shared folder. A newer edition replaces the older">Import packages…</button>
             <button id="sd-import-dir" title="Import every depth package in a folder, checked against the manifest.json there">Import folder…</button>
@@ -668,34 +670,6 @@
           <div class="data-item"><span class="dot" id="data-nz-dot"></span><span class="grow"><b>NIWA bathymetry</b> (NZ region, 250 m): <span id="data-nz-state">—</span></span>
             <button id="data-nz" title="Import the NIWA 2016 bathymetry grid (the zip from NIWA's bathymetry page; © NIWA, Mitchell et al. 2012) as a map layer. Takes a minute or two. Not for navigation">Import…</button>
             <button id="data-nz-del" hidden title="Delete the imported NIWA bathymetry">✕</button></div>
-          <div class="data-item"><span class="dot" id="pb-dot"></span><span class="grow"><b>Own soundings</b> (your soundings as a seabed): <span id="pb-state">—</span></span>
-            <button id="pb-zoom" hidden title="Turn the own soundings on and zoom to where nearly all of them are">Show</button></div>
-          <div class="wx-row checks"><label title="Add depths to own soundings as they come in from the depth source selected in Settings (Signal K, NMEA 0183 or NMEA 2000): about one a second, checked as tracks are, added a minute at a time. Depth below the transducer plus the transducer depth set in Settings › Vessel"><input id="pb-live" type="checkbox" /> Add soundings live</label>
-            <label title="Take none above this speed (aerated water, planing): 0 for no limit">up to <input id="pb-live-sog" type="number" min="0" max="60" step="1" style="width:4em" /> kn</label></div>
-          <div id="pb-live-state" class="wx-note"></div>
-          <div class="wx-row"><button id="pb-tracks" title="Add the depths logged along the library's tracks (tracks added before are skipped). Spikes (lost bottom, fish, wake) are left out">Add my tracks</button>
-            <button id="pb-import" title="Import a TimeZero PBG file (.tzpbg) or XYZ text (longitude, latitude, height on each line, e.g. exported from TimeZero)">Import PBG / XYZ…</button>
-            <button id="pb-nmea" title="Take the depths from plain NMEA 0183 logs, one or many (Ctrl+A in the file chooser for every file in a folder; one sentence a line, from a logger, a terminal or OpenCPN): each depth placed at the GPS fix, reduced to chart datum with the tide at the time it was logged, and checked as tracks are">From NMEA log…</button>
-            <button id="pb-again" hidden title="Import the same file again: its soundings will count twice">Import again</button>
-            <button id="pb-recheck" hidden title="Check the soundings already here against the world depths off the continental shelf, where no chart has depth areas, and leave out those well off them (a sounder that lost the bottom over deep ocean). New soundings are checked as they come in">Check offshore</button>
-            <span class="grow"></span><button id="pb-del" hidden title="Delete all the own soundings (the tracks and files stay)">✕ All</button></div>
-          <div class="wx-row"><label for="pb-palette">Colours</label>
-            <select id="pb-palette" style="min-width:6.5em" title="Rainbow: red shallow to violet deep. Blues: as charts. Night mono and Night bands: grey ramps for the night colours (shallow brightest). Tracks coloured by Depth (own soundings colours) use these colours too"><option value="rainbow">Rainbow</option><option value="blues">Blues</option><option value="mono">Night mono</option><option value="bands">Night bands</option></select>
-            <label title="Reverse the colours: deep takes the shallow end of the palette"><input id="pb-reverse" type="checkbox" /> Reverse</label>
-            <input id="pb-shallow" type="number" min="0" step="1" style="width:5em" title="Shallowest depth of the colour range (m)" /> to
-            <input id="pb-deep" type="number" min="1" step="1" style="width:5em" title="Deepest depth of the colour range (m)" /> m
-            <button id="pb-fit" title="Fit the colour range to the soundings in the chart view">Fit to view</button></div>
-          <div class="wx-row"><label class="grow" for="pb-target" title="A depth of interest: the colours split there (shallow to it over the first half, it to deep over the second) and it gets a bold contour. Empty for none. The red pointer on the card over the chart sets it too">Target depth</label>
-            <input id="pb-target" type="number" min="0" step="1" style="width:5em" placeholder="none" /> m</div>
-          <div class="wx-row checks"><label><input id="pb-contours" type="checkbox" /> Contours</label><label><input id="pb-shade" type="checkbox" /> Shading</label>
-            <label title="Fill gaps between soundings, from the nearest soundings around them, up to the distance below"><input id="pb-fill" type="checkbox" /> Fill gaps</label></div>
-          <div class="wx-row checks"><label title="When adding tracks or importing files, leave out soundings well off the chart's depth there (more than 10 m and 20 % outside the charted depth bands within about 900 m), and whole runs of a track that are mostly off it: the sounder locked onto fish, a scattering layer or a second echo. They are kept apart, not lost. Afterwards, left-out soundings that your soundings beside them agree with are put back"><input id="pb-check" type="checkbox" /> Check against the chart</label>
-            <label title="Mark the soundings left out (spikes, off the chart) in magenta, at any zoom (the Own soundings layer must be on)"><input id="pb-rejected" type="checkbox" /> Show left out</label></div>
-          <div class="wx-row"><label class="grow" for="pb-fill-m" title="How far from a sounding gaps are filled. Small (a few metres) shows what was sounded; larger joins neighbouring tracks into a surface for reading the ground when zoomed in. Filled areas are an estimate, not soundings">Fill up to</label>
-            <input id="pb-fill-m" type="range" min="0" max="9" step="1" /><span id="pb-fill-v" class="val"></span></div>
-          <details class="sub" id="pb-sources-box" hidden><summary id="pb-sources-sum" title="The files and tracks your own soundings came from">Added from</summary>
-            <ul id="pb-sources" class="data-sets"></ul></details>
-          <div class="wx-row"><span id="pb-note" class="grow wx-note">Your own soundings, reduced to chart datum: each track says what its depths are measured below (the transducer, surface or keel), and the tide comes from LINZ (tables, and harmonic constituents for any year). TimeZero's are already reduced. More than 30 km from a LINZ port they stay below the surface. Kept on this computer only. Not for navigation.</span></div>
           <div class="data-item"><span class="dot" id="data-img-dot"></span><span class="grow"><b>Satellite images and raster charts</b>: <span id="data-img-state">—</span></span></div>
           <div class="wx-row"><span class="grow"></span><button id="img-import" type="button" title="Add charts and pictures from this computer, as files or a whole folder: KAP raster charts, GeoTIFFs, MBTiles, and PNG or JPEG pictures (with a world file they are placed; without, you calibrate them). Copied into TweedPlot's images folder, or used where they are (charts already installed for another program, or on an external drive)">Import…</button><button id="img-s2-toggle" type="button" title="Find a Sentinel-2 satellite image of the area on the screen (free, from Earth Search on AWS; uses the internet)">Satellite image…</button></div>
           <div id="img-wait" class="img-wait" hidden></div>
@@ -727,6 +701,44 @@
           <details class="data-src"><summary>Sources and licences</summary>
             <p>Natural Earth bathymetry: public domain (naturalearthdata.com). GSHHG coastline: Wessel &amp; Smith, University of Hawaiʻi and NOAA, LGPL 3, downloaded from its home site. ETOPO 2022: NOAA National Centers for Environmental Information, free to use and redistribute (doi:10.25921/fd45-gt74), fetched through NOAA CoastWatch ERDDAP. LINZ hydrographic data: Toitū Te Whenua LINZ, CC BY 4.0. High-resolution depths: LINZ coastal elevation (Toitū Te Whenua LINZ, CC BY 4.0), heights above NZVD2016 (about mean sea level, not chart datum: about half the tidal range deeper than charted depths), only where a survey has been flown, surveyed in different years. NIWA bathymetry (imported by you): NZ 250 m gridded bathymetric data set, Mitchell et al. 2012, released 2016, © NIWA, not for navigation. Maritime boundaries: sourced from Land Information New Zealand data, Crown Copyright Reserved. Fishing rules: Source: Ministry for Primary Industries, CC BY 4.0 (a guide to the regulations, not the regulations). World depths and ETOPO are drawn under the charts for orientation only: they are coarse or interpolated near the coast, and routing does not use them. Not for navigation.</p>
           </details>
+        </div>
+        <h3>Own soundings</h3>
+        <div id="pb-box">
+          <div class="data-item"><span class="dot" id="pb-dot"></span><span class="grow"><b>Own soundings</b> (your soundings as a seabed): <span id="pb-state">—</span></span>
+            <button id="pb-zoom" hidden title="Turn the own soundings on and zoom to where nearly all of them are">Show</button></div>
+          <h4 class="sub-h">Add soundings</h4>
+          <div class="wx-row checks"><label title="Add depths to own soundings as they come in from the depth source selected in Settings (Signal K, NMEA 0183 or NMEA 2000): about one a second, checked as tracks are, added a minute at a time. Depth below the transducer plus the transducer depth set in Settings › Vessel"><input id="pb-live" type="checkbox" /> Add soundings live</label>
+            <label title="Take none above this speed (aerated water, planing): 0 for no limit">up to <input id="pb-live-sog" type="number" min="0" max="60" step="1" style="width:4em" /> kn</label></div>
+          <div id="pb-live-state" class="wx-note"></div>
+          <div class="wx-row"><button id="pb-tracks" title="Add the depths logged along the library's tracks (tracks added before are skipped). Spikes (lost bottom, fish, wake) are left out">Add my tracks</button>
+            <button id="pb-import" title="Import a TimeZero PBG file (.tzpbg) or XYZ text (longitude, latitude, height on each line, e.g. exported from TimeZero)">Import PBG / XYZ…</button>
+            <button id="pb-nmea" title="Take the depths from plain NMEA 0183 logs, one or many (Ctrl+A in the file chooser for every file in a folder; one sentence a line, from a logger, a terminal or OpenCPN): each depth placed at the GPS fix, reduced to chart datum with the tide at the time it was logged, and checked as tracks are">From NMEA log…</button>
+            <button id="pb-again" hidden title="Import the same file again: its soundings will count twice">Import again</button>
+            <button id="pb-recheck" hidden title="Check the soundings already here against the world depths off the continental shelf, where no chart has depth areas, and leave out those well off them (a sounder that lost the bottom over deep ocean). New soundings are checked as they come in">Check offshore</button>
+            <span class="grow"></span><button id="pb-del" hidden title="Delete all the own soundings (the tracks and files stay)">✕ All</button></div>
+          <h4 class="sub-h">Share, unload and load</h4>
+          <div class="wx-row"><button id="pb-area" hidden title="Drag a box on the chart and write the own soundings in it to a file, to give another boat (or as XYZ for other software)">Export an area…</button>
+            <button id="pb-unload" hidden title="Write all the own soundings (with what they came from) to a file of their own and clear them here: Load… brings them back as they were">Unload…</button>
+            <button id="pb-load" title="Bring in own soundings from a file: a set unloaded before, an area from another boat, or a library file written with own soundings">Load…</button></div>
+          <h4 class="sub-h">How they look</h4>
+          <div class="wx-row"><label for="pb-palette">Colours</label>
+            <select id="pb-palette" style="min-width:6.5em" title="Rainbow: red shallow to violet deep. Blues: as charts. Night mono and Night bands: grey ramps for the night colours (shallow brightest). Tracks coloured by Depth (own soundings colours) use these colours too"><option value="rainbow">Rainbow</option><option value="blues">Blues</option><option value="mono">Night mono</option><option value="bands">Night bands</option></select>
+            <label title="Reverse the colours: deep takes the shallow end of the palette"><input id="pb-reverse" type="checkbox" /> Reverse</label>
+            <input id="pb-shallow" type="number" min="0" step="1" style="width:5em" title="Shallowest depth of the colour range (m)" /> to
+            <input id="pb-deep" type="number" min="1" step="1" style="width:5em" title="Deepest depth of the colour range (m)" /> m
+            <button id="pb-fit" title="Fit the colour range to the soundings in the chart view">Fit to view</button></div>
+          <div id="pb-range" class="seafilter" title="Drag the pointers: shallow and deep set the colours, the red one a target depth (double-click it to clear)"></div>
+          <div class="wx-row"><label class="grow" for="pb-target" title="A depth of interest: the colours split there (shallow to it over the first half, it to deep over the second) and it gets a bold contour. Empty for none. The red pointer above (and on the card over the chart) sets it too">Target depth</label>
+            <input id="pb-target" type="number" min="0" step="1" style="width:5em" placeholder="none" /> m</div>
+          <div class="wx-row checks"><label><input id="pb-contours" type="checkbox" /> Contours</label><label><input id="pb-shade" type="checkbox" /> Shading</label>
+            <label title="Fill gaps between soundings, from the nearest soundings around them, up to the distance below"><input id="pb-fill" type="checkbox" /> Fill gaps</label></div>
+          <div class="wx-row checks"><label title="When adding tracks or importing files, leave out soundings well off the chart's depth there (more than 10 m and 20 % outside the charted depth bands within about 900 m), and whole runs of a track that are mostly off it: the sounder locked onto fish, a scattering layer or a second echo. They are kept apart, not lost. Afterwards, left-out soundings that your soundings beside them agree with are put back"><input id="pb-check" type="checkbox" /> Check against the chart</label>
+            <label title="Mark the soundings left out (spikes, off the chart) in magenta, at any zoom (the Own soundings layer must be on)"><input id="pb-rejected" type="checkbox" /> Show left out</label></div>
+          <div class="wx-row"><label class="grow" for="pb-fill-m" title="How far from a sounding gaps are filled. Small (a few metres) shows what was sounded; larger joins neighbouring tracks into a surface for reading the ground when zoomed in. Filled areas are an estimate, not soundings">Fill up to</label>
+            <input id="pb-fill-m" type="range" min="0" max="9" step="1" /><span id="pb-fill-v" class="val"></span></div>
+          <details class="sub" id="pb-sources-box" hidden><summary id="pb-sources-sum" title="The files and tracks your own soundings came from">Added from</summary>
+            <ul id="pb-sources" class="data-sets"></ul></details>
+          <div class="wx-row"><span id="pb-note" class="grow wx-note">Your own soundings, reduced to chart datum: each track says what its depths are measured below (the transducer, surface or keel), and the tide comes from LINZ (tables, and harmonic constituents for any year). TimeZero's are already reduced. More than 30 km from a LINZ port they stay below the surface. Kept on this computer only. Not for navigation.</span></div>
         </div>
         <h3>Encrypted charts (S-63)</h3>
         <div id="s63-box">
@@ -937,6 +949,7 @@
       <button type="button" data-view-select="nav" title="Navigation view (F2)">Navigation</button>
       <button type="button" data-view-select="plan" title="Planning view (F3)">Planning</button>
       <button type="button" data-view-select="env" title="Environment view (F6)">Environment</button>
+      <button type="button" data-view-select="lib" title="Library view (F7)">Library</button>
     </div>
     <button id="mob-btn" title="Man overboard: mark the boat's position now, with bearing, distance and time from it until cleared"><span class="mob-ic-slot"></span><span>MOB</span></button>
     <div id="zoom-btns" aria-label="Zoom">
@@ -962,6 +975,7 @@
       <button id="pb-rec" aria-label="Record soundings" title="Record own soundings from the depth sounder (D)"><svg viewBox="0 0 24 24"><path d="M2 6c2.5 1.5 5 1.5 7.5 0s5-1.5 7.5 0"/><path d="M8 9v6M8 18v.5"/><path d="M4 21h8"/><circle class="rec-dot fill" cx="18" cy="16" r="4"/></svg><span class="tb-count"></span></button>
       <button id="pb-tb" class="tb-fish" aria-label="Own soundings" title="Own soundings: show or hide your soundings as a seabed in this view, with the depth range card (on in Planning, off in Navigation to begin with)"><svg viewBox="0 0 24 24"><path d="M2 7c2.5 1.5 5 1.5 7.5 0s5-1.5 7.5 0 3.5 1.5 5 0"/><path d="M2 20l4-5 3 2 4-6 3 3 3-4 3 2v8z" class="fill" opacity=".55"/></svg></button>
       <button id="readout-btn" aria-label="Readout" aria-pressed="false" title="Readout: what the loaded GRIBs say at the cursor, in a small panel over the chart (Q; Shift+Q pins it where the cursor is)"><svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></button>
+      <button id="dock-btn" aria-label="Dock" aria-pressed="false" title="Dock: open the wide panel under the chart at the view shown last (water column, section, compare routings, gates, meteogram, weather on route…), or close it (Shift+D)"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 13.5h17"/><path class="fill" d="M5 15h14v3H5z" opacity=".55"/></svg></button>
       <button id="targets-btn" title="Target list: AIS targets with range, bearing, CPA and TCPA (T)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6"/><circle cx="16" cy="9" r="1.2" fill="currentColor"/></svg></button>
       <button id="clear-track" aria-label="Clear the track trail" title="Clear the trail behind the boat">
         <svg viewBox="0 0 24 24"><path d="M3 18c3-1 4-5 7-6s5 1 7-1" stroke-dasharray="2.2 2.2"/><path d="M15 15l6 6M21 15l-6 6"/></svg></button>
@@ -990,6 +1004,7 @@
           <button type="button" data-view-select="plan" title="Planning view (F3)" aria-label="Planning view"><svg viewBox="0 0 24 24"></svg></button>
           <button type="button" data-view-select="env" title="Environment view (F6)" aria-label="Environment view"><svg viewBox="0 0 24 24"></svg></button>
           <button type="button" data-view-select="inst" title="Instruments view (F4)" aria-label="Instruments view"><svg viewBox="0 0 24 24"></svg></button>
+          <button type="button" data-view-select="lib" title="Library view (F7): the marks in a table beside the chart" aria-label="Library view"><svg viewBox="0 0 24 24"></svg></button>
         </div>
         <select class="sp-disp" aria-label="Chart detail" title="Chart detail (IHO display category). Base: land, depth areas, the safety contour and dangers; not enough to navigate by on its own (S-52), use it briefly to declutter. Standard: the IMO standard display (S-Mode), the minimum for planning and monitoring. All: soundings, other contours, cables, pipelines, names and the rest as well">
           <option value="base">Base</option><option value="standard">Standard</option><option value="all">All</option>
@@ -1106,6 +1121,8 @@
       <button data-act="ebl-del" class="ebl-item" hidden>Delete EBL/VRM</button>
       <button data-act="centre">Centre chart here</button>
       <button data-act="meteogram">Meteogram here</button>
+      <button data-act="wc-here" hidden title="Temperature, salinity and current against depth at this place, in the dock">Water column here</button>
+      <button data-act="sect-from" hidden title="Start a section line here: click along the line, double-click or Enter to finish (Esc cancels)">Section from here…</button>
       <button data-act="readout-open" title="A small window with the GRIB values where the cursor is, changing as the cursor moves (also the Readout button)">GRIB values at cursor</button>
       <button data-act="readout-pin" hidden title="Keep showing the GRIB values for this place as the chart time moves (Shift+Q)">Keep GRIB values for this place</button>
       <button data-act="readout-follow" hidden>Readout beside the cursor</button>
@@ -1224,7 +1241,7 @@
             <div class="wx-row"><label class="grow" title="A button beside MOB and Event that drops anchor, and weighs it when anchored. Without it: right-click the chart, the K key, or Alarms › Anchor watch"><input id="set-anchor-btn" type="checkbox" /> Anchor button beside MOB and Event</label></div>
             <div class="wx-row"><span class="grow">Start-up questions</span><button id="set-welcome" type="button">Show the welcome screen</button></div>
             <h3>Number-key marks</h3>
-            <p class="settings-note">Keys 1 to 0 each drop a mark at the boat in one press, with the symbol, colour and name set here (the time is added to the name). They work in every use, in the Library group "Number-key marks". A key set to none does nothing.</p>
+            <p class="settings-note">Your twenty mark styles, in two sets of ten. They head the Type list wherever a mark's type is chosen (the mark card, the selection's Type…, a section's right-click menu): choosing one gives a mark its symbol and colour. ↺ puts one back to its default. Keys 1 to 0 drop set 1 at the boat in one press, with the symbol, colour and name set here (the time is added to the name). Shift with the key drops it where the mouse is: on the chart, or at the point shown on a section in the dock (right-clicking a section offers them too). They work in every use. They go in the Library's Inbox: one left there for 5 days goes to the Trash, so move the ones to keep into a group. A key set to none does nothing.</p>
             <div id="quickmarks-settings" class="qm-list"></div>
             <h3>Screenshots</h3>
             <div class="wx-row"><span class="grow wx-note" id="shot-dir" title="Where the toolbar's Screenshot button saves its pictures">Not chosen yet: the first screenshot asks</span></div>

@@ -9,6 +9,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ask } from "./ask.js";
+import { dateOf, isoDay } from "./timefmt.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const STREAMS = [
@@ -23,7 +24,7 @@ export function fmtHours(h) {
   if (h < 1) return `${Math.round(h * 60)} min`;
   return h < 48 ? `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")} min` : `${Math.round(h / 24)} days`;
 }
-const fmtDate = (t) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const fmtDate = (t) => dateOf(t);
 const fmtBytes = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`);
 
 export function setupVoyage({ toast = () => {}, openTracks = () => {}, alarms = () => null } = {}) {
@@ -75,7 +76,7 @@ export function setupVoyage({ toast = () => {}, openTracks = () => {}, alarms = 
         note: `"${v.name}" was last recorded ${fmtHours(st.idleHours)} ago (${fmtDate(v.last)}).`,
         fields: [
           { key: "which", label: "Record into", type: "select", value: "new", options: [["new", "A new voyage"], ["carry", `"${v.name}", carried on`]] },
-          { key: "name", label: "New voyage's name", value: `Voyage ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` },
+          { key: "name", label: "New voyage's name", value: `Voyage ${isoDay(new Date())}` },
         ],
         ok: "Record",
       });
@@ -182,7 +183,7 @@ export function setupVoyage({ toast = () => {}, openTracks = () => {}, alarms = 
     else if (a === "toggle") (st.on ? stop() : start());
     else if (a === "new") {
       const r = await ask({ title: "New voyage", note: st.on ? "This voyage ends and recording carries on into the new one." : "Recording starts into the new voyage.",
-        fields: [{ key: "name", label: "Name", value: `Voyage ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` }], ok: "Record" });
+        fields: [{ key: "name", label: "Name", value: `Voyage ${isoDay(new Date())}` }], ok: "Record" });
       if (!r) return;
       try { st = await invoke("voyage_start", { voyage: "new", name: r.name }); } catch (err) { toast(String(err), 5000); return; }
       paint(); refreshList();
@@ -261,7 +262,7 @@ export function setupVoyage({ toast = () => {}, openTracks = () => {}, alarms = 
         note: `TweedPlot was recording "${st.voyage.name}" when it closed, ${fmtHours(st.resumedAfter)} ago.`,
         fields: [
           { key: "which", label: "Record into", type: "select", value: "new", options: [["new", "A new voyage"], ["carry", `"${st.voyage.name}", carried on`], ["stop", "Nothing: stop recording"]] },
-          { key: "name", label: "New voyage's name", value: `Voyage ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` },
+          { key: "name", label: "New voyage's name", value: `Voyage ${isoDay(new Date())}` },
         ],
         ok: "OK", cancel: "",
       });

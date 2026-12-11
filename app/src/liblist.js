@@ -14,6 +14,14 @@
 //     changed: (filtered) => …,             // after every change of items, search or filters
 //   });
 //   list.setItems(items); list.filtered(); list.selected();
+//
+// As a table (the Library view uses the whole window): give columns, and the list is a table
+// with a heading to sort by, rows picked as in the Marks table (click, Ctrl, Shift; double-click
+// does row.click), the details of the one picked under it, and a list down the side to narrow it:
+//     columns: [{ id, label, w: "120px" | "minmax(…)", text: (x) => "…", key?: (x) => sortable,
+//                 sort?: (a, b) => n, num?: true, cell?: (x, el) => … }],
+//     details: (x, el) => …,                // the one picked
+//     side: { title, options: (items) => [{ v, label, n, depth }], test: (x, v) => bool },
 
 import { iconSelect } from "./iconselect.js";
 import { sharedTest, onShared, sharedState, setShared, sharedActive, clearShared, registerList, tabChanged } from "./libfilter.js";
@@ -63,10 +71,11 @@ function byLabel(opts, f) {
 }
 
 export function libList(root, cfg) {
-  const ROW = cfg.rowHeight ?? 42;
+  const TABLE = !!cfg.columns?.length;
+  const ROW = TABLE ? 30 : cfg.rowHeight ?? 42;
   const [one, many] = cfg.noun ?? ["item", "items"];
   const KEY = `racenav.list.${cfg.key}`;
-  let state = { q: "", sort: cfg.sorts?.[0]?.key ?? "", f: {} };
+  let state = { q: "", sort: cfg.sorts?.[0]?.key ?? "", f: {}, col: null, side: null, colW: {} };
   try { Object.assign(state, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { /* storage unavailable */ }
   state.q = ""; // a search isn't kept from one session to the next
   if (cfg.shared) {
@@ -75,7 +84,7 @@ export function libList(root, cfg) {
     state.f = tab;
     if (Object.keys(g).length && !sharedActive()) setShared(g);
   }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ sort: state.sort, f: state.f })); } catch { /* ignore */ } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ sort: state.sort, f: state.f, col: state.col, side: state.side, colW: state.colW })); } catch { /* ignore */ } };
 
   let items = [], shown = [];
   const sel = new Set();
@@ -87,8 +96,21 @@ export function libList(root, cfg) {
     <div class="ll-count"><span class="ll-n grow"></span><button class="ll-all" title="Tick every one listed">Select all</button></div>
     <div class="ll-bar" hidden><span class="ll-sel"></span><span class="ll-acts"></span><button class="ll-none" title="Untick them all">✕</button></div>
     <div class="ll-ask" hidden></div>
-    <div class="ll-scroll"><div class="ll-space"></div></div>`;
+    ${TABLE ? `<div class="ll-grid"><div class="ll-th" role="row"></div><div class="ll-scroll" tabindex="0"><div class="ll-space"></div></div></div>
+    <div class="ll-details"></div><nav class="ll-side"${cfg.side ? "" : " hidden"}></nav>` : `<div class="ll-scroll"><div class="ll-space"></div></div>`}`;
+  root.classList.toggle("ll-table", TABLE);
+  // the columns: their own widths, or the width a column was dragged to (kept with the list)
+  if (!state.colW || typeof state.colW !== "object") state.colW = {};
+  const colW = (c) => (state.colW[c.id] ? `${state.colW[c.id]}px` : c.w ?? "minmax(80px, 1fr)");
+  const leastW = (c) => state.colW[c.id] || Number((/(\d+)px/.exec(c.w ?? "") ?? [])[1]) || 80;
+  function layoutCols() {
+    root.style.setProperty("--ll-cols", cfg.columns.map(colW).join(" "));
+    // the heading and the rows are as wide as the columns' least widths (then scroll sideways)
+    root.style.setProperty("--ll-minw", `${cfg.columns.reduce((n, c) => n + leastW(c), 0)}px`);
+  }
+  if (TABLE) layoutCols();
   const $ = (s) => root.querySelector(s);
+  const sideNav = root.querySelector(".ll-side");
   const search = $(".ll-search"), sortSel = $(".ll-sort"), chips = $(".ll-chips"), scroll = $(".ll-scroll"), space = $(".ll-space");
   // Filters: closed, only the filters in use show (so it's always clear why something isn't
   // listed); open, every filter, the Whole library ones above the tabs too. One state for every
@@ -120,15 +142,26 @@ export function libList(root, cfg) {
     const q = state.q.trim().toLowerCase();
     const fs = (cfg.filters ?? []).filter(active);
     const g = cfg.shared;
-    shown = items.filter((x) => (!q || cfg.search(x, q)) && fs.every((f) => f.test(x, state.f[f.key])) && (!g || sharedTest(x, g)));
+    const sd = cfg.side && state.side != null ? state.side : null;
+    shown = items.filter((x) => (!q || cfg.search(x, q)) && fs.every((f) => f.test(x, state.f[f.key])) && (!g || sharedTest(x, g)) && (sd == null || cfg.side.test(x, sd)));
     const s = cfg.sorts?.find((x) => x.key === state.sort);
-    if (s) shown.sort(s.cmp);
+    const c = TABLE && state.col ? cfg.columns.find((x) => x.id === state.col.id) : null;
+    if (c) {
+      const d = state.col.dir;
+      if (c.sort) shown.sort((a, b) => d * c.sort(a, b));
+      else {
+        const f = c.key ?? ((x) => String(c.text?.(x) ?? "").toLowerCase());
+        const k = new Map(shown.map((x) => [x.id, f(x)]));
+        shown.sort((a, b) => { const x = k.get(a.id), y = k.get(b.id); return d * (x < y ? -1 : x > y ? 1 : 0); });
+      }
+    } else if (s) shown.sort(s.cmp);
     // the selection follows the list: what's no longer listed is let go
     const ids = new Set(shown.map((x) => x.id));
     for (const id of [...sel]) if (!ids.has(id)) sel.delete(id);
     renderChips();
     renderCount();
     renderRows(true);
+    if (TABLE) { renderHead(); renderSide(); renderDetails(); }
     cfg.changed?.(shown);
     tabChanged();
   }
@@ -390,6 +423,23 @@ export function libList(root, cfg) {
       const x = shown[i];
       want.add(x.id);
       let el = drawn.get(x.id);
+      if (!el && TABLE) {
+        el = document.createElement("div");
+        el.className = "ll-row ll-trow";
+        el.dataset.id = x.id;
+        el.setAttribute("role", "row");
+        for (const c of cfg.columns) {
+          const td = document.createElement("div");
+          td.className = `ll-c${c.num ? " num" : ""}`;
+          if (c.cell) c.cell(x, td);
+          else { td.textContent = c.text?.(x) ?? ""; td.title = td.textContent; }
+          el.append(td);
+        }
+        el.onclick = (e) => { if (!e.target.closest("button, input, select, textarea, a")) pickRow(x.id, e); };
+        el.ondblclick = (e) => { if (!e.target.closest("button, input, select, textarea, a")) cfg.row?.click?.(x); };
+        space.append(el);
+        drawn.set(x.id, el);
+      }
       if (!el) {
         el = document.createElement("div");
         el.className = "ll-row";
@@ -413,9 +463,10 @@ export function libList(root, cfg) {
         drawn.set(x.id, el);
       }
       el.style.top = `${i * ROW}px`;
-      el.querySelector(".ll-tick").checked = sel.has(x.id);
+      const tick = el.querySelector(".ll-tick");
+      if (tick) tick.checked = sel.has(x.id);
       el.classList.toggle("picked", sel.has(x.id));
-      cfg.row.update?.(x, el);
+      cfg.row?.update?.(x, el);
     }
     for (const [id, el] of drawn) if (!want.has(id)) { el.remove(); drawn.delete(id); }
   }
@@ -423,10 +474,119 @@ export function libList(root, cfg) {
   scroll.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderRows(); }); });
   new ResizeObserver(() => renderRows()).observe(scroll);
 
+  // ---------- the table: heading, picking rows, the side list, the details ----------
+  let anchorId = null, resizing = false;
+  function renderHead() {
+    const th = $(".ll-th");
+    th.innerHTML = "";
+    for (const c of cfg.columns) {
+      const h = document.createElement("div");
+      h.className = `ll-hc${c.num ? " num" : ""}`;
+      const lab = document.createElement("span");
+      lab.className = "ll-hl";
+      lab.textContent = c.label ?? "";
+      h.append(lab);
+      h.title = c.title ?? (c.label ? `Sort by ${c.label.toLowerCase()} (again: the other way)` : "");
+      if (state.col?.id === c.id) lab.dataset.sort = state.col.dir > 0 ? "▲" : "▼";
+      if (c.text || c.key || c.sort) {
+        h.onclick = () => {
+          if (resizing) return;
+          state.col = { id: c.id, dir: state.col?.id === c.id ? -state.col.dir : c.num ? -1 : 1 };
+          save(); apply();
+        };
+      } else h.classList.add("plain");
+      // the column's right edge: drag to resize it; double-click puts it back
+      const rz = document.createElement("span");
+      rz.className = "lv-rz";
+      rz.title = "Drag to make the column wider or narrower (double-click: back to its own width)";
+      rz.onclick = (e) => e.stopPropagation();
+      rz.onpointerdown = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        rz.setPointerCapture?.(e.pointerId);
+        const x0 = e.clientX, w0 = h.getBoundingClientRect().width;
+        resizing = true;
+        const move = (ev) => { state.colW[c.id] = Math.max(24, Math.round(w0 + ev.clientX - x0)); layoutCols(); };
+        const up = () => { rz.removeEventListener("pointermove", move); save(); setTimeout(() => { resizing = false; }, 0); };
+        rz.addEventListener("pointermove", move);
+        rz.addEventListener("pointerup", up, { once: true });
+      };
+      rz.ondblclick = (e) => { e.stopPropagation(); delete state.colW[c.id]; save(); layoutCols(); };
+      h.append(rz);
+      th.append(h);
+    }
+  }
+  function pickRow(id, e = {}) {
+    if (e.shiftKey && anchorId != null) {
+      const a = shown.findIndex((x) => x.id === anchorId), b = shown.findIndex((x) => x.id === id);
+      if (!(e.ctrlKey || e.metaKey)) sel.clear();
+      if (a >= 0 && b >= 0) for (let i = Math.min(a, b); i <= Math.max(a, b); i++) sel.add(shown[i].id);
+    } else if (e.ctrlKey || e.metaKey) {
+      if (sel.has(id)) sel.delete(id); else sel.add(id);
+      anchorId = id;
+    } else {
+      sel.clear(); sel.add(id);
+      anchorId = id;
+    }
+    renderCount(); renderRows(); renderDetails();
+  }
+  if (TABLE) {
+    scroll.addEventListener("keydown", (e) => {
+      if (!shown.length) return;
+      const i = shown.findIndex((x) => x.id === anchorId);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const j = Math.max(0, Math.min(shown.length - 1, i < 0 ? 0 : i + (e.key === "ArrowDown" ? 1 : -1)));
+        pickRow(shown[j].id, { shiftKey: e.shiftKey });
+        if (!e.shiftKey) anchorId = shown[j].id;
+        const top = j * ROW;
+        if (top < scroll.scrollTop) scroll.scrollTop = top;
+        else if (top + ROW > scroll.scrollTop + scroll.clientHeight) scroll.scrollTop = top + ROW - scroll.clientHeight;
+      } else if (e.key === "Enter" && i >= 0) { e.preventDefault(); cfg.row?.click?.(shown[i]); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); for (const x of shown) sel.add(x.id); renderCount(); renderRows(); renderDetails(); }
+    });
+  }
+  function renderSide() {
+    const nav = sideNav; // (kept: the Library view moves it out of the list, beside the tab's tools)
+    if (!nav || !cfg.side) return;
+    nav.innerHTML = "";
+    if (cfg.side.title) { const h = document.createElement("div"); h.className = "ll-side-title"; h.textContent = cfg.side.title; nav.append(h); }
+    const add = (v, label, n, depth = 0) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ll-side-opt";
+      b.style.setProperty("--depth", depth);
+      b.classList.toggle("on", String(state.side ?? "") === String(v ?? ""));
+      b.innerHTML = `<span class="grow"></span><small></small>`;
+      b.firstChild.textContent = label;
+      b.lastChild.textContent = n != null ? fmtN(n) : "";
+      b.onclick = () => { state.side = v; save(); apply(); };
+      nav.append(b);
+    };
+    add(null, cfg.side.all ?? `All ${many}`, items.length);
+    for (const o of cfg.side.options(items, state.side)) add(o.v, o.label, o.n, o.depth);
+  }
+  let detailsOf = undefined;
+  function renderDetails(force = true) {
+    const box = $(".ll-details");
+    if (!box) return;
+    if (!cfg.details) { box.hidden = true; return; }
+    const it = sel.size === 1 ? shown.find((x) => sel.has(x.id)) : null;
+    if (!force && it === detailsOf) return;
+    detailsOf = it;
+    box.innerHTML = "";
+    if (it) { cfg.details(it, box); return; }
+    const p = document.createElement("p");
+    p.className = "wx-note";
+    p.textContent = sel.size > 1
+      ? `${fmtN(sel.size)} ${many} selected: the buttons above act on them all.`
+      : cfg.detailsHint ?? `Click a ${cfg.noun?.[0] ?? "row"} to see it here (Ctrl and Shift for more than one); double-click to go to it.`;
+    box.append(p);
+  }
+
   search.oninput = () => { state.q = search.value; apply(); };
   if (cfg.shared) onShared(() => apply());
   registerList(cfg.key, { get: () => state.f, set: (f) => { state.f = JSON.parse(JSON.stringify(f ?? {})); save(); apply(); }, active: () => (cfg.filters ?? []).some(active) });
-  sortSel.onchange = () => { state.sort = sortSel.value; save(); apply(); };
+  sortSel.onchange = () => { state.sort = sortSel.value; state.col = null; save(); apply(); };
 
   return {
     setItems(v) { items = v ?? []; apply(); },
@@ -435,7 +595,11 @@ export function libList(root, cfg) {
     redraw: () => renderRows(true),
     filtered: () => shown,
     selected: () => shown.filter((x) => sel.has(x.id)),
-    clearSelection() { sel.clear(); renderCount(); renderRows(); },
+    clearSelection() { sel.clear(); renderCount(); renderRows(); if (TABLE) renderDetails(); },
+    /** Pick one row (the table), as a click does, and scroll to it. */
+    pick(id) { if (!shown.some((x) => x.id === id)) return false; pickRow(id); this.reveal(id); return true; },
+    /** Draw the details again (after something they show changed). */
+    redrawDetails: () => TABLE && renderDetails(),
     /** Tick these (those listed); returns how many are now ticked. */
     select(ids) { const listed = new Set(shown.map((x) => x.id)); for (const id of ids) if (listed.has(id)) sel.add(id); renderCount(); renderRows(); return sel.size; },
     /** Scroll to a row and flash it; true if it's listed (false: the filters hide it). */

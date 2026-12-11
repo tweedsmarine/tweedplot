@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import * as activity from "./activity.js";
 import { listen } from "@tauri-apps/api/event";
 import { onSettled } from "./settle.js";
+import { isoDay } from "./timefmt.js";
 
 const $ = (id) => document.getElementById(id);
 const LDS = "https://data.linz.govt.nz/";
@@ -63,7 +64,7 @@ export function setupData(map, { toast, reloadTiles } = {}) {
     const when = mpi.files.map((f) => f.fetched).filter(Boolean).sort()[0];
     dot("data-mpi-dot", mpi.pieces > 0 ? "ok" : mpi.files.length ? "part" : "");
     $("data-mpi-state").textContent = mpi.files.length
-      ? `${mpi.files.length} sets, ${fmtMB(mpi.files.reduce((a, f) => a + f.bytes, 0))}${when ? `, from ${new Date(when).toLocaleDateString()}` : ""}${mpi.pieces > 0 ? "" : " (being prepared…)"}`
+      ? `${mpi.files.length} sets, ${fmtMB(mpi.files.reduce((a, f) => a + f.bytes, 0))}${when ? `, from ${isoDay(new Date(when))}` : ""}${mpi.pieces > 0 ? "" : " (being prepared…)"}`
       : "not downloaded (NZ only)";
     $("data-mpi").textContent = mpi.files.length ? "Update" : "Download";
     dot("data-linz-dot", status.linz_off ? "" : status.linz_tables > 0 ? "ok" : "");

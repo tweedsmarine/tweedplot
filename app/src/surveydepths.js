@@ -84,6 +84,12 @@ export function setupSurveyDepths(map, { toast } = {}) {
     const bytes = pk.reduce((a, p) => a + (p.bytes || 0), 0);
     $("sd-state").textContent = have ? `${pk.length} package${pk.length === 1 ? "" : "s"}, ${st.surveys} surveys, edition ${editions.join(", ")}, ${fmtMB(bytes)}` : "none (import a package)";
     $("sd-del").hidden = !have;
+    // the list folds away (closed to begin with); its line says how many, and opens on a problem
+    const box = $("sd-list-box");
+    const nProb = (st.problems || []).length;
+    box.hidden = !pk.length && !nProb;
+    $("sd-list-sum").textContent = `${pk.length} package${pk.length === 1 ? "" : "s"}${nProb ? ` · ${nProb} could not be read` : ""}`;
+    if (nProb) box.open = true;
     const ul = $("sd-list");
     ul.innerHTML = "";
     // national first, then the regions by name

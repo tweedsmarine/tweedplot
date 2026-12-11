@@ -137,6 +137,15 @@ impl Library {
             )?;
         }
         let n = tx.execute(&format!("UPDATE {t} SET deleted_at = NULL WHERE deleted_at IS NOT NULL AND id IN (SELECT id FROM pick)"), [])?;
+        if kind == "route" || kind == "mark" {
+            // marks back: their groups (and the folders above) come back with them
+            crate::groups::revive(&tx)?;
+            // a mark back in the Inbox gets its five days again
+            tx.execute(
+                "UPDATE marks SET inbox_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE inbox_at IS NOT NULL AND deleted_at IS NULL AND id IN (SELECT id FROM pick)",
+                [],
+            )?;
+        }
         tx.commit()?;
         Ok(n)
     }

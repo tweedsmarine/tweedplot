@@ -17,6 +17,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createInfoBox } from "./infobox.js";
 import { rhumb, rhumbDestination, fmtBrg, ddm, bowOf } from "./navmath.js";
 import { hoverCursor } from "./hover.js";
+import { stamp, isoStamp } from "./timefmt.js";
 
 export const ANCHOR_GROUP = "Anchorages";
 const ORANGE = "#c45500";
@@ -120,7 +121,7 @@ export function setupAnchor(map, { library, alarms, getBoat, getVessel, getAnten
     const when = new Date();
     const radius = alarms.anchor.defaultRadius();
     const depth = Number.isFinite(v.depth_surface) ? v.depth_surface : Number.isFinite(v.depth) ? v.depth : null;
-    let mark = { name: `Anchor ${when.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`, lat: p[1], lon: p[0], kind: "anchor", group: ANCHOR_GROUP,
+    let mark = { name: `Anchor ${isoStamp(when)}`, lat: p[1], lon: p[0], kind: "anchor", group: ANCHOR_GROUP,
       notes: "", data: { radius_m: radius, dropped: Math.round(when.getTime() / 1000) } };
     if (depth != null) mark.depth = Math.round(depth * 10) / 10;
     try {
@@ -230,7 +231,7 @@ export function setupAnchor(map, { library, alarms, getBoat, getVessel, getAnten
     const b = bow();
     const rel = b ? rhumb(b.pos, [m.lon, m.lat]) : null;
     const opt = (list, v) => list.map(([k, t]) => `<option value="${k}"${String(v ?? "") === k ? " selected" : ""}>${esc(t)}</option>`).join("");
-    const dropped = d.dropped ? new Date(d.dropped * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+    const dropped = d.dropped ? stamp(d.dropped) : "";
     return `<div class="anc-card">
       <p class="anc-state ${watched ? "on" : ""}">${watched ? `<b>Watching</b>: alarm if the boat goes more than ${Math.round(radius)} m from the anchor` : "Not watched: a record of where you anchored"}</p>
       ${watched && b ? `<fieldset><legend>Where the anchor lies</legend>

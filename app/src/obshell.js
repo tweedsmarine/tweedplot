@@ -32,7 +32,8 @@ import "@oicl/openbridge-webcomponents/dist/icons/icon-measure-google.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-radar-electronic-range-and-bearing-proposal.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-media-record.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-depth.js";
-import "@oicl/openbridge-webcomponents/dist/icons/icon-chart-seabed-proposal.js";
+import "@oicl/openbridge-webcomponents/dist/icons/icon-meteorological-information.js";
+import "@oicl/openbridge-webcomponents/dist/icons/icon-chart-spot-soundings-iec.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-table.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-ais-target-activated-iec.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-delete.js";
@@ -53,7 +54,6 @@ const PANES = [
   ["course", "Route", "obi-navigation-route"],
   ["routing", "Weather routing", "obi-monitoring-route"],
   ["fleet", "Targets and fleets", "obi-fleet-proposal"],
-  ["library", "Library", "obi-media-library"],
   ["chart", "Chart", "obi-chart-layers"],
   ["inst", "Data panel and instruments", "obi-dashboard"],
   ["alarms", "Alarms", "obi-alarm-general"],
@@ -63,15 +63,16 @@ const PANES = [
 const VIEWS = [
   ["nav", "Navigation", "obi-own-ship-iec"],
   ["plan", "Planning", "obi-waypoint-edit-iec"],
-  ["env", "Environment", "obi-chart-seabed-proposal"],
+  ["env", "Environment", "obi-meteorological-information"],
   ["inst", "Instruments", "obi-view-gallery-google"],
+  ["lib", "Library", "obi-media-library"],
   ["nmea", "Live data", "obi-table"],
 ];
 // the chart toolbar's buttons and their OpenBridge icons; two icons: the first when the button is on
 const TOOL_ICONS = {
   "sk-state": ["obi-connection-4-bars"], "sk-live": ["obi-media-live", "obi-media-pause"],
   follow: ["obi-center-iec", "obi-center-off-iec"], "ruler-btn": ["obi-measure-google"],
-  "ebl-btn": ["obi-radar-electronic-range-and-bearing-proposal"], "voy-btn": ["obi-media-record"], "pb-rec": ["obi-depth"], "pb-tb": ["obi-chart-seabed-proposal"],
+  "ebl-btn": ["obi-radar-electronic-range-and-bearing-proposal"], "voy-btn": ["obi-media-record"], "pb-rec": ["obi-depth"], "pb-tb": ["obi-chart-spot-soundings-iec"],
   "readout-btn": ["obi-table"], "targets-btn": ["obi-ais-target-activated-iec"], "clear-track": ["obi-delete"], "shot-btn": ["obi-camera"],
   "side-btn": ["obi-panel-right-open"], "work-btn": ["obi-panel-left-open"],
 };
@@ -91,7 +92,7 @@ const TOGGLES = [
   // settings
   "boat-lay-show", "boat-lay-cone-show", "set-rec-all", "set-anchor-btn", "nmea-failover-enabled",
 ];
-const VIEW_NAMES = { nav: "Navigation", plan: "Planning", env: "Environment", inst: "Instruments", nmea: "Live data" };
+const VIEW_NAMES = { nav: "Navigation", plan: "Planning", env: "Environment", inst: "Instruments", lib: "Library", nmea: "Live data" };
 // OpenBridge palettes and TweedPlot's colour modes (Night (red) and (green) are TweedPlot's own: Settings › Display)
 const TO_OBC = { bright: "bright", day: "day", dusk: "dusk", "iho-night": "night", "night-red": "night", "night-green": "night" };
 const FROM_OBC = { bright: "bright", day: "day", dusk: "dusk", night: "iho-night" };
@@ -112,7 +113,7 @@ export function setupOpenBridgeShell() {
   bar.showAppsButton = false;
   bar.showUserButton = false;
   // the workspaces, always one click away: a switch beside the title (it names the view in use)
-  const switcher = VIEWS.slice(0, 4).map(([v, label, icon]) =>
+  const switcher = VIEWS.slice(0, 5).map(([v, label, icon]) =>
     `<button type="button" class="ob-ws" data-view-select="${v}" title="${label}"><${icon} class="ob-ic"></${icon}><span>${label}</span></button>`).join("");
   // the chart detail (Base, Standard, All) beside them: moved out of the data panel, where it took a row
   bar.innerHTML = `<div slot="command-button" class="ob-cmd"><div id="ob-views" role="group" aria-label="Workspace">${switcher}</div>` +

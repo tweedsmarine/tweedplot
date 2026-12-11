@@ -13,6 +13,10 @@
 //! - `imports`: each import (file, when); objects remember theirs, so an import can be undone.
 //! - `trips`: trips (later: set at the start of a trip, everything made in it goes into it).
 //! - `meta`: key/value (schema version, the JSON conversion).
+//! - `groups` (schema 9): folders of marks, as a tree (`parent`); a mark's `group_id` points
+//!   at its folder. Since schema 10 every one is a folder that may hold marks and folders
+//!   (before, folders held groups and groups held marks). `marks.grp` keeps the group's name in step (triggers), so
+//!   anything that writes a group by name (imports, merges, older code) lands in a group.
 //!
 //! Deleting sets `deleted_at` (the Trash; purged after 30 days); every list leaves those out.
 
@@ -22,7 +26,9 @@ use crate::tracks::TrackPoint;
 use crate::Result;
 
 pub const FILE: &str = "library.gpkg";
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 10;
+/// Days a mark stays in the Inbox before it goes to the Trash (unless moved to a group).
+pub const INBOX_DAYS: i64 = 5;
 /// Days a deleted object stays in the Trash.
 pub const TRASH_DAYS: i64 = 30;
 
@@ -104,8 +110,84 @@ fn migrate(c: &Connection) -> Result<()> {
         // a mark's own details as JSON (an anchor's swing radius, bottom type and holding)
         c.execute_batch("BEGIN; ALTER TABLE marks ADD COLUMN data TEXT NOT NULL DEFAULT '{}'; UPDATE meta SET value = '8' WHERE key = 'schema'; COMMIT;")?;
     }
+    if v < 9 {
+        // folders and groups as things of their own (groups.rs); the Inbox for quick marks
+        c.execute_batch(&format!("BEGIN; {GROUPS_SQL} UPDATE meta SET value = '9' WHERE key = 'schema'; COMMIT;"))?;
+    }
+    if v < 10 {
+        // folders and groups become one: folders that hold marks and folders
+        c.execute_batch(&format!("BEGIN; {FOLDERS_SQL} UPDATE meta SET value = '10' WHERE key = 'schema'; COMMIT;"))?;
+    }
     Ok(())
 }
+
+/// Schema 9: the `groups` table, `marks.group_id` and `marks.inbox_at`, one group for each group
+/// name the marks have, the Inbox, and the triggers that keep `marks.grp` and `group_id` in step:
+/// - a mark written with a group name (insert, or the name changed) goes into the group of that
+///   name (a top-level one first), made at the top level if there is none;
+/// - a mark moved to a group by id takes that group's name, and `inbox_at` is set while it is in
+///   the Inbox (the time it went in).
+const GROUPS_SQL: &str = r#"
+    CREATE TABLE groups (
+        id INTEGER PRIMARY KEY, parent INTEGER REFERENCES groups(id) ON DELETE SET NULL,
+        kind TEXT NOT NULL DEFAULT 'group', name TEXT NOT NULL, colour TEXT NOT NULL DEFAULT '',
+        symbol TEXT NOT NULL DEFAULT '', shown INTEGER NOT NULL DEFAULT 1, locked INTEGER NOT NULL DEFAULT 0,
+        notes TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 0, system TEXT NOT NULL DEFAULT '',
+        modified INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER);
+    CREATE INDEX groups_parent ON groups(parent);
+    CREATE INDEX groups_name ON groups(name);
+    ALTER TABLE marks ADD COLUMN group_id INTEGER REFERENCES groups(id) ON DELETE SET NULL;
+    ALTER TABLE marks ADD COLUMN inbox_at INTEGER;
+    CREATE INDEX marks_group ON marks(group_id);
+    -- a group of the marks' own called Inbox would be swept with it: keep it apart
+    UPDATE marks SET grp = 'Inbox (before 2026-12)' WHERE grp = 'Inbox';
+    INSERT INTO groups (kind, name) SELECT 'group', grp FROM marks WHERE grp <> '' GROUP BY grp ORDER BY grp;
+    INSERT INTO groups (kind, name, system) VALUES ('group', 'Inbox', 'inbox');
+    UPDATE marks SET group_id = (SELECT g.id FROM groups g WHERE g.kind = 'group' AND g.name = marks.grp) WHERE grp <> '';
+
+    CREATE TRIGGER marks_group_ins AFTER INSERT ON marks WHEN new.grp <> '' AND new.group_id IS NULL BEGIN
+        INSERT INTO groups (kind, name, modified) SELECT 'group', new.grp, CAST(strftime('%s', 'now') AS INTEGER)
+            WHERE NOT EXISTS (SELECT 1 FROM groups WHERE kind = 'group' AND name = new.grp AND deleted_at IS NULL);
+        UPDATE marks SET group_id = (SELECT id FROM groups WHERE kind = 'group' AND name = new.grp AND deleted_at IS NULL
+            ORDER BY parent IS NOT NULL, id LIMIT 1) WHERE fid = new.fid;
+    END;
+    CREATE TRIGGER marks_group_name AFTER UPDATE OF grp ON marks
+        WHEN new.grp IS NOT old.grp AND new.group_id IS old.group_id
+         AND coalesce((SELECT name FROM groups WHERE id = new.group_id), '') <> new.grp BEGIN
+        INSERT INTO groups (kind, name, modified) SELECT 'group', new.grp, CAST(strftime('%s', 'now') AS INTEGER)
+            WHERE new.grp <> '' AND NOT EXISTS (SELECT 1 FROM groups WHERE kind = 'group' AND name = new.grp AND deleted_at IS NULL);
+        UPDATE marks SET group_id = (SELECT id FROM groups WHERE kind = 'group' AND name = new.grp AND deleted_at IS NULL
+            ORDER BY parent IS NOT NULL, id LIMIT 1) WHERE fid = new.fid;
+    END;
+    CREATE TRIGGER marks_group_id AFTER UPDATE OF group_id ON marks WHEN new.group_id IS NOT old.group_id BEGIN
+        UPDATE marks SET grp = coalesce((SELECT name FROM groups WHERE id = new.group_id), ''),
+            inbox_at = CASE WHEN (SELECT system FROM groups WHERE id = new.group_id) = 'inbox'
+                            THEN coalesce(old.inbox_at, CAST(strftime('%s', 'now') AS INTEGER)) END
+            WHERE fid = new.fid;
+    END;
+"#;
+
+/// Schema 10: every group is a folder (`kind` 'folder'); a mark written with a folder's name goes
+/// into the folder of that name (a top-level one first), made at the top level if there is none.
+const FOLDERS_SQL: &str = r#"
+    UPDATE groups SET kind = 'folder';
+    DROP TRIGGER marks_group_ins;
+    DROP TRIGGER marks_group_name;
+    CREATE TRIGGER marks_group_ins AFTER INSERT ON marks WHEN new.grp <> '' AND new.group_id IS NULL BEGIN
+        INSERT INTO groups (kind, name, modified) SELECT 'folder', new.grp, CAST(strftime('%s', 'now') AS INTEGER)
+            WHERE NOT EXISTS (SELECT 1 FROM groups WHERE name = new.grp AND deleted_at IS NULL);
+        UPDATE marks SET group_id = (SELECT id FROM groups WHERE name = new.grp AND deleted_at IS NULL
+            ORDER BY parent IS NOT NULL, id LIMIT 1) WHERE fid = new.fid;
+    END;
+    CREATE TRIGGER marks_group_name AFTER UPDATE OF grp ON marks
+        WHEN new.grp IS NOT old.grp AND new.group_id IS old.group_id
+         AND coalesce((SELECT name FROM groups WHERE id = new.group_id), '') <> new.grp BEGIN
+        INSERT INTO groups (kind, name, modified) SELECT 'folder', new.grp, CAST(strftime('%s', 'now') AS INTEGER)
+            WHERE new.grp <> '' AND NOT EXISTS (SELECT 1 FROM groups WHERE name = new.grp AND deleted_at IS NULL);
+        UPDATE marks SET group_id = (SELECT id FROM groups WHERE name = new.grp AND deleted_at IS NULL
+            ORDER BY parent IS NOT NULL, id LIMIT 1) WHERE fid = new.fid;
+    END;
+"#;
 
 fn create(c: &Connection) -> Result<()> {
     let have: i64 = c.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'meta'", [], |r| r.get(0))?;

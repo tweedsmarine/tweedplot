@@ -13,6 +13,7 @@ const SUMMARY = {
   "Chart display": () => sel("set-dispcat"),
   "Own ship": () => `heading line ${line("set-hdg-line", "set-hdg-len")} · COG line ${line("set-cog-line", "set-cog-len")}`,
   Use: () => sel("set-use"),
+  "Own soundings": () => val("pb-state")?.textContent ?? "",
 };
 
 // drawers where "n on" says something useful (lists of switches)

@@ -4,8 +4,9 @@
 //
 //   const v = await ask({ title, note, fields: [{ key, label, type: "password" | "text" | "checkbox" | "select", value, options: [[value, label]], disabled }], ok: "Unlock", check: (v) => "error" | "" });
 //   // v: { key: value } or null (cancelled)
+//   buttons: [{ label, value }]: more answers beside OK; v then has button: value (fields as given)
 
-export function ask({ title, note = "", fields = [], ok = "OK", cancel = "Cancel", check = () => "" }) {
+export function ask({ title, note = "", fields = [], ok = "OK", cancel = "Cancel", check = () => "", buttons = [] }) {
   return new Promise((resolve) => {
     const back = document.createElement("div");
     back.className = "ask-back";
@@ -51,6 +52,14 @@ export function ask({ title, note = "", fields = [], ok = "OK", cancel = "Cancel
     const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(null); } };
     document.addEventListener("keydown", esc, true);
     box.querySelector(".ask-cancel").onclick = () => done(null);
+    for (const b of buttons) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = b.label;
+      if (b.title) btn.title = b.title;
+      btn.onclick = () => done({ ...values(), button: b.value });
+      box.querySelector('button[type="submit"]').before(btn);
+    }
     box.onsubmit = (e) => {
       e.preventDefault();
       const v = values();

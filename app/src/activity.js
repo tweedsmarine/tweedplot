@@ -15,6 +15,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { stampMs } from "./timefmt.js";
 
 /* global __BUILD__ */
 const BUILD = typeof __BUILD__ === "string" ? __BUILD__ : "dev";
@@ -46,7 +47,10 @@ function movable(el) {
     if (!pos) { Object.assign(el.style, { left: "", top: "", right: "", bottom: "" }); return; }
     const w = window.innerWidth, h = window.innerHeight, r = el.getBoundingClientRect();
     // kept over the chart: never over the data panel, the rail or a drawer (it hid the view buttons)
-    const m = document.getElementById("map")?.getBoundingClientRect();
+    // (the Library's own window has no chart: anywhere in the window)
+    const libOnly = document.documentElement.classList.contains("lib-only");
+    const mr = libOnly ? null : document.getElementById("map")?.getBoundingClientRect();
+    const m = mr && mr.width > r.width ? mr : null;
     const lo = m ? m.left : 0, hi = m ? Math.max(lo, m.right - r.width) : Math.max(0, w - r.width);
     const x = Math.min(Math.max(lo, pos.x * w), hi), y = Math.min(Math.max(0, pos.y * h), Math.max(0, h - Math.max(60, r.height)));
     Object.assign(el.style, { left: `${x}px`, top: `${y}px`, right: "auto", bottom: "auto" });
@@ -91,13 +95,13 @@ function log(entry) {
 export function supportText(entries = recent.slice(-1)) {
   const head = [`TweedPlot ${version} (build ${BUILD})`, `${navigator.userAgent}`, new Date().toString(), ""];
   const body = entries.flatMap((e) => [
-    `${new Date(e.at).toLocaleString()}  ${e.ok === false ? "FAILED: " : ""}${e.title}`,
+    `${stampMs(e.at)}  ${e.ok === false ? "FAILED: " : ""}${e.title}`,
     ...(e.params ? [`  ${e.params}`] : []),
     ...(e.result ? [`  ${e.result}`] : []),
     ...(e.details || []).map((d) => `  - ${d}`),
     "",
   ]);
-  const before = recent.slice(-12, -entries.length || undefined).map((e) => `${new Date(e.at).toLocaleTimeString()}  ${e.ok === false ? "FAILED " : ""}${e.title}${e.result ? `: ${e.result}` : ""}`);
+  const before = recent.slice(-12, -entries.length || undefined).map((e) => `${stampMs(e.at)}  ${e.ok === false ? "FAILED " : ""}${e.title}${e.result ? `: ${e.result}` : ""}`);
   return [...head, ...body, ...(before.length ? ["Earlier:", ...before] : [])].join("\n");
 }
 

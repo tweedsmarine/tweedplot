@@ -1,4 +1,4 @@
-// Planning and Environment return to Navigation after a time without input: a safety feature, so the
+// Planning, Environment and Library return to Navigation after a time without input: a safety feature, so the
 // screen left on a planning chart comes back to the vessel. It only applies while `active()` says a
 // live position is arriving (at the desk there is nothing to return for), and `warnMs` before the
 // switch `onWarn(secondsLeft)` is called each second so a notice can be shown; any input cancels it.
@@ -19,7 +19,7 @@ export function createPlanningIdle({ now, schedule, cancel, currentView, timeout
   function check() {
     stop();
     const minutes = timeoutMinutes();
-    if (!["plan", "env"].includes(currentView()) || !minutes) { endWarning(); return; }
+    if (!["plan", "env", "lib"].includes(currentView()) || !minutes) { endWarning(); return; }
     // no live position: stay, and look again (the position may start arriving)
     if (!active()) { endWarning(); timer = schedule(check, recheckMs); return; }
     const total = minutes * 60000, idle = now() - lastInput;

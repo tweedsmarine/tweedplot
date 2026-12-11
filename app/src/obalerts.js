@@ -11,11 +11,12 @@ import "@oicl/openbridge-webcomponents/dist/components/alert-menu-item/alert-men
 import "@oicl/openbridge-webcomponents/dist/components/alert-icon/alert-icon.js";
 import "@oicl/openbridge-webcomponents/dist/icons/icon-alert-settings.js";
 import "@oicl/openbridge-webcomponents/dist/components/topbar-message-item/topbar-message-item.js";
+import { stampMs } from "./timefmt.js";
 
 const TYPE = { alarm: "alarm", warn: "warning", caution: "caution" };
 const RANK = { alarm: 0, warn: 1, caution: 2 };
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const hhmm = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const hhmm = (t) => stampMs(t);
 const icon = (a, slot) =>
   `<obc-alert-icon slot="${slot}" alerttype="${TYPE[a.level] ?? "warning"}" ${a.acked ? "acknowledged" : ""} active></obc-alert-icon>`;
 

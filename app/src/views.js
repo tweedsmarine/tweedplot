@@ -7,7 +7,7 @@
 // `racenav-view` fires on window with detail { id, chrome } when the view or its
 // tools change; modules that need to re-lay themselves out listen for it.
 // Each window has its own view (and tools/chart choices), so any window can show any view.
-import { own, PRIMARY, LABEL, startView } from "./role.js";
+import { own, PRIMARY, LABEL, startView, LIB_ONLY } from "./role.js";
 import { patchWindow } from "./windowstate.js";
 import { createPlanningIdle } from "./planning-idle.js";
 
@@ -31,11 +31,18 @@ export const VIEWS = [
     icon: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4"/><path d="M12 5v2M5 13h2M17 13h2"/>',
   },
   {
+    // the library's marks in a table beside the chart (libview.js); also in a monitor window
+    id: "lib", name: "Library", tools: true, map: true,
+    icon: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9h16M9 9v11M11.5 12.5h6M11.5 16h6"/>',
+  },
+  {
     id: "nmea", name: "Live data", tools: false, map: false,
     icon: '<path d="M3 12h3l2.2-6 4.2 12 2.2-6H21"/><path d="M4 5h2M18 19h2"/>',
   },
 ];
 export const OPERATIONAL_VIEWS = VIEWS.filter((v) => v.id !== "nmea");
+/** The views that go back to Navigation after a time without input (while live data arrives). */
+export const IDLE_VIEWS = ["plan", "env", "lib"];
 
 const $ = (id) => document.getElementById(id);
 
@@ -52,7 +59,7 @@ export function setupViews(map, { onPlanningTimeout = () => {}, livePosition = (
   const toolsOn = () => true;
   const mapOn = (id) => s.map?.[id] ?? def(id).map;
   const chartPositions = new Map();
-  const chartViews = new Set(["nav", "plan", "env"]);
+  const chartViews = new Set(["nav", "plan", "env", "lib"]);
 
   function apply() {
     const v = def(s.current);
@@ -63,7 +70,7 @@ export function setupViews(map, { onPlanningTimeout = () => {}, livePosition = (
     document.documentElement.dataset.view = v.id;
     const vb = $("view-btn");
     vb.querySelector("svg").innerHTML = v.icon;
-    vb.title = `View: ${v.name}. Click to choose a view or show or hide its chart (F2, F3, F4)`;
+    vb.title = `View: ${v.name}. Click to choose a view or show or hide its chart (F2, F3, F4, F6, F7)`;
     vb.setAttribute("aria-label", `View: ${v.name}`);
     for (const button of document.querySelectorAll("[data-view-select]")) {
       const current = button.dataset.viewSelect === v.id;
@@ -119,6 +126,7 @@ export function setupViews(map, { onPlanningTimeout = () => {}, livePosition = (
     back() { api.set(previous === s.current ? "nav" : previous); },
     set(id) {
       if (!def(id) || id === s.current) return;
+      if (LIB_ONLY && id !== "lib") return; // the Library's own window shows the Library only
       if (chartViews.has(s.current) || chartViews.has(id)) map.stop();
       if (chartViews.has(s.current)) {
         const { lng, lat } = map.getCenter();
@@ -149,14 +157,14 @@ export function setupViews(map, { onPlanningTimeout = () => {}, livePosition = (
   timeoutSelect.value = String(timeout);
   const idle = createPlanningIdle({
     now: () => Date.now(), schedule: (fn, delay) => setTimeout(fn, delay), cancel: clearTimeout,
-    currentView: () => s.current, timeoutMinutes: () => timeout,
+    currentView: () => (LIB_ONLY ? "lib-window" : s.current), timeoutMinutes: () => timeout,
     onTimeout: () => { const previousView = s.current; api.set("nav"); onPlanningTimeout(previousView); },
     // only while a live position is arriving: at the desk there is nothing to return for
     active: () => { try { return !!livePosition(); } catch { return false; } },
     // a notice for the last 30 seconds; any input (or Stay) cancels it
     warnMs: 30000,
     onWarn: (seconds) => {
-      const name = s.current === "env" ? "Environment" : "Planning";
+      const name = { env: "Environment", lib: "Library" }[s.current] ?? "Planning";
       notice.querySelector("span").textContent = `No input: returning to Navigation in ${seconds} s`;
       notice.querySelector("button").textContent = `Stay in ${name}`;
       notice.hidden = false;
@@ -172,9 +180,9 @@ export function setupViews(map, { onPlanningTimeout = () => {}, livePosition = (
   });
   for (const type of ["pointerdown", "pointermove", "wheel", "keydown", "touchstart"]) {
     window.addEventListener(type, (event) => {
-      if (!event.isTrusted || !["plan", "env"].includes(s.current)) return;
+      if (!event.isTrusted || LIB_ONLY || !IDLE_VIEWS.includes(s.current)) return;
       idle.check();
-      if (["plan", "env"].includes(s.current)) idle.activity();
+      if (IDLE_VIEWS.includes(s.current)) idle.activity();
     }, { passive: true, capture: true });
   }
   document.addEventListener("visibilitychange", idle.check);

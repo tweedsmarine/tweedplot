@@ -22,6 +22,7 @@ export const KEYS = [
   { group: "Views", keys: "F3", label: "Planning view", run: (c) => c.views.set("plan") },
   { group: "Views", keys: "F4", label: "Instruments view", run: (c) => c.views.set("inst") },
   { group: "Views", keys: "F6", label: "Environment view", run: (c) => c.views.set("env") },
+  { group: "Views", keys: "F7", label: "Library view: the marks in a table beside the chart", run: (c) => c.views.set("lib") },
   { group: "Views", keys: "O", label: "Show the data panel beside the chart, or hide it to a line under the chart", btn: "side-btn", run: click("side-btn") },
   { group: "Views", keys: "Esc", label: "In the Instruments or Live data view: back to the view you came from", own: true },
   { group: "Views", keys: "F11", label: "Full screen", own: true },
@@ -29,7 +30,7 @@ export const KEYS = [
   { group: "Drawers (the same key again closes it)", keys: "W", label: "Weather and tides", pane: "weather" },
   { group: "Drawers (the same key again closes it)", keys: "R", label: "Route", pane: "course" },
   { group: "Drawers (the same key again closes it)", keys: "G", label: "Weather routing", pane: "routing" },
-  { group: "Drawers (the same key again closes it)", keys: "L", label: "Library", pane: "library" },
+  { group: "Drawers (the same key again closes it)", keys: "L", label: "Library view (as F7)", pane: "library" },
   { group: "Drawers (the same key again closes it)", keys: "C", label: "Chart", pane: "chart" },
   { group: "Drawers (the same key again closes it)", keys: "I", label: "Data panel and instruments", pane: "inst" },
   { group: "Drawers (the same key again closes it)", keys: "A", label: "Alarms", pane: "alarms" },
@@ -48,6 +49,7 @@ export const KEYS = [
   { group: "Chart", keys: "T", label: "Target list", btn: "targets-btn", run: click("targets-btn") },
   { group: "Chart", keys: "Q", label: "Readout of the GRIBs at the cursor on or off", btn: "readout-btn", map: true, run: click("readout-btn") },
   { group: "Chart", keys: "Shift+Q", label: "Pin the readout where the cursor is (again: follow the cursor)", map: true, run: (c) => c.readoutPin?.() },
+  { group: "Chart", keys: "Shift+D", label: "Dock on or off (opens at the view shown last)", btn: "dock-btn", run: click("dock-btn") },
   { group: "Chart", keys: "N", label: "Colours: day, dusk, night (IHO), night red, night green", btn: "palette-btn", run: click("palette-btn") },
   { group: "Chart", keys: "Space", label: "Live or paused", btn: "sk-live", run: click("sk-live") },
 
@@ -60,7 +62,8 @@ export const KEYS = [
   { group: "Marks and library", keys: "D", label: "Record own soundings on or off", btn: "pb-rec", map: true, run: click("pb-rec") },
   { group: "Marks and library", keys: "K", label: "Drop anchor, or weigh it when anchored (press twice)", btn: "anchor-btn", map: true, run: click("anchor-btn") },
   { group: "Marks and library", keys: "E", label: "Event mark at the boat (no alarm)", btn: "drop-btn", run: click("drop-btn") },
-  { group: "Marks and library", keys: "1 … 0", label: "Drop the mark set for that key (Settings › Display › Number-key marks)", own: true },
+  { group: "Marks and library", keys: "1 … 0", label: "Drop the quick mark set for that key at the boat (Settings › Display › Number-key marks)", own: true },
+  { group: "Marks and library", keys: "Shift+1 … 0", label: "Drop that quick mark where the mouse is: on the chart, or at the point shown on a section", own: true },
   { group: "Marks and library", keys: "Ctrl+F", label: "Find in the library", run: (c) => c.findInLibrary() },
 
   { group: "Safety", keys: "Ctrl+M", label: "Man overboard", btn: "mob-btn", run: click("mob-btn") },
@@ -137,10 +140,11 @@ export function setupKeys(map, ctx) {
     }
 
     // 1 to 0 (top row or keypad): the number-key marks (quickmarks.js), in every view and use
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^(Digit|Numpad)\d$/.test(e.code) && c.quickMark) {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && /^(Digit|Numpad)\d$/.test(e.code) && c.quickMark) {
       if (typing || busy()) return;
       e.preventDefault();
-      c.quickMark(e);
+      // with Shift: where the mouse is (the chart, or a section in the dock) rather than at the boat
+      if (e.shiftKey) c.quickMarkAt?.(e); else c.quickMark(e);
       return;
     }
 

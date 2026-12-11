@@ -8,6 +8,7 @@ import { listen } from "@tauri-apps/api/event";
 import { createInfoBox } from "./infobox.js";
 import { distNm, bearing } from "./instruments.js";
 import { hoverCursor } from "./hover.js";
+import { stampMs } from "./timefmt.js";
 
 const EMPTY = { type: "FeatureCollection", features: [] };
 const LEVEL = { distress: "alarm", urgency: "warn", safety: "caution" };
@@ -32,7 +33,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const KIND = (c) => c.priority === "distress"
   ? { alert: "Distress alert", relay: "Distress relay", acknowledgement: "Distress acknowledgement" }[c.kind] ?? "Distress"
   : c.priority === "urgency" ? "Urgency call (all ships)" : "Safety call (all ships)";
-const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const clock = (ms) => stampMs(ms);
 const ago = (ms) => { const s = Math.round((Date.now() - ms) / 1000); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${(s / 3600).toFixed(1)} h ago`; };
 
 /** The info box's rows for a caller's latest call and the calls heard from it (exported for tests). */

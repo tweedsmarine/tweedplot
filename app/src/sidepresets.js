@@ -10,7 +10,7 @@
 // The own-ship block (top), the MOB section and the alerts (bottom) are not in the list: they
 // are always there.
 
-export const PANEL_VIEWS = ["nav", "plan", "env"];
+export const PANEL_VIEWS = ["nav", "plan", "env", "lib"]; // Library: the Navigation readings
 export const USES = ["cruise", "fish", "race"];
 
 /** The fixed own-ship block, in S-Mode's order (MSC.1/Circ.1609 App. 3), plus depth. */

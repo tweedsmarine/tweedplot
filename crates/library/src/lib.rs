@@ -17,6 +17,8 @@ use serde_json::Value;
 mod density;
 mod events;
 pub mod formats;
+mod groups;
+pub use groups::Group;
 mod gpx;
 mod manage;
 mod trips;
@@ -68,8 +70,15 @@ pub struct Mark {
     /// "isolated", "safewater", "special".
     pub kind: String,
     pub notes: String,
-    /// Groups marks, e.g. "Coastal Classic 2026" or "RNZYS".
+    /// Groups marks, e.g. "Coastal Classic 2026" or "RNZYS": the group's name (kept in step
+    /// with `group_id`). Saving with a name and no `group_id` puts it in the group of that name.
     pub group: String,
+    /// The group it is in (groups.rs). Saving with one moves it there, whatever `group` says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<i64>,
+    /// When it went into the Inbox (Unix seconds); None outside it. Read only: set by the library.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inbox_at: Option<i64>,
     /// When above 0: the router keeps this far off (NM), unless the mark is on the course.
     pub barrier_nm: f64,
     /// Unix seconds.
@@ -123,6 +132,8 @@ impl Default for Mark {
             kind: "mark".into(),
             notes: String::new(),
             group: String::new(),
+            group_id: None,
+            inbox_at: None,
             barrier_nm: 0.0,
             modified: 0,
             created: 0,
@@ -295,6 +306,9 @@ fn mark_row(r: &rusqlite::Row) -> rusqlite::Result<Mark> {
         sog: r.get(15)?,
         tags: r.get(16)?,
         data: serde_json::from_str(&r.get::<_, String>(17)?).unwrap_or(serde_json::Value::Null),
+        // only this library's own lists ask for it (an older file shown alongside has none)
+        group_id: r.get::<_, Option<i64>>(18).unwrap_or(None),
+        inbox_at: r.get::<_, Option<i64>>(19).unwrap_or(None),
     })
 }
 
@@ -440,6 +454,15 @@ impl Library {
         for t in ["marks", "routes", "routings", "barriers", "tracks", "trips", "events"] {
             c.execute(&format!("DELETE FROM {t} WHERE deleted_at IS NOT NULL AND deleted_at < ?1"), [old])?;
         }
+        // groups deleted a month ago, once nothing points at them any more
+        c.execute(
+            "DELETE FROM groups WHERE deleted_at IS NOT NULL AND deleted_at < ?1
+               AND id NOT IN (SELECT group_id FROM marks WHERE group_id IS NOT NULL)
+               AND id NOT IN (SELECT parent FROM groups WHERE parent IS NOT NULL)",
+            [old],
+        )?;
+        // quick marks left in the Inbox too long go to the Trash
+        groups::sweep(&c, now())?;
         if store::meta(&c, "marks_reviewed")?.is_none() {
             review_marks(&c)?;
         }
@@ -473,7 +496,7 @@ impl Library {
 
     pub fn marks(&self) -> Result<Vec<Mark>> {
         let c = self.db();
-        let mut q = c.prepare_cached(&format!("SELECT {MARK_COLS} FROM marks WHERE deleted_at IS NULL ORDER BY fid"))?;
+        let mut q = c.prepare_cached(&format!("SELECT {MARK_COLS}, group_id, inbox_at FROM marks WHERE deleted_at IS NULL ORDER BY fid"))?;
         let v = q.query_map([], mark_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)
     }
@@ -483,7 +506,7 @@ impl Library {
     pub fn marks_in(&self, west: f64, south: f64, east: f64, north: f64) -> Result<Vec<Mark>> {
         let c = self.db();
         let mut q = c.prepare_cached(&format!(
-            "SELECT {MARK_COLS} FROM marks WHERE deleted_at IS NULL AND fid IN
+            "SELECT {MARK_COLS}, group_id, inbox_at FROM marks WHERE deleted_at IS NULL AND fid IN
              (SELECT fid FROM marks_rtree WHERE minx >= ?1 AND maxx <= ?3 AND miny >= ?2 AND maxy <= ?4) ORDER BY fid"
         ))?;
         let spans: Vec<(f64, f64)> = if east >= west { vec![(west, east)] } else { vec![(west, 180.0), (-180.0, east)] };
@@ -505,6 +528,16 @@ impl Library {
             m.id = new_id("m");
         }
         insert_mark(&c, &m, None)?;
+        if let Some(g) = m.group_id {
+            // by id: that group (the triggers give it the group's name)
+            c.execute(
+                "UPDATE marks SET group_id = ?2 WHERE id = ?1 AND group_id IS NOT ?2 AND EXISTS (SELECT 1 FROM groups WHERE id = ?2 AND deleted_at IS NULL)",
+                params![m.id, g],
+            )?;
+        }
+        let (grp, gid): (String, Option<i64>) = c.query_row("SELECT grp, group_id FROM marks WHERE id = ?1", [&m.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        m.group = grp;
+        m.group_id = gid;
         Ok(m)
     }
 
@@ -1508,6 +1541,8 @@ impl Library {
                 kind: if w.sym.to_ascii_lowercase().contains("buoy") { "mark".into() } else { "waypoint".into() },
                 notes: w.desc.clone(),
                 group: if w.group.is_empty() { group.to_string() } else { w.group.clone() },
+                group_id: None,
+                inbox_at: None,
                 barrier_nm: 0.0,
                 modified: stamp,
                 created: w.time.unwrap_or(0),

@@ -6,12 +6,14 @@
 
 import { placing } from "./modes.js";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import * as activity from "./activity.js";
 import { addMarkLayers, plainLibrary } from "./library.js";
 import { sharedTest, sharedActive, onShared } from "./libfilter.js";
 import { markInTrip, trackInTrip } from "./tripstore.js";
 import { infoBox } from "./infobox.js";
 import { hoverCursor } from "./hover.js";
+import { stamp } from "./timefmt.js";
 
 const KEY = "racenav.overlays";
 const COLOURS = ["#8e44ad", "#16a085", "#d35400", "#2c3e50", "#c2185b", "#7f8c00"];
@@ -80,7 +82,7 @@ export function setupOverlays(map, { library }) {
     if (!m) return;
     const rows = [["Library", `${o.name} (alongside, read-only)`]];
     if (m.group) rows.push(["Group", m.group]);
-    rows.push(["Made", m.date_unknown ? "date unknown" : m.created ? new Date(m.created * 1000).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–"]);
+    rows.push(["Made", m.date_unknown ? "date unknown" : m.created ? stamp(m.created) : "–"]);
     if (m.depth != null) rows.push(["Depth", `${m.depth.toFixed(1)} m`]);
     if (m.temp != null) rows.push(["Sea temperature", `${m.temp.toFixed(1)} °C`]);
     if (m.notes) rows.push(["Notes", m.notes]);
@@ -126,6 +128,9 @@ export function setupOverlays(map, { library }) {
     await invoke("overlay_remove", { path: o.path }).catch(() => {});
     save(); render(); draw();
   }
+
+  // a library unloaded (Library menu › Unload a library…) is no longer shown alongside
+  listen("library-unloaded", (e) => { const o = list.find((x) => x.path === e.payload); if (o) remove(o); }).catch(() => {});
 
   // ---------- Library > Libraries alongside ----------
   function render() {

@@ -8,6 +8,9 @@ import { listen } from "@tauri-apps/api/event";
 import * as activity from "./activity.js";
 import { floatDrag } from "./floatdrag.js";
 import { askDepthRef, setDepthRef } from "./depthref.js";
+import { stamp, dateOf, isoDay } from "./timefmt.js";
+import { ask } from "./ask.js";
+import { dragBox } from "./dragbox.js";
 
 const $ = (id) => document.getElementById(id);
 const SHOW = "racenav.pbathy.show"; // before 30 Oct 2026: one setting for every view
@@ -79,7 +82,7 @@ export function pbathyAt(lon, lat, show) {
       if (s && s.z < 0 && visible()) {
         const src = Object.entries(SRC).filter(([b]) => s.src & +b).map(([, n]) => n).join("+");
         const spread = s.n > 1 && s.spread >= 0.05 ? ` ±${s.spread.toFixed(1)}` : "";
-        const when = s.newest ? `, ${new Date(s.newest * 1000).toLocaleDateString()}` : "";
+        const when = s.newest ? `, ${dateOf(s.newest)}` : "";
         const away = s.off_m >= 3 ? `, ${Math.round(s.off_m)} m away` : "";
         parts.push(`${(-s.z).toFixed(1)} m${spread} (${src}, ${s.n}×${when}${away})`);
       }
@@ -88,7 +91,7 @@ export function pbathyAt(lon, lat, show) {
         const l = await invoke("pbathy_left_at", { lon: lo, lat: la, radiusM }).catch(() => null);
         if (l) {
           const why = (l.src & 80) === 80 ? "second echo (about twice the depth)" : Object.entries(WHY).filter(([b]) => l.src & +b).map(([, n]) => n).join(", ") || "off the chart";
-          const when = l.newest ? `, ${new Date(l.newest * 1000).toLocaleDateString()}` : "";
+          const when = l.newest ? `, ${dateOf(l.newest)}` : "";
           const away = l.off_m >= 3 ? `, ${Math.round(l.off_m)} m away` : "";
           parts.push(`left out: ${(-l.z).toFixed(1)} m, ${why}${when}${away}`);
         }
@@ -131,6 +134,7 @@ export function setupPbathy(map, { ui } = {}) {
     $("pb-rejected").checked = !!style.rejected;
     $("pb-target").value = style.target == null ? "" : Math.round(style.target);
     card.draw();
+    panelRange?.draw();
   };
   async function applyStyle() {
     current = style;
@@ -146,6 +150,7 @@ export function setupPbathy(map, { ui } = {}) {
     const tg = tv === "" ? null : Math.min(dp - 0.5, Math.max(sh + 0.5, +tv));
     style = { ...style, palette: $("pb-palette").value, reverse: $("pb-reverse").checked, shallow: sh, deep: dp, target: tg, contours: $("pb-contours").checked, shade: $("pb-shade").checked, fill: $("pb-fill").checked, fill_m: FILL_STEPS[+$("pb-fill-m").value] ?? 4, rejected: $("pb-rejected").checked };
     card.draw();
+    panelRange?.draw();
     $("pb-fill-v").textContent = `${style.fill_m} m`;
     $("pb-fill-m").disabled = !style.fill;
     applyStyle();
@@ -196,6 +201,8 @@ export function setupPbathy(map, { ui } = {}) {
     $("pb-zoom").hidden = !i.bounds;
     $("pb-del").hidden = !(i.cells > 0);
     $("pb-recheck").hidden = !(i.cells > 0);
+    $("pb-area").hidden = !(i.cells > 0);
+    $("pb-unload").hidden = !(i.cells > 0);
     // what they came from: one line counting each kind, the full list (newest first) folded away
     const box = $("pb-sources-box");
     box.hidden = !i.sources.length;
@@ -211,7 +218,7 @@ export function setupPbathy(map, { ui } = {}) {
     if (box.open) {
       for (const s of [...i.sources].sort((a, b) => b.added - a.added)) {
         const li = document.createElement("li");
-        li.textContent = `${s.kind}: ${s.name} · ${fmt(s.soundings)} soundings${s.rejected ? ` (${fmt(s.rejected)} left out)` : ""} · ${new Date(s.added * 1000).toLocaleDateString()}`;
+        li.textContent = `${s.kind}: ${s.name} · ${fmt(s.soundings)} soundings${s.rejected ? ` (${fmt(s.rejected)} left out)` : ""} · ${stamp(s.added)}`;
         ul.append(li);
       }
     }
@@ -225,11 +232,11 @@ export function setupPbathy(map, { ui } = {}) {
 
   const startJob = (title) => {
     job = activity.start(title, { cancel: () => invoke("pbathy_cancel").catch(() => {}) });
-    for (const b of ["pb-import", "pb-nmea", "pb-tracks", "pb-recheck", "pb-del"]) $(b).disabled = true;
+    for (const b of ["pb-import", "pb-nmea", "pb-tracks", "pb-recheck", "pb-del", "pb-area", "pb-unload", "pb-load"]) $(b).disabled = true;
   };
   const endJob = () => {
     job = null;
-    for (const b of ["pb-import", "pb-nmea", "pb-tracks", "pb-recheck", "pb-del"]) $(b).disabled = false;
+    for (const b of ["pb-import", "pb-nmea", "pb-tracks", "pb-recheck", "pb-del", "pb-area", "pb-unload", "pb-load"]) $(b).disabled = false;
     refresh();
     reload();
   };
@@ -280,7 +287,7 @@ export function setupPbathy(map, { ui } = {}) {
     const many = paths.length > 1;
     const nameOf = (p) => p.split(/[\\/]/).pop();
     const one = (r) => {
-      const when = r.first != null ? ` (${new Date(r.first * 1000).toLocaleString()} to ${new Date(r.last * 1000).toLocaleTimeString()})` : "";
+      const when = r.first != null ? ` (${stamp(r.first)} to ${stamp(r.last)})` : "";
       let t = `${r.name}: ${fmt(r.depths)} depths from ${r.sentence}${when}, ${fmt(r.added)} soundings added`;
       const c = r.counts || {};
       t += r.checked ? `. Left out: ${fmt(c.spikes ?? 0)} spikes${c.echoes ? `, ${fmt(c.echoes)} second echoes` : ""}, ${fmt(c.off_chart ?? 0)} well off the charted depth${r.world ? " (or, off the shelf, the world depths)" : ""}${c.in_runs ? ` and ${fmt(c.in_runs)} more in ${fmt(c.runs)} runs mostly off it` : ""}`
@@ -393,6 +400,7 @@ export function setupPbathy(map, { ui } = {}) {
       style.shallow = Math.floor(r[0]); style.deep = Math.ceil(r[1]);
       if (style.target != null && (style.target <= style.shallow || style.target >= style.deep)) style.target = null;
       card.fitScale();
+      panelRange?.fitScale();
       showForm(); applyStyle();
       note(`Colours: ${style.shallow} m to ${style.deep} m (the depths in view).`);
     } catch (e) { note(`Could not fit: ${e}`, "bad"); }
@@ -430,6 +438,85 @@ export function setupPbathy(map, { ui } = {}) {
     refresh(); reload();
   };
 
+  // ---------- sharing an area, unloading and loading sets -------------------------------------
+  const cancelJob = (id) => invoke("job_cancel", { job: id });
+  const today = () => isoDay(new Date());
+  const cellsNow = async () => { try { return (await invoke("pbathy_status")).info.cells; } catch { return 0; } };
+
+  // Export an area: a box dragged on the chart, then a file of their own (nothing lost) or XYZ
+  $("pb-area").onclick = async () => {
+    if (!visible()) setShow(true);
+    note("Drag a box on the chart round the soundings to export (Esc stops).");
+    activity.note("Drag a box on the chart round the own soundings to export", { details: ["Esc stops."] });
+    const area = await dragBox(map);
+    note("");
+    if (!area) return;
+    const v = await ask({
+      title: "Export the own soundings in the box",
+      note: `${area[1].toFixed(3)}° to ${area[3].toFixed(3)}° latitude, ${area[0].toFixed(3)}° to ${area[2].toFixed(3)}° longitude.`,
+      fields: [{ key: "as", label: "As", type: "select", options: [
+        ["file", "A TweedPlot file (nothing lost): the other boat loads it with Load… here, or Merge from another library"],
+        ["xyz", "XYZ text (longitude, latitude, height) for other software"]] }],
+      ok: "Choose where…",
+    });
+    if (!v) return;
+    const xyz = v.as === "xyz";
+    const path = await invoke(xyz ? "pbathy_pick_xyz_save" : "pbathy_pick_set_save", { suggest: `Own soundings area ${today()}${xyz ? ".xyz" : ".gpkg"}` }).catch(() => null);
+    if (!path) return;
+    const job = activity.start("Writing the own soundings in the box", { params: path, cancel: cancelJob });
+    try {
+      const n = await invoke("pbathy_export_area", { path, area, xyz, job: job.id });
+      if (!n) job.done("There were no own soundings in that box.", { details: [`${path} has none.`] });
+      else job.done(`${fmt(n)} ${xyz ? "soundings" : "cells of own soundings"} written.`, { details: [`Written to ${path}`, xyz ? "One line per cell: longitude, latitude, height in metres (negative down)." : "Load… (Chart data › Own soundings) on the other boat brings them in, or Library › Merge from another library."] });
+    } catch (e) { job.fail(String(e)); }
+  };
+
+  /** Unload: all of them, with what they came from, to a file; then cleared here. Resolves true when done. */
+  async function unload() {
+    const n = await cellsNow();
+    if (!n) return true;
+    const v = await ask({
+      title: "Unload the own soundings",
+      note: `All ${fmt(n)} cells are written to a file of their own, with the list of what they came from, and then cleared here. Load… brings them back as they were. The tracks and files they came from stay in the library (Add my tracks leaves the tracks in the unloaded set alone when they're loaded again).`,
+      ok: "Choose the file…",
+    });
+    if (!v) return false;
+    const path = await invoke("pbathy_pick_set_save", { suggest: `Own soundings ${today()}.gpkg` }).catch(() => null);
+    if (!path) return false;
+    const job = activity.start("Unloading the own soundings", { params: path, cancel: cancelJob });
+    try {
+      const w = await invoke("pbathy_unload", { path, job: job.id });
+      job.done(`${fmt(w)} cells written and cleared here.`, { details: [`Kept in ${path}`, "Load… (Chart data › Own soundings) brings them back."] });
+      note(`Unloaded to ${path.split(/[\\/]/).pop()}.`);
+      return true;
+    } catch (e) { job.fail(String(e)); return false; } finally { refresh(); reload(); }
+  }
+  $("pb-unload").onclick = () => unload();
+
+  // Load: a set unloaded before, an area from another boat, or a library file with own soundings
+  $("pb-load").onclick = async () => {
+    const path = await invoke("pbathy_pick_set_open").catch(() => null);
+    if (!path) return;
+    if (await cellsNow()) {
+      const v = await ask({
+        title: "Load own soundings",
+        note: "There are own soundings here already.",
+        fields: [{ key: "how", label: "", type: "select", options: [["add", "Add the file's to the ones here"], ["swap", "Unload the ones here first (to a file of their own), then load"]] }],
+        ok: "Go on",
+      });
+      if (!v) return;
+      if (v.how === "swap" && !(await unload())) return;
+    }
+    const name = path.split(/[\\/]/).pop();
+    const job = activity.start(`Loading own soundings from ${name}`, { params: path, cancel: cancelJob });
+    try {
+      const r = await invoke("pbathy_import_from_library", { path, job: job.id });
+      if (r.already) job.done("Nothing new: the own soundings in this file were brought in before.");
+      else job.done(`${fmt(r.added)} cells of own soundings loaded${r.left_out ? `, ${fmt(r.left_out)} left out` : ""}.`);
+    } catch (e) { job.fail(String(e)); }
+    refresh(); reload();
+  };
+
   // ---------- the card over the chart: the depth range with three pointers ----------
   // shallow and deep set the colour range, the middle (red) pointer the target depth: the
   // colours split there and it gets a bold contour. Shown with the layer, in any view.
@@ -443,9 +530,20 @@ export function setupPbathy(map, { ui } = {}) {
       // the drawer may be hidden in this view (Navigation): bring the panels back first
       window.dispatchEvent(new Event("racenav-need-tools"));
       ui?.open("chart");
-      requestAnimationFrame(() => $("pb-dot")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+      requestAnimationFrame(() => {
+        const card = $("pb-dot")?.closest("details");
+        if (card) card.open = true;
+        $("pb-dot")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      });
     },
   });
+  // the same three pointers in Chart › Own soundings › How they look, there whenever the drawer is
+  const panelRange = $("pb-range") ? makeRange($("pb-range"), {
+    get: () => style,
+    set: (s) => { style = { ...style, ...s }; showForm(); applyStyle(); },
+    preview: (s) => { current = { ...style, ...s }; window.dispatchEvent(new CustomEvent("own-soundings-colours")); },
+  }) : null;
+  panelRange?.draw();
   applyShow();
 
   // Night colours switch to a night palette; going back to day or dusk restores the one in use before.
@@ -484,6 +582,11 @@ export function setupPbathy(map, { ui } = {}) {
   $("pb-live").onchange = liveSet;
   $("pb-live-sog").onchange = liveSet;
   listen("pbathy-live", () => { reload(); liveRefresh(); });
+  // the store opens in the background at start-up: once it has, draw again in this style and
+  // find out what it holds (the first style and refresh may have come before it was open)
+  listen("depth-images-ready", () => {
+    invoke("pbathy_style", { style }).catch(() => {}).finally(() => { reload(); refresh(); });
+  });
   setInterval(() => liveRefresh(), 15000);
 
   // ---------- Record soundings: one click on the toolbar (Fishing; any use if set) ----------
@@ -548,15 +651,41 @@ function makeCard(opts) {
   el.innerHTML = `<div class="pb-head"><b>Own soundings</b><select class="pal" title="${PALETTE_HELP}">${PALETTE_OPTIONS}</select>
       <label class="rev" title="Reverse the colours: deep takes the shallow end of the palette"><input type="checkbox" class="rev-cb"> ⇅</label>
       <button class="fit" title="Fit the depth range to the soundings in the chart view">Fit</button>
-      <button class="more" title="All the own soundings settings (Chart › Get data)">⚙</button>
+      <button class="more" title="All the own soundings settings (Chart › Own soundings)">⚙</button>
       <button class="close" title="Hide own soundings in this view">✕</button></div>
-    <div class="seafilter"><div class="track"><div class="grad"></div><span class="h lo"></span><span class="h tg"></span><span class="h hi"></span></div>
-      <div class="vals"><span class="v min"></span><span class="v lo"></span><span class="v tg"></span><span class="v hi"></span><span class="v max"></span></div></div>
+    <div class="seafilter"></div>
     <div class="pb-hint">Drag the pointers: shallow and deep set the colours, the red one a target depth (double-click it to clear).</div>
     <div class="pb-live" hidden></div>`;
   const parent = document.getElementById("map") || document.body;
   parent.append(el);
   floatDrag(el, "own-soundings", el.querySelector(".pb-head"));
+  const range = makeRange(el.querySelector(".seafilter"), opts);
+  function draw() {
+    const s = opts.get();
+    el.querySelector(".pal").value = s.palette;
+    el.querySelector(".rev-cb").checked = !!s.reverse;
+    range.draw();
+  }
+  el.querySelector(".pal").onchange = (e) => opts.set({ palette: e.target.value });
+  el.querySelector(".rev-cb").onchange = (e) => opts.set({ reverse: e.target.checked });
+  el.querySelector(".fit").onclick = () => opts.fit();
+  el.querySelector(".close").onclick = () => opts.hide();
+  el.querySelector(".more").onclick = () => opts.settings();
+  return {
+    draw,
+    fitScale: range.fitScale,
+    show(on) { el.hidden = !on; if (on) draw(); },
+    live(text, warn) { const l = el.querySelector(".pb-live"); l.hidden = !text; l.textContent = text; l.title = warn || ""; l.classList.toggle("warn", !!warn); },
+  };
+}
+
+/** The three-pointer depth range (shallow, target, deep) drawn into `box` (a .seafilter): on the
+ * floating card and in Chart › Own soundings › How they look. `opts`: get() the style,
+ * set(changes) on release, preview(changes) while dragging. */
+function makeRange(box, opts) {
+  box.innerHTML = `<div class="track"><div class="grad"></div><span class="h lo"></span><span class="h tg"></span><span class="h hi"></span></div>
+    <div class="vals"><span class="v min"></span><span class="v lo"></span><span class="v tg"></span><span class="v hi"></span><span class="v max"></span></div>`;
+  const el = box;
   const track = el.querySelector(".track");
   // The track runs min..max m. After each drag it is refitted around the shallow and deep
   // pointers (a quarter of the range either side), so drawing them together zooms the scale
@@ -576,8 +705,6 @@ function makeCard(opts) {
   function draw() {
     const s = { ...opts.get(), ...(live || {}) };
     if (!max || s.deep > max || s.shallow < min) fitScale();
-    el.querySelector(".pal").value = s.palette;
-    el.querySelector(".rev-cb").checked = !!s.reverse;
     const pc = (v) => `${Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100))}%`;
     const tg = s.target != null && s.target > s.shallow && s.target < s.deep ? s.target : null;
     const sc = scaleFor(s);
@@ -646,17 +773,7 @@ function makeCard(opts) {
     const r = el.querySelector(".h.tg").getBoundingClientRect();
     if (opts.get().target != null && Math.abs(e.clientX - (r.left + r.width / 2)) <= Math.max(14, r.width)) opts.set({ target: null });
   });
-  el.querySelector(".pal").onchange = (e) => opts.set({ palette: e.target.value });
-  el.querySelector(".rev-cb").onchange = (e) => opts.set({ reverse: e.target.checked });
-  el.querySelector(".fit").onclick = () => opts.fit();
-  el.querySelector(".close").onclick = () => opts.hide();
-  el.querySelector(".more").onclick = () => opts.settings();
-  return {
-    draw,
-    fitScale: () => { max = 0; },
-    show(on) { el.hidden = !on; if (on) draw(); },
-    live(text, warn) { const l = el.querySelector(".pb-live"); l.hidden = !text; l.textContent = text; l.title = warn || ""; l.classList.toggle("warn", !!warn); },
-  };
+  return { draw, fitScale: () => { max = 0; } };
 }
 
 /** [[depth, css colour], …] for a style (the same as ownSoundingsScale, for any style). */
