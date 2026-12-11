@@ -113,7 +113,7 @@ pub(crate) fn images_set_crs(id: String, epsg: u32) -> Result<Entry, String> {
     store()?.set_crs(&id, epsg).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn images_calib_info(id: String) -> Result<serde_json::Value, String> {
     store()?.calib_info(&id).map_err(|e| e.to_string())
 }

@@ -83,6 +83,8 @@ impl Datum {
 }
 static BUSY: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
+/// A style sent by the window before the store was open (pbathy_style at start-up).
+static PENDING_STYLE: std::sync::Mutex<Option<bathy::Style>> = std::sync::Mutex::new(None);
 
 pub fn dir(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(d) = std::env::var("RACENAV_PBATHY_DIR") {
@@ -100,6 +102,12 @@ pub fn open(app: &tauri::AppHandle) {
     match bathy::Store::open(&dir(app).join("bathy.sqlite")) {
         Ok(s) => {
             let s = Arc::new(s);
+            // the window's style, sent before the store was open (it opens beside the charts)
+            if let Some(style) = PENDING_STYLE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                if s.style() != style {
+                    s.set_style(style);
+                }
+            }
             *STORE.write().unwrap_or_else(|e| e.into_inner()) = Some(s.clone());
             // a store from an older TweedPlot: the zoomed-out levels (a few tiles)
             std::thread::spawn(move || {
@@ -150,7 +158,7 @@ fn progress(app: &tauri::AppHandle) -> impl FnMut(&str, usize, usize) + '_ {
 }
 
 /// What's in the store, how it's drawn, and whether a build is running.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pbathy_status() -> Result<serde_json::Value, String> {
     let s = need()?;
     let info = s.info().map_err(|e| e.to_string())?;
@@ -523,7 +531,11 @@ pub fn pbathy_cancel() {
 /// Set how it's drawn; returns the new generation (for reloading the tiles).
 #[tauri::command]
 pub fn pbathy_style(style: bathy::Style) -> Result<u64, String> {
-    let s = need()?;
+    let Some(s) = store() else {
+        // not open yet (start-up): kept for open(), so the first tiles are drawn in it
+        *PENDING_STYLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(style);
+        return Ok(0);
+    };
     if s.style() != style {
         s.set_style(style);
     }
@@ -531,7 +543,7 @@ pub fn pbathy_style(style: bathy::Style) -> Result<u64, String> {
 }
 
 /// A colour range (m, positive down) to suit an area [w, s, e, n].
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pbathy_fit(area: [f64; 4]) -> Option<(f32, f32)> {
     store()?.depth_range(area)
 }
@@ -550,7 +562,7 @@ pub fn pbathy_left_at(lon: f64, lat: f64, radius_m: Option<f64>) -> Option<bathy
 }
 
 /// Delete all of it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pbathy_clear() -> Result<(), String> {
     if BUSY.load(Ordering::SeqCst) {
         return Err("Wait for the build to finish (or cancel it).".into());
@@ -601,6 +613,110 @@ pub async fn pbathy_export_xyz(app: tauri::AppHandle, path: String, job: Option<
     .map_err(|e| e.to_string());
     crate::job_end(&job);
     r?
+}
+
+/// Where to write own soundings as a file of their own (a TweedPlot library file holding
+/// only them): a set to unload, or an area to give another boat.
+#[tauri::command]
+pub async fn pbathy_pick_set_save(app: tauri::AppHandle, suggest: Option<String>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut d = app.dialog().file().set_title("Write own soundings to a file").add_filter("TweedPlot library file", &["gpkg"]);
+        if let Some(s) = suggest {
+            d = d.set_file_name(&s);
+        }
+        d.blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(p) = picked else { return Ok(None) };
+    let mut p = p.into_path().map_err(|e| e.to_string())?;
+    if p.extension().is_none_or(|x| !x.eq_ignore_ascii_case("gpkg")) {
+        p.set_extension("gpkg");
+    }
+    Ok(Some(p.to_string_lossy().into_owned()))
+}
+
+/// Pick a file of own soundings to load (a set unloaded before, an area from another boat,
+/// or any library file written with own soundings).
+#[tauri::command]
+pub async fn pbathy_pick_set_open(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_title("Load own soundings").add_filter("TweedPlot library file", &["gpkg"]).blocking_pick_file())
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(p) = picked else { return Ok(None) };
+    Ok(Some(p.into_path().map_err(|e| e.to_string())?.to_string_lossy().into_owned()))
+}
+
+/// Write own soundings to a new file at `path` (an empty TweedPlot library holding them, so
+/// Merge from another library takes it too): those in `area` [west, south, east, north], or all
+/// of them with what they came from (`area` none). Returns the cells written.
+fn write_set(path: &std::path::Path, area: Option<[f64; 4]>, progress: &mut dyn FnMut(&str, usize, usize), cancel: &AtomicBool) -> Result<i64, String> {
+    let s = need()?;
+    if path.exists() {
+        std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    // an empty library (its tables, no export folder beside it), then the soundings
+    drop(library::store::open(path).map_err(|e| e.to_string())?);
+    let r = s.export_area_into(path, area, area.is_none(), progress, cancel).map_err(|e| e.to_string());
+    if r.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    r
+}
+
+/// Own soundings in an area (a box drawn on the chart) to a file of their own, or as XYZ
+/// (`xyz`). Returns the cells (or lines) written.
+#[tauri::command]
+pub async fn pbathy_export_area(app: tauri::AppHandle, path: String, area: [f64; 4], xyz: Option<bool>, job: Option<String>) -> Result<i64, String> {
+    let s = need()?;
+    let job = job.unwrap_or_default();
+    let cancel = crate::job_begin(&job);
+    let j = job.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        let mut prog = crate::job_progress(&app, &j);
+        let p = std::path::Path::new(&path);
+        if xyz.unwrap_or(false) {
+            s.export_xyz_area(p, Some(area), &mut prog, &cancel).map_err(|e| e.to_string())
+        } else {
+            write_set(p, Some(area), &mut prog, &cancel)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string());
+    crate::job_end(&job);
+    r?
+}
+
+/// Unload the own soundings: all of them, with what they came from, written to `path`, then
+/// cleared here. Load the file again (pbathy_import_from_library) to have them back as they were.
+#[tauri::command]
+pub async fn pbathy_unload(app: tauri::AppHandle, path: String, job: Option<String>) -> Result<i64, String> {
+    let s = need()?;
+    let _b = busy()?;
+    let job = job.unwrap_or_default();
+    let cancel = crate::job_begin(&job);
+    let j = job.clone();
+    let h = app.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || -> Result<i64, String> {
+        let mut prog = crate::job_progress(&h, &j);
+        let p = std::path::PathBuf::from(&path);
+        let n = write_set(&p, None, &mut prog, &cancel)?;
+        // only cleared when the file has them all
+        let in_file = bathy::share::file_info(&p).map_err(|e| e.to_string())?.map(|i| i.cells).unwrap_or(0);
+        if in_file != n {
+            return Err(format!("The file has {in_file} cells, not {n}: nothing was cleared."));
+        }
+        s.clear().map_err(|e| e.to_string())?;
+        Ok(n)
+    })
+    .await
+    .map_err(|e| e.to_string());
+    crate::job_end(&job);
+    let r = r??;
+    let _ = app.emit("pbathy-live", ());
+    Ok(r)
 }
 
 /// Bring in the own soundings of a library file (written with them). `again`: even if

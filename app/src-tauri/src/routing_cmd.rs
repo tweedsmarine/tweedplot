@@ -62,7 +62,7 @@ fn safe_stem(name: &str) -> String {
 /// yours with that name is replaced only with `overwrite` (it keeps its file and extension); a
 /// shipped polar is never changed, a polar of yours with its name is used in its place.
 /// Returns the saved path, or the error "exists" when asked not to overwrite.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn polar_save(app: tauri::AppHandle, name: String, tws: Vec<f64>, twa: Vec<f64>, speeds: Vec<Vec<f64>>, overwrite: bool) -> Result<String, String> {
     let stem = safe_stem(&name);
     if stem.is_empty() {
@@ -92,7 +92,7 @@ pub(crate) fn polar_vmg_angles(path: String, tws: f64) -> Option<serde_json::Val
     (up.vmg > 0.0 && down.vmg > 0.0).then(|| serde_json::json!({ "up": up.twa, "down": down.twa, "upBsp": up.bsp, "downBsp": down.bsp }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn polar_files(app: tauri::AppHandle) -> Vec<serde_json::Value> {
     let mut out: Vec<serde_json::Value> = Vec::new();
     for (dir, source) in polar_dirs(&app) {
@@ -121,7 +121,7 @@ pub(crate) fn polar_files(app: tauri::AppHandle) -> Vec<serde_json::Value> {
 }
 
 /// Check a polar file's text and copy it into your polar folder. Returns the saved path.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn polar_import(app: tauri::AppHandle, name: String, text: String) -> Result<String, String> {
     let stem: String = std::path::Path::new(&name)
         .file_stem()

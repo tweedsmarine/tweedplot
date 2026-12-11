@@ -109,7 +109,7 @@ pub(crate) fn library_switch(app: &tauri::AppHandle, path: &std::path::Path) -> 
 }
 
 /// The library in use: its name, file, and the ones used recently.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn library_current(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     let l = lib()?;
     let v = library_settings(&app);
@@ -180,6 +180,39 @@ pub(crate) async fn library_use(app: tauri::AppHandle, path: String, new: bool) 
     }
     let h = app.clone();
     tauri::async_runtime::spawn_blocking(move || library_switch(&h, &p)).await.map_err(|e| e.to_string())?
+}
+
+/// Unload a library: take it off the app's list, and off the chart if it is shown alongside. Its
+/// file stays where it is (Open library… brings it back). Unloading the one in use opens the
+/// library used most recently before it (or My library) in its place. Returns the path in use.
+#[tauri::command]
+pub(crate) async fn library_unload(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let cur = lib()?.path().to_path_buf();
+    let gone = PathBuf::from(&path);
+    let v = library_settings(&app);
+    let mut recent: Vec<String> = v["recent"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    recent.retain(|x| std::path::Path::new(x) != gone);
+    let next = if gone == cur {
+        let n = recent.iter().map(PathBuf::from).find(|p| p.is_file()).unwrap_or_else(|| library_dir(&app).join("library.gpkg"));
+        if n == cur {
+            return Err("It is the only library: make or open another first (Library menu › New library… or Open library…)".into());
+        }
+        Some(n)
+    } else {
+        None
+    };
+    // the list without it first, so switching (which adds the new one) doesn't bring it back
+    let in_use = next.clone().unwrap_or_else(|| cur.clone());
+    if let Some(f) = library_settings_file(&app) {
+        std::fs::write(f, serde_json::json!({ "current": in_use.to_string_lossy(), "recent": recent }).to_string()).map_err(|e| e.to_string())?;
+    }
+    if let Some(n) = next {
+        let h = app.clone();
+        tauri::async_runtime::spawn_blocking(move || library_switch(&h, &n)).await.map_err(|e| e.to_string())??;
+    }
+    overlay_remove(path.clone());
+    let _ = app.emit("library-unloaded", path);
+    Ok(in_use.to_string_lossy().into_owned())
 }
 
 /// A copy of the whole library in use, at `path` (it stays the one in use).
@@ -272,13 +305,13 @@ pub(crate) async fn tracks_density(
 pub(crate) fn events_list() -> Result<Vec<library::Event>, String> {
     lib()?.events().map_err(es)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn event_save(app: tauri::AppHandle, event: library::Event) -> Result<library::Event, String> {
     let e = lib()?.save_event(event).map_err(es)?;
     let _ = app.emit("events-changed", ());
     Ok(e)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn events_delete(app: tauri::AppHandle, ids: Vec<String>) -> Result<usize, String> {
     let n = lib()?.delete_events(&ids).map_err(es)?;
     let _ = app.emit("events-changed", ());
@@ -302,18 +335,18 @@ pub(crate) fn trips_list() -> Result<Vec<library::Trip>, String> {
     lib()?.trips().map_err(es)
 }
 /// Save a trip; `record` starts the track recorder (a new track) if it isn't on.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn trip_save(app: tauri::AppHandle, trip: library::Trip, record: bool) -> Result<library::Trip, String> {
     let t = lib()?.save_trip(trip).map_err(es)?;
     // the trip is a voyage of its own (the Record button records it)
     if record && t.ended.is_none() && REC.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
         crate::voyage::start_for(&app, true, Some(t.name.clone()))?;
     }
-    library_changed(&app);
+    library_changed_in(&app, &["trips", "tracks"]);
     Ok(t)
 }
 /// End a trip now; `stop_recording` stops the track recorder too.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn trip_end(app: tauri::AppHandle, id: i64, stop_recording: bool) -> Result<library::Trip, String> {
     if stop_recording {
         crate::voyage::stop_for(&app);
@@ -321,13 +354,13 @@ pub(crate) fn trip_end(app: tauri::AppHandle, id: i64, stop_recording: bool) -> 
         rec_flush();
     }
     let t = lib()?.end_trip(id, None).map_err(es)?;
-    library_changed(&app);
+    library_changed_in(&app, &["trips", "tracks"]);
     Ok(t)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn trips_delete(app: tauri::AppHandle, ids: Vec<i64>) -> Result<usize, String> {
     let n = lib()?.delete_trips(&ids).map_err(es)?;
-    library_changed(&app);
+    library_changed_in(&app, &["trips", "tracks"]);
     Ok(n)
 }
 /// The marks and tracks made in a trip: { marks: [ids], tracks: [ids] }.
@@ -345,19 +378,31 @@ pub(crate) fn trip_contents_now(id: i64) -> Result<serde_json::Value, String> {
 
 // ---------- Trash, undoing an import, a part of the library as a file ----------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn library_trash() -> Result<Vec<library::TrashItem>, String> {
     lib()?.trash().map_err(es)
 }
 /// Bring things back from the Trash; `kind` is mark, route, track, routing or barrier.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn library_restore(app: tauri::AppHandle, kind: String, ids: Vec<String>) -> Result<usize, String> {
     let n = lib()?.restore(&kind, &ids).map_err(es)?;
-    library_changed(&app);
+    let kinds: &[&str] = match kind.as_str() {
+        "mark" => &["marks"],
+        "route" => &["routes"],
+        "track" => &["tracks"],
+        "routing" => &["routings"],
+        "barrier" => &["barriers"],
+        _ => &[],
+    };
+    if kinds.is_empty() {
+        library_changed(&app);
+    } else {
+        library_changed_in(&app, kinds);
+    }
     Ok(n)
 }
 /// Delete things in the Trash for good (no ids: all of that kind).
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn library_purge(kind: String, ids: Vec<String>) -> Result<usize, String> {
     lib()?.purge(&kind, &ids).map_err(es)
 }
@@ -365,7 +410,7 @@ pub(crate) fn library_purge(kind: String, ids: Vec<String>) -> Result<usize, Str
 pub(crate) fn library_imports() -> Result<Vec<library::ImportInfo>, String> {
     lib()?.imports().map_err(es)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn library_undo_import(app: tauri::AppHandle, id: i64) -> Result<library::Counts, String> {
     let n = lib()?.undo_import(id).map_err(es)?;
     library_changed(&app);
@@ -456,7 +501,7 @@ pub(crate) async fn library_unlock(app: tauri::AppHandle, path: String, passphra
 }
 
 /// Is this a protected library (needing a passphrase)?
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn library_is_protected(path: String) -> bool {
     library::protect::is_protected(std::path::Path::new(&path))
 }
@@ -491,7 +536,7 @@ pub(crate) async fn overlay_add(path: String) -> Result<serde_json::Value, Strin
     };
     Ok(serde_json::json!({ "path": path, "name": o.name() }))
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn overlay_remove(path: String) {
     OVERLAYS.lock().unwrap_or_else(|e| e.into_inner()).retain(|o| o.path() != std::path::Path::new(&path));
 }
@@ -568,7 +613,7 @@ pub(crate) fn backup_to_read(app: &tauri::AppHandle) -> serde_json::Value {
 }
 
 /// The folder last backed up to (if any) and when the library in use was last copied out.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn library_backup_to_info(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     let l = lib()?;
     let v = backup_to_read(&app);
@@ -636,7 +681,7 @@ pub(crate) async fn library_use_backup(app: tauri::AppHandle, path: String) -> R
 }
 
 /// Change many marks at once (group, type, colour; empty or missing: unchanged).
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn marks_update(
     app: tauri::AppHandle,
     ids: Vec<String>,
@@ -645,7 +690,75 @@ pub(crate) fn marks_update(
     colour: Option<String>,
 ) -> Result<usize, String> {
     let n = lib()?.update_marks(&ids, group.as_deref(), kind.as_deref().filter(|k| !k.is_empty()), colour.as_deref()).map_err(es)?;
-    library_changed(&app);
+    library_changed_in(&app, &["marks"]);
+    Ok(n)
+}
+
+// ---------- folders and groups (library groups.rs) ----------
+
+/// Every folder, with how many marks each holds directly.
+#[tauri::command(async)]
+pub(crate) fn groups_list() -> Result<Vec<library::Group>, String> {
+    lib()?.groups().map_err(es)
+}
+
+/// Add a folder (id 0) or change one (name, the folder it is in, colour, symbol, shown, locked, notes, order).
+#[tauri::command(async)]
+pub(crate) fn group_save(app: tauri::AppHandle, group: library::Group) -> Result<library::Group, String> {
+    let g = lib()?.save_group(group).map_err(es)?;
+    library_changed_in(&app, &["marks"]);
+    Ok(g)
+}
+
+/// Show or hide folders, and every folder below each, on the chart. Only the folders change, so
+/// the windows are told "library-groups" (they reload the folders alone), not "library-changed"
+/// (which reloads every mark, route and track: far too slow for a tick).
+#[tauri::command(async)]
+pub(crate) fn group_show(app: tauri::AppHandle, ids: Vec<i64>, shown: bool) -> Result<usize, String> {
+    let n = lib()?.show_groups(&ids, shown).map_err(es)?;
+    let _ = app.emit("library-groups", ());
+    Ok(n)
+}
+
+/// Show only these folders (with what is inside them, and the folders they are in); hide the
+/// others but the Inbox. Folders only, so "library-groups" as for group_show.
+#[tauri::command(async)]
+pub(crate) fn groups_show_only(app: tauri::AppHandle, ids: Vec<i64>) -> Result<usize, String> {
+    let n = lib()?.show_only(&ids).map_err(es)?;
+    let _ = app.emit("library-groups", ());
+    Ok(n)
+}
+
+/// Delete a folder: the folders in it move up; its own marks to `move_to`, or to the Trash.
+#[tauri::command(async)]
+pub(crate) fn group_delete(app: tauri::AppHandle, id: i64, move_to: Option<i64>) -> Result<usize, String> {
+    let n = lib()?.delete_group(id, move_to).map_err(es)?;
+    library_changed_in(&app, &["marks"]);
+    Ok(n)
+}
+
+/// Move marks into a folder, by its id.
+#[tauri::command(async)]
+pub(crate) fn marks_move(app: tauri::AppHandle, ids: Vec<String>, group_id: i64) -> Result<usize, String> {
+    let n = lib()?.move_marks(&ids, group_id).map_err(es)?;
+    library_changed_in(&app, &["marks"]);
+    Ok(n)
+}
+
+/// The Inbox's id (quick marks go there).
+#[tauri::command(async)]
+pub(crate) fn inbox_id() -> Result<i64, String> {
+    lib()?.inbox_id().map_err(es)
+}
+
+/// Send quick marks left in the Inbox for five days to the Trash; returns how many went.
+#[tauri::command(async)]
+pub(crate) fn inbox_sweep(app: tauri::AppHandle) -> Result<usize, String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let n = lib()?.sweep_inbox(now).map_err(es)?;
+    if n > 0 {
+        library_changed_in(&app, &["marks"]);
+    }
     Ok(n)
 }
 
@@ -664,15 +777,15 @@ pub(crate) fn tracks_export_now(name: String, ids: Vec<String>) -> Result<String
 
 /// Say what the depths of tracks are measured below: "surface", "transducer" (offset: the
 /// transducer's depth), "keel" (offset: the draft), "datum" (already reduced to chart datum).
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn tracks_set_depth_ref(app: tauri::AppHandle, ids: Vec<String>, kind: String, offset: Option<f64>) -> Result<usize, String> {
     let n = lib()?.set_depth_ref(&ids, &kind, offset.filter(|o| o.is_finite())).map_err(es)?;
-    library_changed(&app);
+    library_changed_in(&app, &["tracks"]);
     Ok(n)
 }
 
 /// Tracks with depths that don't say what they're measured below: of the newest import, or all.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn tracks_depth_unknown(newest_import: bool) -> Result<Vec<String>, String> {
     lib()?.depth_unknown(newest_import).map_err(es)
 }
@@ -686,19 +799,24 @@ pub(crate) fn barriers_list() -> Result<Vec<library::Barrier>, String> {
     lib()?.barriers().map_err(es)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn barrier_save(barrier: library::Barrier) -> Result<library::Barrier, String> {
     lib()?.save_barrier(barrier).map_err(es)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn barrier_delete(id: String) -> Result<(), String> {
     lib()?.delete_barrier(&id).map_err(es)
 }
 
-/// Tell every window the library changed, so each reloads its marks, routes and routings.
+/// Tell every window the library changed, so each reloads its marks, routes, tracks, trips…
 pub(crate) fn library_changed(app: &tauri::AppHandle) {
     let _ = app.emit("library-changed", ());
+}
+/// Tell every window only these kinds changed (marks, routes, routings, tracks, barriers, trips):
+/// each list reloads only for the kinds it shows (libchange.js).
+pub(crate) fn library_changed_in(app: &tauri::AppHandle, kinds: &[&str]) {
+    let _ = app.emit("library-changed", serde_json::json!({ "kinds": kinds }));
 }
 
 #[tauri::command]
@@ -709,20 +827,20 @@ pub(crate) async fn marks_list() -> Result<Vec<library::Mark>, String> {
 pub(crate) fn marks_list_now() -> Result<Vec<library::Mark>, String> {
     lib()?.marks().map_err(es)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn mark_save(app: tauri::AppHandle, mark: library::Mark) -> Result<library::Mark, String> {
     let fresh = mark.id.is_empty();
     let m = lib()?.save_mark(mark).map_err(es)?;
     if fresh {
         crate::voyage::mark_added(&m.name, m.lat, m.lon);
     }
-    library_changed(&app);
+    library_changed_in(&app, &["marks"]);
     Ok(m)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn mark_delete(app: tauri::AppHandle, id: String, force: bool) -> Result<(), String> {
     lib()?.delete_mark(&id, force).map_err(es)?;
-    library_changed(&app);
+    library_changed_in(&app, &["marks"]);
     Ok(())
 }
 /// The TimeZero symbols the marks use, with what each has been given to mean.
@@ -731,7 +849,7 @@ pub(crate) fn symbols_list() -> Result<Vec<library::SymbolUse>, String> {
     lib()?.symbols().map_err(es)
 }
 /// Give a TimeZero symbol a meaning (a mark type and label); returns how many marks changed.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn symbol_set(app: tauri::AppHandle, symbol: String, kind: String, label: String) -> Result<usize, String> {
     let n = lib()?.set_symbol(&symbol, &kind, &label).map_err(es)?;
     // the one table every library uses
@@ -740,29 +858,29 @@ pub(crate) fn symbol_set(app: tauri::AppHandle, symbol: String, kind: String, la
     table.push((symbol, kind, label.trim().to_string()));
     table.sort();
     symbol_table_write(&app, &table);
-    library_changed(&app);
+    library_changed_in(&app, &["marks"]);
     Ok(n)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn marks_delete(app: tauri::AppHandle, ids: Vec<String>, force: bool) -> Result<usize, String> {
     let n = lib()?.delete_marks(&ids, force).map_err(es)?;
-    library_changed(&app);
+    library_changed_in(&app, &["marks"]);
     Ok(n)
 }
 #[tauri::command(async)]
 pub(crate) fn routes_list() -> Result<Vec<library::Route>, String> {
     lib()?.routes().map_err(es)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn route_save(app: tauri::AppHandle, route: library::Route) -> Result<library::Route, String> {
     let r = lib()?.save_route(route).map_err(es)?;
-    library_changed(&app);
+    library_changed_in(&app, &["routes"]);
     Ok(r)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn route_delete(app: tauri::AppHandle, id: String) -> Result<(), String> {
     lib()?.delete_route(&id).map_err(es)?;
-    library_changed(&app);
+    library_changed_in(&app, &["routes"]);
     Ok(())
 }
 #[tauri::command(async)]
@@ -773,16 +891,16 @@ pub(crate) fn routings_list() -> Result<Vec<library::RoutingSummary>, String> {
 pub(crate) fn routing_get(id: String) -> Result<library::Routing, String> {
     lib()?.routing(&id).map_err(es)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn routing_save(app: tauri::AppHandle, routing: library::Routing) -> Result<library::RoutingSummary, String> {
     let r = lib()?.save_routing(routing).map_err(es)?;
-    library_changed(&app);
+    library_changed_in(&app, &["routings"]);
     Ok(r)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn routing_delete(app: tauri::AppHandle, id: String) -> Result<(), String> {
     lib()?.delete_routing(&id).map_err(es)?;
-    library_changed(&app);
+    library_changed_in(&app, &["routings"]);
     Ok(())
 }
 /// GPX of marks and routes (empty lists = everything) written to the export folder.

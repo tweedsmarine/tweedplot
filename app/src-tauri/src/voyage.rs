@@ -483,7 +483,7 @@ fn status_value() -> serde_json::Value {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn voyage_status() -> serde_json::Value {
     status_value()
 }
@@ -515,7 +515,7 @@ pub(crate) fn voyage_stop(app: tauri::AppHandle) -> serde_json::Value {
 }
 
 /// What Record records; a stream switched while recording starts or stops at once.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn voyage_streams(app: tauri::AppHandle, streams: Streams) -> serde_json::Value {
     let before = state().streams;
     set_state(|s| s.streams = streams.clone());
@@ -560,7 +560,7 @@ pub(crate) fn voyages_list() -> Result<Vec<serde_json::Value>, String> {
     Ok(out.iter().map(|v| serde_json::to_value(summary(v)).unwrap_or_default()).collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn voyage_update(app: tauri::AppHandle, id: String, name: String, notes: String) -> Result<(), String> {
     let mut g = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
     let mut v = match g.as_mut().filter(|a| a.voyage.id == id) {
@@ -582,7 +582,7 @@ pub(crate) fn voyage_update(app: tauri::AppHandle, id: String, name: String, not
 }
 
 /// Delete a voyage (not the one recording); `with_tracks` deletes its tracks from the library too.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn voyage_delete(id: String, with_tracks: bool) -> Result<(), String> {
     if ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|a| a.voyage.id == id) {
         return Err("This voyage is being recorded: stop recording first.".into());
@@ -602,7 +602,7 @@ pub(crate) fn voyage_delete(id: String, with_tracks: bool) -> Result<(), String>
 }
 
 /// Open a voyage's folder in the file manager.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn voyage_open(id: String) -> Result<(), String> {
     let p = vdir(&id)?;
     #[cfg(windows)]
@@ -615,7 +615,7 @@ pub(crate) fn voyage_open(id: String) -> Result<(), String> {
 }
 
 /// An event from the page (MOB, an alarm): written to the voyage being recorded, if any.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn voyage_event(kind: String, text: String, lat: Option<f64>, lon: Option<f64>) {
     if let Some(a) = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         event(&a.voyage, &kind, &text, lat, lon);

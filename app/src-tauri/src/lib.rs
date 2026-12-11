@@ -178,7 +178,7 @@ async fn nzbathy_import(app: tauri::AppHandle, path: String) -> Result<serde_jso
 }
 
 /// Whether the NIWA grid is imported: its folder, size and area.
-#[tauri::command]
+#[tauri::command(async)]
 fn nzbathy_status(app: tauri::AppHandle) -> serde_json::Value {
     let dir = nzbathy_dir(&app);
     match nzbathy() {
@@ -187,7 +187,7 @@ fn nzbathy_status(app: tauri::AppHandle) -> serde_json::Value {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn nzbathy_delete(app: tauri::AppHandle) -> Result<(), String> {
     *NZBATHY.write().unwrap_or_else(|e| e.into_inner()) = None; // the file is open
     let p = nzbathy_dir(&app).join(chart::nzbathy::FILE);
@@ -532,7 +532,7 @@ fn track_get_now(id: String) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "id": t.id, "name": t.name, "colour": t.colour, "stats": t.stats, "segments": segs }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn track_update(id: String, name: String, notes: String, colour: String) -> Result<library::TrackSummary, String> {
     rec_flush();
     let s = lib()?.update_track_info(&id, &name, &notes, &colour).map_err(es)?;
@@ -545,7 +545,7 @@ fn track_update(id: String, name: String, notes: String, colour: String) -> Resu
 }
 
 /// Delete many tracks (not the one being recorded); returns how many went.
-#[tauri::command]
+#[tauri::command(async)]
 fn tracks_delete(ids: Vec<String>) -> Result<usize, String> {
     let recording = REC.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.track.id.clone());
     let l = lib()?;
@@ -587,7 +587,7 @@ pub(crate) fn tide_db() -> Arc<tides::TideDb> {
 }
 
 /// What tide data is on this PC: stations, years with daily tables, folder.
-#[tauri::command]
+#[tauri::command(async)]
 fn tides_info() -> serde_json::Value {
     let db = tide_db();
     serde_json::json!({
@@ -852,7 +852,7 @@ async fn yb_history(race: String) -> Result<serde_json::Value, String> {
 }
 
 /// Races with something saved, newest first.
-#[tauri::command]
+#[tauri::command(async)]
 fn yb_races() -> Vec<serde_json::Value> {
     let Some(dir) = TRACKING_DIR.get() else {
         return Vec::new();
@@ -949,6 +949,10 @@ fn s52_attach(app: &tauri::AppHandle, store: &chart::ChartStore) {
         log_chart_tile("charts: the S-101 catalogues are not installed: no IHO symbols");
         return;
     };
+    // the portrayal's results kept between starts (see chart::s52::S52_CACHE_DIR)
+    if let Ok(d) = app.path().app_data_dir() {
+        let _ = chart::s52::S52_CACHE_DIR.set(d.join("s52-cache"));
+    }
     match chart::s52::S52::open(&dir.join("s101-pc"), &dir.join("s101-fc").join(S101_FC)) {
         Ok(s) => {
             store.set_s52(Some(s));
@@ -1267,7 +1271,7 @@ async fn chart_sets_list(app: tauri::AppHandle) -> Result<Vec<serde_json::Value>
 }
 
 /// Put a chart set in or out of use, and open the charts again.
-#[tauri::command]
+#[tauri::command(async)]
 fn chart_set_use(app: tauri::AppHandle, path: String, on: bool) -> Result<(), String> {
     let mut off = chart_sets_off(&app);
     let p = PathBuf::from(&path);
@@ -1282,7 +1286,7 @@ fn chart_set_use(app: tauri::AppHandle, path: String, on: bool) -> Result<(), St
 }
 
 /// What chart data is installed, for Chart › Chart data.
-#[tauri::command]
+#[tauri::command(async)]
 fn data_status(app: tauri::AppHandle) -> serde_json::Value {
     let coast = coast_dir(&app);
     let gshhg = coast.join(gribdl::data::GSHHG_FILE).is_file() || coast.join("GSHHS_shp").is_dir();
@@ -1494,7 +1498,7 @@ async fn hires_download(app: tauri::AppHandle, area: [f64; 4]) -> Result<usize, 
 }
 
 /// The high-resolution depth tiles here: name, area, size.
-#[tauri::command]
+#[tauri::command(async)]
 fn hires_status(app: tauri::AppHandle) -> serde_json::Value {
     let dir = hires_dir(&app);
     let tiles: Vec<serde_json::Value> = hires()
@@ -1512,7 +1516,7 @@ fn hires_status(app: tauri::AppHandle) -> serde_json::Value {
 }
 
 /// Delete downloaded high-resolution depth tiles: one by name, or all with "".
-#[tauri::command]
+#[tauri::command(async)]
 fn hires_delete(app: tauri::AppHandle, name: String) -> Result<(), String> {
     let dir = hires_dir(&app);
     if name.contains(['/', '\\']) || name.contains("..") {
@@ -1564,7 +1568,7 @@ async fn data_etopo(app: tauri::AppHandle, area: [f64; 4], arcsec: u32) -> Resul
 }
 
 /// Delete a downloaded ETOPO area (only files in the bathy folder) and reopen the charts.
-#[tauri::command]
+#[tauri::command(async)]
 fn data_etopo_delete(app: tauri::AppHandle, file: String) -> Result<(), String> {
     let p = PathBuf::from(&file);
     let dir = bathy_dir(&app);
@@ -1594,7 +1598,7 @@ fn data_etopo_delete(app: tauri::AppHandle, file: String) -> Result<(), String> 
 }
 
 /// How fine the GSHHG coastline is drawn: 0 standard, 1 more, 2 most detail.
-#[tauri::command]
+#[tauri::command(async)]
 fn chart_land_detail(level: u8) {
     chart::coast::LAND_DETAIL.store(level.min(2), std::sync::atomic::Ordering::Relaxed);
     if let Some(s) = charts() {
@@ -1836,6 +1840,24 @@ async fn monitor_open(app: tauri::AppHandle, view: String, label: Option<String>
         .map_err(|e| e.to_string())
 }
 
+/// The Library's own window (Library view › Pop out): the library page alone (index.html with
+/// `libonly=1`), no chart, for another screen. Opened again, it's brought forward. Closing it
+/// leaves the main window running. Async, as monitor_open.
+#[tauri::command]
+async fn library_window_open(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("library") {
+        let _ = w.unminimize();
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    tauri::WebviewWindowBuilder::new(&app, "library", tauri::WebviewUrl::App("index.html?view=lib&libonly=1".into()))
+        .title("TweedPlot Library")
+        .inner_size(1400.0, 900.0)
+        .min_inner_size(640.0, 400.0)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 /// The line-setting window (setter.html): the snood and float beeper, always on top, movable
 /// to another screen. Opened again, it's brought forward. Async, as monitor_open.
 #[tauri::command]
@@ -2028,6 +2050,53 @@ struct TileJobs {
     queued: std::collections::VecDeque<String>,
     queued_at: std::collections::HashMap<String, std::time::Instant>,
     responders: std::collections::HashMap<String, Vec<tauri::UriSchemeResponder>>,
+    /// how many requests still want a queued tile (each window's map asks for its own): a tile
+    /// every map has given up on (panned or zoomed away) is dropped before it is drawn
+    wanted: std::collections::HashMap<String, usize>,
+}
+
+/// A line from the page for chart-tiles.log (perfwatch.js: what the window spends its time on
+/// while the chart fills in), only while TWEEDPLOT_TILE_LOG is set.
+#[tauri::command(async)]
+fn ui_log(text: String) {
+    if std::env::var_os("TWEEDPLOT_TILE_LOG").is_some() {
+        log_chart_tile(&text.chars().take(600).collect::<String>());
+    }
+}
+
+/// The tiles the maps no longer want (tilefetch.js tells us when MapLibre gives one up): those
+/// not yet started are dropped from the queues, so the tiles of the view you're looking at
+/// aren't drawn after a pile of ones you've zoomed or panned away from. A tile already being
+/// drawn is finished (it goes into the cache).
+#[tauri::command(async)]
+fn tiles_cancel(paths: Vec<String>) -> usize {
+    let mut dropped = 0;
+    for cell in [&TILE_QUEUE, &RASTER_QUEUE] {
+        let Some(q) = cell.get() else { continue };
+        let mut gone: Vec<Vec<tauri::UriSchemeResponder>> = Vec::new();
+        {
+            let mut jobs = q.0.lock().unwrap_or_else(|e| e.into_inner());
+            for p in &paths {
+                let Some(w) = jobs.wanted.get_mut(p) else { continue };
+                *w = w.saturating_sub(1);
+                if *w > 0 {
+                    continue;
+                }
+                jobs.wanted.remove(p);
+                jobs.queued.retain(|x| x != p);
+                jobs.queued_at.remove(p);
+                if let Some(r) = jobs.responders.remove(p) {
+                    gone.push(r);
+                }
+                dropped += 1;
+            }
+        }
+        // the requests were given up: an empty answer for each, to let them go
+        for r in gone.into_iter().flatten() {
+            r.respond(Response::builder().status(StatusCode::NO_CONTENT).body(Vec::new()).expect("valid response"));
+        }
+    }
+    dropped
 }
 
 /// Two pools: the chart's own (vector) tiles, and the pictures drawn over or under it (images,
@@ -2053,19 +2122,36 @@ fn log_chart_tile(message: &str) {
     let Some(path) = TILE_LOG_PATH.get() else {
         return;
     };
+    // the file is kept open (it was opened and closed for every line, on the tile workers). Past
+    // 4 MB it becomes chart-tiles.old.log and a new one starts, so the last stretch before is
+    // still there (at 1 MB, started afresh, a half-hour session's start was gone by its end)
+    const MAX: u64 = 4_000_000;
+    static FILE: Mutex<Option<(std::fs::File, u64)>> = Mutex::new(None);
     let _guard = TILE_LOG_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
-    let reset = std::fs::metadata(path).is_ok_and(|m| m.len() > 1_000_000);
-    let file = if reset { std::fs::File::create(path) } else { std::fs::OpenOptions::new().create(true).append(true).open(path) };
-    let mut file = match file {
-        Ok(file) => file,
+    let mut slot = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let full = slot.as_ref().map_or_else(|| std::fs::metadata(path).is_ok_and(|m| m.len() > MAX), |(_, n)| *n > MAX);
+    if full {
+        *slot = None;
+        let _ = std::fs::rename(path, path.with_extension("old.log"));
+    }
+    if slot.is_none() {
+        let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        match std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            Ok(f) => *slot = Some((f, len)),
+            Err(e) => {
+                eprintln!("chart tile log {}: {e}", path.display());
+                return;
+            }
+        }
+    }
+    let Some((file, written)) = slot.as_mut() else { return };
+    let line = format!("{} {message}\n", chrono::Local::now().to_rfc3339());
+    match file.write_all(line.as_bytes()) {
+        Ok(()) => *written += line.len() as u64,
         Err(e) => {
             eprintln!("chart tile log {}: {e}", path.display());
-            return;
+            *slot = None;
         }
-    };
-    let timestamp = chrono::Local::now().to_rfc3339();
-    if let Err(e) = writeln!(file, "{timestamp} {message}") {
-        eprintln!("chart tile log {}: {e}", path.display());
     }
 }
 
@@ -2078,6 +2164,7 @@ fn queue_tile(path: String, responder: tauri::UriSchemeResponder) {
                 queued: std::collections::VecDeque::new(),
                 queued_at: std::collections::HashMap::new(),
                 responders: std::collections::HashMap::new(),
+                wanted: std::collections::HashMap::new(),
             }),
             std::sync::Condvar::new(),
         ));
@@ -2095,6 +2182,8 @@ fn queue_tile(path: String, responder: tauri::UriSchemeResponder) {
                         let mut jobs = q.0.lock().unwrap_or_else(|e| e.into_inner());
                         loop {
                             if let Some(path) = jobs.queued.pop_back() {
+                                // started: no longer dropped when given up
+                                jobs.wanted.remove(&path);
                                 let enqueued_at = jobs
                                     .queued_at
                                     .remove(&path)
@@ -2148,8 +2237,12 @@ fn queue_tile(path: String, responder: tauri::UriSchemeResponder) {
     let mut jobs = q.0.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(responders) = jobs.responders.get_mut(&path) {
         responders.push(responder);
+        if let Some(w) = jobs.wanted.get_mut(&path) {
+            *w += 1;
+        }
         return;
     }
+    jobs.wanted.insert(path.clone(), 1);
     jobs.queued.push_back(path.clone());
     jobs.queued_at.insert(path.clone(), std::time::Instant::now());
     jobs.responders.insert(path, vec![responder]);
@@ -2173,6 +2266,8 @@ pub fn run() {
             system_info,
             open_folder,
             chart_info,
+            tiles_cancel,
+            ui_log,
             chart_feature,
             chart_depth_at,
             chart_scale_at,
@@ -2321,6 +2416,7 @@ pub fn run() {
             marks_delete,
             symbols_list,
             setter_open,
+            library_window_open,
             library_trash,
             library_backup_dir,
             library_backup_to_info,
@@ -2353,6 +2449,7 @@ pub fn run() {
             library_current,
             library_pick_db,
             library_use,
+            library_unload,
             library_save_copy,
             library_merge,
             library_file_contents,
@@ -2366,9 +2463,21 @@ pub fn run() {
             pbathy::pbathy_pick_xyz_save,
             pbathy::pbathy_export_xyz,
             pbathy::pbathy_import_from_library,
+            pbathy::pbathy_pick_set_save,
+            pbathy::pbathy_pick_set_open,
+            pbathy::pbathy_export_area,
+            pbathy::pbathy_unload,
             library_backups,
             library_use_backup,
             marks_update,
+            groups_list,
+            group_save,
+            group_show,
+            groups_show_only,
+            group_delete,
+            marks_move,
+            inbox_id,
+            inbox_sweep,
             tracks_export,
             tracks_set_depth_ref,
             tracks_depth_unknown,
@@ -2512,18 +2621,27 @@ pub fn run() {
             // Charts: open in the background (the first run unzips the LINZ downloads).
             let _ = std::fs::create_dir_all(coast_dir(app.handle()));
             let _ = std::fs::create_dir_all(bathy_dir(app.handle()));
-            // the S-63 activation needs this computer's fingerprint (a second or so)
+            // The depth images and the charts open side by side: one after the other, the charts
+            // waited about six seconds at startup for the depth images and the S-63 fingerprint.
             let h = app.handle().clone();
             std::thread::spawn(move || {
-                // the depth images first (their metadata only: quick). Until each is open its
-                // tiles come back clear, and the chart keeps a clear tile once it has it, so
-                // it is told to ask again ("depth-images-ready", main.js)
+                // the depth images (their metadata only). Until each is open its tiles come back
+                // clear, and the chart keeps a clear tile once it has it, so it is told to ask
+                // again ("depth-images-ready", main.js)
+                let t = std::time::Instant::now();
                 open_hires(&h);
                 depthpacks::open(&h);
                 open_nzbathy(&h);
                 pbathy::open(&h);
                 let _ = h.emit("depth-images-ready", ());
+                log_chart_tile(&format!("startup: depth images open in {:.1} s", t.elapsed().as_secs_f64()));
+            });
+            // the S-63 activation needs this computer's fingerprint (a second or so)
+            let h = app.handle().clone();
+            std::thread::spawn(move || {
+                let t = std::time::Instant::now();
                 s63_cmd::load(&h);
+                log_chart_tile(&format!("startup: S-63 credentials read in {:.1} s", t.elapsed().as_secs_f64()));
                 open_charts(h);
             });
 

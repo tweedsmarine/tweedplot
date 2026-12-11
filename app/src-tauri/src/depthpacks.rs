@@ -45,7 +45,7 @@ pub fn tile_png(z: u8, x: u32, y: u32) -> Option<Vec<u8>> {
 }
 
 /// The packages here, the editions and anything that couldn't be read.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn depthpack_status(app: tauri::AppHandle) -> Value {
     let p = packs();
     let infos = p.as_ref().map(|p| p.infos()).unwrap_or_default();
@@ -261,7 +261,7 @@ pub async fn depthpack_import(app: tauri::AppHandle, folder: bool) -> Result<Val
 }
 
 /// Delete a package by file name, or all with "".
-#[tauri::command]
+#[tauri::command(async)]
 pub fn depthpack_delete(app: tauri::AppHandle, file: String) -> Result<(), String> {
     if file.contains(['/', '\\']) || file.contains("..") {
         return Err("bad name".into());

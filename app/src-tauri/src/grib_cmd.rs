@@ -26,7 +26,7 @@ pub(crate) fn gribdl_models() -> Vec<gribdl::ModelInfo> {
     gribdl::Model::all().iter().map(|m| m.info()).collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn gribdl_estimate(req: gribdl::Request) -> serde_json::Value {
     let steps = req.model.hours(req.hours, req.every);
     serde_json::json!({ "bytes": gribdl::estimate_bytes(&req), "download": gribdl::download_bytes(&req), "steps": steps.len(), "last": steps.last(), "step": gribdl::ocean_step(&req).map(|(res, k)| serde_json::json!({ "res": res, "k": k })) })
@@ -161,7 +161,7 @@ pub(crate) async fn grib_load(app: tauri::AppHandle, path: String) -> Result<gri
     Ok(s)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn grib_unload(path: String) {
     GRIBS.lock().unwrap_or_else(|e| e.into_inner()).remove(&path);
 }
@@ -195,7 +195,7 @@ pub(crate) async fn grib_add(app: tauri::AppHandle) -> Result<Vec<String>, Strin
 
 /// Delete GRIB files from the GRIB folders: never a loaded file, and never from qtVlm's own folder.
 /// Returns how many were deleted.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn grib_delete(paths: Vec<String>) -> Result<usize, String> {
     let dirs = grib_dirs();
     let loaded = GRIBS.lock().unwrap_or_else(|e| e.into_inner());
@@ -212,7 +212,7 @@ pub(crate) fn grib_delete(paths: Vec<String>) -> Result<usize, String> {
     Ok(n)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn grib_loaded() -> Vec<grib::Summary> {
     GRIBS
         .lock()
