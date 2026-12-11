@@ -58,38 +58,158 @@ fn linz_base() -> String {
     std::env::var("RACENAV_LINZ_MB_URL").unwrap_or_else(|_| "https://www.linz.govt.nz/sites/default/files".into())
 }
 
+/// LINZ's maritime boundary downloads page, where the current links are.
+fn linz_page() -> String {
+    std::env::var("RACENAV_LINZ_MB_PAGE")
+        .unwrap_or_else(|_| "https://www.linz.govt.nz/guidance/marine-information/maritime-boundaries/maritime-boundary-downloads".into())
+}
+
 fn mpi_base() -> String {
     std::env::var("RACENAV_MPI_URL").unwrap_or_else(|_| "https://geospatial.mpi.govt.nz/portal/rest/services/MARINE".into())
 }
 
-/// Download LINZ's maritime boundary zips into `dir/boundaries`. A zip that fails is
-/// skipped (and named in the result); it's an error only when none could be had.
+/// What a boundary link's text says it is (the page's link text, e.g. "Chatham Island
+/// shape files"), as one of [`BOUNDARY_ZIPS`]. The "raw data" (text) links are left out.
+fn zip_for_text(text: &str) -> Option<&'static str> {
+    let t = text.to_ascii_lowercase();
+    if t.contains("raw") {
+        return None;
+    }
+    [
+        ("australia", "ShpAUS-NZ.zip"),
+        ("contiguous", "24CZ.zip"),
+        ("exclusive economic", "eez_website.zip"),
+        ("chatham", "ShpCHA.zip"),
+        ("auckland island", "ShpAUC.zip"),
+        ("antipodes", "ShpANT.zip"),
+        ("bounty", "ShpBOU.zip"),
+        ("campbell", "ShpCAM.zip"),
+        ("three kings", "ShpTKI.zip"),
+        ("raoul", "ShpRAO.zip"),
+        ("macauley", "ShpMAC.zip"),
+        ("curtis", "ShpCCI.zip"),
+        ("esperance", "ShpESP.zip"),
+        ("snares", "ShpSNA.zip"),
+        ("territorial sea", "ShpNZ.zip"),
+    ]
+    .into_iter()
+    .find(|(w, _)| t.contains(w))
+    .map(|(_, z)| z)
+}
+
+/// The zip links on LINZ's downloads page, by the name TweedPlot keeps each file under
+/// (the chart crate tells the boundaries apart by those names). LINZ's site moves files
+/// into dated folders and adds suffixes ("2025-06/ShpCHA_0.zip"), so a link is matched by
+/// its file name first (case and a "_0"-style suffix ignored), then by its text.
+pub fn boundary_links(html: &str, site: &str) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    let mut rest = html;
+    while let Some(i) = rest.find("href=\"") {
+        rest = &rest[i + 6..];
+        let Some(j) = rest.find('"') else { break };
+        let href = rest[..j].replace("&amp;", "&");
+        rest = &rest[j..];
+        // the link's text, tags removed (up to </a>)
+        let mut text = String::new();
+        if let Some(k) = rest.find('>') {
+            let after = &rest[k + 1..];
+            let mut tag = false;
+            for c in after[..after.find("</a>").unwrap_or(0)].chars() {
+                match c {
+                    '<' => tag = true,
+                    '>' => tag = false,
+                    _ if !tag => text.push(c),
+                    _ => {}
+                }
+            }
+        }
+        let file = href.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("").replace("%20", " ");
+        let lower = file.to_ascii_lowercase();
+        let by_name = lower.strip_suffix(".zip").and_then(|stem| {
+            let stem = match stem.rsplit_once('_') {
+                Some((a, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => a,
+                _ => stem,
+            };
+            BOUNDARY_ZIPS.iter().copied().find(|z| z.to_ascii_lowercase() == format!("{stem}.zip"))
+        });
+        // a link by its text only when it isn't another known zip (eez_website.zip vs "EEZ" text)
+        let is_zip = lower.ends_with(".zip") || href.contains("/download") || href.contains("/media/");
+        let Some(name) = by_name.or_else(|| if is_zip && !lower.starts_with("raw") { zip_for_text(&text) } else { None }) else { continue };
+        if out.iter().any(|(n, _)| *n == name) {
+            continue;
+        }
+        let url = if href.starts_with("http") {
+            href
+        } else if href.starts_with('/') {
+            format!("{site}{href}")
+        } else {
+            format!("{site}/{href}")
+        };
+        out.push((name, url));
+    }
+    out
+}
+
+/// "https://host/..." → "https://host".
+fn site_of(url: &str) -> String {
+    let after = url.find("://").map_or(0, |i| i + 3);
+    url[..after + url[after..].find('/').unwrap_or(url.len() - after)].to_string()
+}
+
+/// Download LINZ's maritime boundary zips into `dir/boundaries`. Each zip's address comes
+/// from LINZ's downloads page when it lists it, with the old fixed address as a fallback.
+/// A zip that fails is skipped (and named in the result, saying when an earlier copy is
+/// still in use); it's an error only when none could be had.
 pub fn boundaries(dir: &Path, progress: &(dyn Fn(u64, u64) + Sync), cancel: &AtomicBool) -> Result<(usize, Vec<String>)> {
     let out = dir.join("boundaries");
     std::fs::create_dir_all(&out)?;
     let c = client()?;
+    let page = linz_page();
+    let links = c
+        .get(&page)
+        .send()
+        .ok()
+        .filter(|r| r.status().is_success())
+        .and_then(|r| r.text().ok())
+        .map(|html| boundary_links(&html, &site_of(&page)))
+        .unwrap_or_default();
     let (mut got, mut failed) = (0, Vec::new());
     for (i, name) in BOUNDARY_ZIPS.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
         progress(i as u64, BOUNDARY_ZIPS.len() as u64);
-        let url = format!("{}/{name}", linz_base());
-        let r = c.get(&url).send().map_err(|e| Error::Http(why(&e))).and_then(|r| {
-            if !r.status().is_success() {
-                return Err(Error::Http(format!("HTTP {} from {url}", r.status().as_u16())));
+        let mut urls: Vec<String> = links.iter().filter(|(n, _)| n == name).map(|(_, u)| u.clone()).collect();
+        let fixed = format!("{}/{name}", linz_base());
+        if !urls.contains(&fixed) {
+            urls.push(fixed);
+        }
+        let mut last = String::new();
+        let mut ok = false;
+        for url in &urls {
+            let r = c.get(url).send().map_err(|e| Error::Http(why(&e))).and_then(|r| {
+                if !r.status().is_success() {
+                    return Err(Error::Http(format!("HTTP {} from {url}", r.status().as_u16())));
+                }
+                r.bytes().map_err(|e| Error::Http(why(&e)))
+            });
+            match r {
+                Ok(b) if b.starts_with(b"PK") => {
+                    let part = out.join(format!("{name}.part"));
+                    std::fs::write(&part, &b)?;
+                    std::fs::rename(&part, out.join(name))?;
+                    ok = true;
+                    break;
+                }
+                Ok(_) => last = format!("not a zip from {url}"),
+                Err(e) => last = e.to_string(),
             }
-            r.bytes().map_err(|e| Error::Http(why(&e)))
-        });
-        match r {
-            Ok(b) if b.starts_with(b"PK") => {
-                let part = out.join(format!("{name}.part"));
-                std::fs::write(&part, &b)?;
-                std::fs::rename(&part, out.join(name))?;
-                got += 1;
-            }
-            Ok(_) => failed.push(format!("{name}: not a zip")),
-            Err(e) => failed.push(format!("{name}: {e}")),
+        }
+        if ok {
+            got += 1;
+        } else {
+            let kept = if out.join(name).is_file() { " (the earlier copy is still used)" } else { "" };
+            failed.push(format!("{name}: {last}{kept}"));
         }
     }
     progress(BOUNDARY_ZIPS.len() as u64, BOUNDARY_ZIPS.len() as u64);
@@ -306,6 +426,48 @@ mod tests {
             }
         });
         format!("http://{addr}")
+    }
+
+    #[test]
+    fn boundary_links_follow_the_page() {
+        let html = r#"<h3>New Zealand Territorial Seas</h3>
+          <a href="/sites/default/files/2025-06/ShpNZ_0.zip" type="application/zip"><span>New Zealand Territorial Seas shape files</span></a>
+          <a href="/sites/default/files/2025-06/RawNZ.zip">New Zealand Territorial Seas raw data</a>
+          <a href="/system/files/2024-01/Chatham%20Islands%20shapefile.zip">Chatham Island shape files</a>
+          <a href="https://www.linz.govt.nz/sites/default/files/eez_website.zip">New Zealand Exclusive Economic Zone shape files</a>
+          <a href="/media/1234/download">Snares Islands / Tini Heke shape files</a>
+          <a href="/guidance/marine-information/maritime-boundaries/maritime-boundary-definitions">Definitions</a>"#;
+        let l = boundary_links(html, "https://www.linz.govt.nz");
+        assert_eq!(
+            l,
+            vec![
+                ("ShpNZ.zip", "https://www.linz.govt.nz/sites/default/files/2025-06/ShpNZ_0.zip".to_string()),
+                ("ShpCHA.zip", "https://www.linz.govt.nz/system/files/2024-01/Chatham%20Islands%20shapefile.zip".to_string()),
+                ("eez_website.zip", "https://www.linz.govt.nz/sites/default/files/eez_website.zip".to_string()),
+                ("ShpSNA.zip", "https://www.linz.govt.nz/media/1234/download".to_string()),
+            ]
+        );
+        assert_eq!(site_of("https://www.linz.govt.nz/guidance/x"), "https://www.linz.govt.nz");
+        assert_eq!(site_of("http://127.0.0.1:5/page"), "http://127.0.0.1:5");
+    }
+
+    #[test]
+    fn boundaries_use_the_page_links_then_the_fixed_ones() {
+        let zip = "PK\u{3}\u{4}fake".to_string();
+        let page = r#"<a href="/files/2026-01/ShpCHA_0.zip">Chatham Island shape files</a>"#.to_string();
+        let base = serve(vec![("/page", page), ("/files/2026-01/ShpCHA_0.zip", zip.clone()), ("/old/ShpNZ.zip", zip)]);
+        std::env::set_var("RACENAV_LINZ_MB_PAGE", format!("{base}/page"));
+        std::env::set_var("RACENAV_LINZ_MB_URL", format!("{base}/old"));
+        let dir = std::env::temp_dir().join(format!("tp-mb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (got, failed) = boundaries(&dir, &|_, _| {}, &AtomicBool::new(false)).unwrap();
+        std::env::remove_var("RACENAV_LINZ_MB_PAGE");
+        std::env::remove_var("RACENAV_LINZ_MB_URL");
+        assert_eq!(got, 2);
+        assert!(dir.join("boundaries/ShpCHA.zip").is_file() && dir.join("boundaries/ShpNZ.zip").is_file());
+        assert_eq!(failed.len(), BOUNDARY_ZIPS.len() - 2);
+        assert!(failed.iter().any(|f| f.starts_with("ShpAUC.zip: HTTP 404")), "{failed:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
