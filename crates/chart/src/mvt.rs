@@ -37,6 +37,11 @@ impl Layer {
         self.features.len()
     }
 
+    /// The encoded size of its features (for the tile log).
+    pub fn bytes(&self) -> usize {
+        self.features.iter().map(Vec::len).sum()
+    }
+
     pub fn add(&mut self, geom: &TileGeom, props: &[(&str, Value)]) {
         let (gtype, cmds) = match geom {
             TileGeom::Points(p) => (1, encode_points(p)),

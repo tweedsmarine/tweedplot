@@ -105,6 +105,34 @@ pub fn decode(b: &[u8]) -> Result<Vec<Row>, crate::Error> {
     Ok(out)
 }
 
+/// Several queries' rows in one body (`rows_many`): `u32 count`, then per query `u32 length` and
+/// its rows as [`encode`] writes them.
+pub fn encode_many(sets: &[Vec<Row>]) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&(sets.len() as u32).to_le_bytes());
+    for rows in sets {
+        let e = encode(rows);
+        b.extend_from_slice(&(e.len() as u32).to_le_bytes());
+        b.extend_from_slice(&e);
+    }
+    b
+}
+
+/// The row sets of [`encode_many`], in the order of the queries.
+pub fn decode_many(b: &[u8]) -> Result<Vec<Vec<Row>>, crate::Error> {
+    let bad = || crate::Error::Protocol("row sets cut short".into());
+    let n = u32::from_le_bytes(b.get(..4).ok_or_else(bad)?.try_into().unwrap()) as usize;
+    let mut p = 4usize;
+    let mut out = Vec::with_capacity(n.min(1 << 16));
+    for _ in 0..n {
+        let l = u32::from_le_bytes(b.get(p..p + 4).ok_or_else(bad)?.try_into().unwrap()) as usize;
+        p += 4;
+        out.push(decode(b.get(p..p + l).ok_or_else(bad)?)?);
+        p += l;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,5 +147,8 @@ mod tests {
         assert!(decode(&encode(&rows)[..10]).is_err());
         assert_eq!(Value::Real(3.0).as_text().as_deref(), Some("3"));
         assert_eq!(Value::Text(" 4.5".into()).as_f64(), Some(4.5));
+        let sets = vec![rows.clone(), vec![], rows[..1].to_vec()];
+        assert_eq!(decode_many(&encode_many(&sets)).unwrap(), sets);
+        assert!(decode_many(&encode_many(&sets)[..20]).is_err());
     }
 }

@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use plugin_api::protocol::TableMeta;
+use plugin_api::protocol::{RowsQuery, TableMeta};
 use plugin_api::Row;
 use rusqlite::Connection;
 
@@ -19,6 +19,60 @@ pub trait RemoteSource: Send + Sync {
     fn feature(&self, db: u32, table: &str, fid: i64, cols: &[&str]) -> Option<Row>;
     /// The median of a numeric column (for SCAMIN), or None.
     fn median(&self, db: u32, table: &str, col: &str) -> Option<f64>;
+    /// Several [`rows`](Self::rows) queries at once, answers in the same order (a chart tile's
+    /// tables in one request). By default one at a time.
+    fn rows_many(&self, queries: &[RowsQuery]) -> Vec<Vec<Row>> {
+        queries.iter().map(|q| self.rows(q.db, &q.table, q.bbox, &q.cols.iter().map(String::as_str).collect::<Vec<_>>())).collect()
+    }
+}
+
+/// The rows a tile fetched ahead from a plugin, for every column of the table: the tile's
+/// queries are answered from here rather than each going to the plugin (see `prefetch`).
+pub(crate) struct Fetched {
+    cols: Vec<String>,
+    rows: Vec<Row>,
+}
+
+type MemoKey = (usize, String, [u64; 4]);
+
+thread_local! {
+    /// The rows fetched ahead for the tile this thread is drawing (empty between tiles).
+    static MEMO: std::cell::RefCell<std::collections::HashMap<MemoKey, Arc<Fetched>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn key(db: usize, table: &str, b: [f64; 4]) -> MemoKey {
+    (db, table.to_string(), b.map(f64::to_bits))
+}
+
+/// Clears the rows fetched for a tile when the tile is done (or drawing it panicked). Says what
+/// was fetched, for the tile log: tables, rows, geometry bytes.
+pub(crate) struct MemoGuard {
+    pub tables: usize,
+    pub rows: usize,
+    pub bytes: usize,
+}
+
+impl Drop for MemoGuard {
+    fn drop(&mut self) {
+        MEMO.with(|m| m.borrow_mut().clear());
+    }
+}
+
+/// The rows of `table` (in the store's database `db`) in `b`, with the columns `cols`, if the
+/// tile being drawn fetched them ahead. Columns the table hasn't are Null, as the plugin does.
+pub(crate) fn memo_rows(db: usize, table: &str, b: [f64; 4], cols: &[&str]) -> Option<Vec<Row>> {
+    let f = MEMO.with(|m| m.borrow().get(&key(db, table, b)).cloned())?;
+    let idx: Vec<Option<usize>> = cols.iter().map(|c| f.cols.iter().position(|x| x == c)).collect();
+    Some(
+        f.rows
+            .iter()
+            .map(|r| Row {
+                fid: r.fid,
+                vals: idx.iter().map(|i| i.and_then(|i| r.vals.get(i).cloned()).unwrap_or(plugin_api::Value::Null)).collect(),
+                geom: r.geom.clone(),
+            })
+            .collect(),
+    )
 }
 
 /// A database of the chart store: a GeoPackage it opened, or one a plugin holds.
@@ -74,6 +128,62 @@ impl crate::ChartStore {
     /// Whether any table comes from a plugin.
     pub fn has_remote(&self) -> bool {
         self.dbs.iter().any(|d| matches!(d, Db::Remote(..)))
+    }
+
+    /// Fetch ahead, in one request per plugin, every plugin table in `tables` in `bbox` (with
+    /// each wrap shift), with all their columns; the tile's queries are then answered from
+    /// that (see [`memo_rows`]) until the guard is dropped. A plugin answers one request per
+    /// table otherwise: scores of round trips for each tile, which all the tile workers queue
+    /// for. Tables not fetched ahead are still asked for one at a time.
+    pub(crate) fn prefetch(&self, tables: &[&crate::TableInfo], bbox: [f64; 4]) -> MemoGuard {
+        let mut guard = MemoGuard { tables: 0, rows: 0, bytes: 0 };
+        MEMO.with(|m| m.borrow_mut().clear());
+        // per plugin (by its source): the queries, and where each answer goes
+        let mut by_src: Vec<(Arc<dyn RemoteSource>, Vec<RowsQuery>, Vec<MemoKey>, Vec<Vec<String>>)> = Vec::new();
+        for t in tables {
+            let Db::Remote(src, db) = &self.dbs[t.db] else { continue };
+            if !t.touches(bbox) {
+                continue;
+            }
+            let i = match by_src.iter().position(|(s, ..)| Arc::ptr_eq(s, src)) {
+                Some(i) => i,
+                None => {
+                    by_src.push((src.clone(), Vec::new(), Vec::new(), Vec::new()));
+                    by_src.len() - 1
+                }
+            };
+            for shift in crate::wrap_shifts(bbox) {
+                let b = [bbox[0] + shift, bbox[1], bbox[2] + shift, bbox[3]];
+                let k = key(t.db, &t.table, b);
+                if by_src[i].2.contains(&k) {
+                    continue;
+                }
+                // big lines and areas come cut to the tile and well beyond its buffer, as the tile
+                // would cut them on arrival (features::clip_big, `wide` in render): a sea area
+                // of thousands of points was sent whole for every tile it touches
+                let (mx, my) = ((b[2] - b[0]) * 0.1, (b[3] - b[1]) * 0.1);
+                let clip = Some([b[0] - mx, b[1] - my, b[2] + mx, b[3] + my]);
+                by_src[i].1.push(RowsQuery { db: *db, table: t.table.clone(), bbox: b, cols: t.cols.clone(), clip });
+                by_src[i].2.push(k);
+                by_src[i].3.push(t.cols.clone());
+            }
+        }
+        for (src, queries, keys, cols) in by_src {
+            let answers = src.rows_many(&queries);
+            if answers.len() != keys.len() {
+                continue; // something went wrong: the tile asks table by table
+            }
+            MEMO.with(|m| {
+                let mut m = m.borrow_mut();
+                for ((k, cols), rows) in keys.into_iter().zip(cols).zip(answers) {
+                    guard.tables += 1;
+                    guard.rows += rows.len();
+                    guard.bytes += rows.iter().map(|r| r.geom.len()).sum::<usize>();
+                    m.insert(k, Arc::new(Fetched { cols, rows }));
+                }
+            });
+        }
+        guard
     }
 }
 
@@ -224,6 +334,74 @@ mod tests {
         let fa = local.feature(ti, 1).map(|f| f.attrs);
         assert!(fa.is_some());
         assert_eq!(fa, remote.feature(rt, 1).map(|f| f.attrs));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Counts the plugin's requests: one at a time, and fetched ahead in one go.
+    struct Counting {
+        inner: LocalFiles,
+        singles: std::sync::atomic::AtomicUsize,
+        many: std::sync::atomic::AtomicUsize,
+        clipped: std::sync::atomic::AtomicUsize,
+    }
+    impl RemoteSource for Counting {
+        fn rows(&self, db: u32, table: &str, bbox: [f64; 4], cols: &[&str]) -> Vec<Row> {
+            self.singles.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.inner.rows(db, table, bbox, cols)
+        }
+        fn feature(&self, db: u32, table: &str, fid: i64, cols: &[&str]) -> Option<Row> {
+            self.inner.feature(db, table, fid, cols)
+        }
+        fn median(&self, db: u32, table: &str, col: &str) -> Option<f64> {
+            self.inner.median(db, table, col)
+        }
+        /// As the S-63 plugin answers: big geometries cut to the query's `clip` (here of more
+        /// than 8 points, so the test cell has some: cut, they must still draw the same).
+        fn rows_many(&self, queries: &[RowsQuery]) -> Vec<Vec<Row>> {
+            self.many.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let mut sets = self.inner.rows_many(queries);
+            for (q, rows) in queries.iter().zip(sets.iter_mut()) {
+                let Some(c) = q.clip else { continue };
+                for r in rows.iter_mut() {
+                    if let Some(g) = plugin_api::clip::clip_gpkg(&r.geom, c, 8) {
+                        r.geom = g;
+                        self.clipped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            }
+            sets
+        }
+    }
+
+    /// A tile reads a plugin's tables in one request (fetched ahead), not one per table, and
+    /// draws the same as when each table is asked for alone, with big geometries cut to the
+    /// tile by the plugin.
+    #[test]
+    fn a_tile_asks_the_plugin_once() {
+        let dir = std::env::temp_dir().join(format!("tp_remote_once_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("local")).unwrap();
+        let c = enc_s57::cell::Cell::from_bytes(include_bytes!("../tests/data/1B5X02NE.000"), &[]).unwrap();
+        let file = dir.join("local/cell.gpkg");
+        crate::enc::write_gpkg(&c, &file).unwrap();
+        let local = crate::ChartStore::open_dirs(&[dir.join("local")]).unwrap();
+        let (src, metas) = LocalFiles::open(std::slice::from_ref(&file)).unwrap();
+        let counting = Arc::new(Counting { inner: src, singles: Default::default(), many: Default::default(), clipped: Default::default() });
+        let mut remote = crate::ChartStore::open_dirs(&[dir.join("none")]).unwrap();
+        remote.add_remote(counting.clone(), &metas);
+        remote.prepare(); // the coverage index (read once, table by table)
+        let b = local.tables.iter().find(|t| t.kind == crate::Kind::DepthArea).unwrap().bounds;
+        let (lon, lat) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+        for z in [12u8, 14, 16, 17] {
+            let (x, y) = tile_of(lon, lat, z);
+            let before = (counting.singles.load(std::sync::atomic::Ordering::Relaxed), counting.many.load(std::sync::atomic::Ordering::Relaxed));
+            assert_eq!(local.tile(z, x, y), remote.tile(z, x, y), "tile {z}/{x}/{y}");
+            let singles = counting.singles.load(std::sync::atomic::Ordering::Relaxed) - before.0;
+            let many = counting.many.load(std::sync::atomic::Ordering::Relaxed) - before.1;
+            assert_eq!(many, 1, "z{z}: one request for the tile's tables");
+            assert!(singles == 0, "z{z}: {singles} tables still asked for one at a time");
+        }
+        assert!(counting.clipped.load(std::sync::atomic::Ordering::Relaxed) > 0, "a big geometry was cut by the plugin");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

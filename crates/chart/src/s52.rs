@@ -36,6 +36,8 @@ pub struct S52 {
     done: RwLock<(u64, Arc<HashMap<usize, TableSymbols>>)>,
     /// One run at a time.
     running: Mutex<()>,
+    /// The portrayal catalogue as installed (version and its rule files), for the cache key.
+    rules_id: String,
 }
 
 impl S52 {
@@ -53,6 +55,7 @@ impl S52 {
             generation: AtomicU64::new(1),
             done: RwLock::new((0, Arc::new(HashMap::new()))),
             running: Mutex::new(()),
+            rules_id: rules_id(pc),
         };
         // TweedPlot's defaults where they differ from the catalogue's: isolated dangers in
         // shallow water (the catalogue has it on) is a mariner's choice, off to start with
@@ -366,6 +369,115 @@ pub fn texts(instructions: &str) -> Vec<Text> {
         }
     }
     out
+}
+
+/// Where the portrayal's results are kept between runs (set by the app at start): the rules take
+/// most of the 10–15 s a portrayal of a full chart set takes, every start, so a table whose
+/// features, context and rules are exactly as last time takes its results from here. The key is
+/// a hash of everything the rules are given, so a changed cell or setting is portrayed again.
+pub static S52_CACHE_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+/// The catalogue's identity for the cache key: each rule file's name, size and time.
+fn rules_id(pc: &std::path::Path) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut files: Vec<(String, u64, u64)> = std::fs::read_dir(pc.join("Rules"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+            Some((e.file_name().to_string_lossy().into_owned(), m.len(), t))
+        })
+        .collect();
+    files.sort();
+    files.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// Raised when what is cached changes shape, so older files are never read.
+const CACHE_VERSION: u32 = 1;
+/// Cache files not used for this long are deleted.
+const CACHE_KEEP_DAYS: u64 = 30;
+
+// for the log: how a run went (summed over its threads)
+static CACHE_HITS: AtomicU64 = AtomicU64::new(0);
+static READ_MS: AtomicU64 = AtomicU64::new(0);
+static RULES_MS: AtomicU64 = AtomicU64::new(0);
+
+fn cache_file(key: u64) -> Option<std::path::PathBuf> {
+    S52_CACHE_DIR.get().map(|d| d.join(format!("{key:016x}.s52")))
+}
+
+fn cache_read(key: u64) -> Option<Vec<portrayal::Portrayal>> {
+    let f = cache_file(key)?;
+    let text = std::fs::read_to_string(&f).ok()?;
+    let mut lines = text.split('\n');
+    if lines.next()? != format!("tweedplot-s52 {CACHE_VERSION}") {
+        return None;
+    }
+    let mut out = Vec::new();
+    for l in lines.filter(|l| !l.is_empty()) {
+        let mut it = l.split('\t');
+        let (id, ins, obs) = (it.next()?, it.next()?, it.next().unwrap_or(""));
+        out.push(portrayal::Portrayal { id: id.into(), instructions: unescape(ins), observed: unescape(obs) });
+    }
+    // used: kept for another CACHE_KEEP_DAYS
+    if let Ok(file) = std::fs::File::options().write(true).open(&f) {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
+    Some(out)
+}
+
+fn cache_write(key: u64, out: &[portrayal::Portrayal]) {
+    let Some(f) = cache_file(key) else { return };
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let mut text = format!("tweedplot-s52 {CACHE_VERSION}\n");
+    for o in out {
+        text.push_str(&format!("{}\t{}\t{}\n", escape(&o.id), escape(&o.instructions), escape(&o.observed)));
+    }
+    // written beside it, then renamed: a half-written file is never read
+    let tmp = f.with_extension(format!("tmp{}", std::process::id()));
+    if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &f).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+fn escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n")
+}
+
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match it.next() {
+            Some('t') => out.push('\t'),
+            Some('n') => out.push('\n'),
+            Some(o) => out.push(o),
+            None => {}
+        }
+    }
+    out
+}
+
+/// Delete cache files not used for CACHE_KEEP_DAYS.
+fn cache_prune() {
+    let Some(d) = S52_CACHE_DIR.get() else { return };
+    let Ok(rd) = std::fs::read_dir(d) else { return };
+    let keep = std::time::Duration::from_secs(CACHE_KEEP_DAYS * 86_400);
+    for e in rd.flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok()).is_some_and(|age| age > keep);
+        if old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 const TEXT_SEP: char = '\u{1f}';
@@ -812,6 +924,10 @@ impl ChartStore {
             .map(|(i, _)| i)
             .collect();
         let total = todo.len();
+        let t0 = std::time::Instant::now();
+        for c in [&CACHE_HITS, &READ_MS, &RULES_MS] {
+            c.store(0, Ordering::Relaxed);
+        }
         let n = std::sync::atomic::AtomicUsize::new(0);
         let stale = || s.generation.load(Ordering::SeqCst) != generation;
         let out: Vec<(usize, TableSymbols)> = todo
@@ -830,6 +946,14 @@ impl ChartStore {
         }
         *s.done.write().unwrap_or_else(|e| e.into_inner()) = (generation, Arc::new(out.into_iter().collect()));
         self.clear_cache();
+        crate::log(&format!(
+            "charts: portrayal of {total} tables in {:.1} s, {} from the cache; reading the charts {:.1} s, the rules {:.1} s (over all threads)",
+            t0.elapsed().as_secs_f64(),
+            CACHE_HITS.load(Ordering::Relaxed),
+            READ_MS.load(Ordering::Relaxed) as f64 / 1000.0,
+            RULES_MS.load(Ordering::Relaxed) as f64 / 1000.0
+        ));
+        cache_prune();
         total.max(1)
     }
 
@@ -967,14 +1091,40 @@ impl ChartStore {
             }
             features.push(f);
         }
-        let mut trace = Vec::new();
-        let out = match p.portray(&features, &mut trace) {
-            Ok(o) => o,
-            Err(e) => {
-                eprintln!("charts: portrayal of {} failed: {e}", t.table);
-                return HashMap::new();
+        READ_MS.fetch_add(t0.elapsed().as_millis() as u64, Ordering::Relaxed);
+        let t1 = std::time::Instant::now();
+        // everything the rules are given: the features, the context, the rules themselves
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (CACHE_VERSION, env!("CARGO_PKG_VERSION"), &s.rules_id, &t.table, class.code).hash(&mut h);
+            for c in p.context() {
+                (&c.id, p.value(&c.id)).hash(&mut h);
             }
+            // (in a fixed order: sector lights are gathered through a hash map)
+            let mut each: Vec<String> = features.iter().map(|f| format!("{f:?}")).collect();
+            each.sort_unstable();
+            each.hash(&mut h);
+            h.finish()
         };
+        let mut trace = Vec::new();
+        let out = match cache_read(key) {
+            Some(o) => {
+                CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+                o
+            }
+            None => match p.portray(&features, &mut trace) {
+                Ok(o) => {
+                    cache_write(key, &o);
+                    o
+                }
+                Err(e) => {
+                    eprintln!("charts: portrayal of {} failed: {e}", t.table);
+                    return HashMap::new();
+                }
+            },
+        };
+        RULES_MS.fetch_add(t1.elapsed().as_millis() as u64, Ordering::Relaxed);
         let mut map = HashMap::new();
         for o in out {
             let sy: Arc<str> = if class.geo == crate::s57::Geo::Point {
@@ -1051,6 +1201,52 @@ impl ChartStore {
 
 #[cfg(test)]
 mod tests {
+    /// The second portrayal of the same charts in the same context comes from the cache, with
+    /// the same results; another context is portrayed again.
+    #[test]
+    fn portrayal_cache() {
+        let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/resources");
+        let dir = std::env::temp_dir().join(format!("tp_s52cache_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("charts")).unwrap();
+        let _ = super::S52_CACHE_DIR.set(dir.join("cache"));
+        let c = enc_s57::cell::Cell::from_bytes(include_bytes!("../tests/data/1B5X02NE.000"), &[]).unwrap();
+        crate::enc::write_gpkg(&c, &dir.join("charts/cell.gpkg")).unwrap();
+        let open = || {
+            let st = crate::ChartStore::open_dirs(&[dir.join("charts")]).unwrap();
+            st.set_s52(Some(super::S52::open(&res.join("s101-pc"), &res.join("s101-fc/101_Feature_Catalogue_2.1.0.20260612_Unsigned.xml")).unwrap()));
+            st
+        };
+        let results = |st: &crate::ChartStore| {
+            let s = st.s52.read().unwrap().clone().unwrap();
+            let done = s.done.read().unwrap().1.clone();
+            let mut v: Vec<(usize, Vec<(i64, String)>)> = done
+                .iter()
+                .map(|(t, m)| {
+                    let mut e: Vec<(i64, String)> = m.iter().map(|(f, x)| (*f, x.to_string())).collect();
+                    e.sort();
+                    (*t, e)
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        let hits = || super::CACHE_HITS.load(std::sync::atomic::Ordering::Relaxed);
+        let a = open();
+        assert!(a.s52_warm(&|_, _| {}) > 0);
+        assert_eq!(hits(), 0, "nothing cached yet");
+        let first = results(&a);
+        assert!(first.iter().any(|(_, e)| !e.is_empty()));
+        let b = open();
+        let n = b.s52_warm(&|_, _| {});
+        assert!(n > 0 && hits() > 0, "from the cache the second time");
+        assert_eq!(results(&b), first);
+        b.set_s52_context("SafetyContour", "123");
+        b.s52_warm(&|_, _| {});
+        assert!(std::fs::read_dir(dir.join("cache")).unwrap().count() > first.len(), "another context, other results");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn drawing_priorities() {
         let cat = portrayal::Catalogue::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/resources/s101-pc")).unwrap();

@@ -18,6 +18,7 @@
 //! Licensed MIT OR Apache-2.0, so plugins under any licence can use it.
 
 pub mod client;
+pub mod clip;
 pub mod frame;
 pub mod package;
 pub mod protocol;

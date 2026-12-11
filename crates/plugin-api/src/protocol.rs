@@ -13,6 +13,7 @@
 //! | `remove_cells` | `{cell}` ("" = all) | `{}` |
 //! | `open` | `{}` | [`Opened`], with `progress` events while cells are converted |
 //! | `rows` | [`RowsQuery`] | body: rows ([`crate::rows`]) |
+//! | `rows_many` | [`RowsMany`] | body: a row set per query, in order ([`crate::rows::encode_many`]) |
 //! | `feature` | [`FeatureQuery`] | body: 0 or 1 row |
 //! | `median` | `{db, table, col}` | `{value}` (null if none) |
 //! | `set_today` | `{date}` (YYYYMMDD or null) | `{}` (for the IHO S-64 tests) |
@@ -66,6 +67,21 @@ pub struct RowsQuery {
     /// [w, s, e, n]
     pub bbox: [f64; 4],
     pub cols: Vec<String>,
+    /// [w, s, e, n]: geometries of more than [`CLIP_POINTS`] points that reach outside it come
+    /// back cut to it ([`crate::clip::clip_gpkg`]). None (and plugins from before it): whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<[f64; 4]>,
+}
+
+/// Geometries of more points than this are cut to [`RowsQuery::clip`] (the app's `clip_big` uses the same).
+pub const CLIP_POINTS: usize = 400;
+
+/// `rows_many`: several [`RowsQuery`]s answered at once (a chart tile's tables in one go, rather
+/// than one request per table). Plugins from before it answer "doesn't know": the app then
+/// asks one table at a time.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RowsMany {
+    pub queries: Vec<RowsQuery>,
 }
 
 /// `feature`: one row by its key, with the columns asked for.

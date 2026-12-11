@@ -338,6 +338,194 @@ fn always_shown(code: &str) -> bool {
 }
 const HAZARD_CLIP_MIN_ZOOM: u8 = 7;
 
+thread_local! {
+    /// Where the features part of the tile drawn on this thread went (for the tile log).
+    pub(crate) static FEATURE_TIMES: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Below this zoom (smaller than about 1:1,500,000 in New Zealand waters) lights are drawn
+/// without their sectors, characteristics and labels, and the tide and tidal stream symbols are
+/// left out: at those scales they only cover each other (a 20 mm sector circle per light).
+pub(crate) const SMALL_SCALE_ZOOM: u8 = 7;
+
+/// Hazards at small scales (zoom 11 and out). Where several would stand on top of each other
+/// (their symbols are about 5 mm across), only the most dangerous of them is drawn; out to zoom
+/// 9, none within [`HAZARD_COAST_PX`] of the land, where the coast itself is the danger. A
+/// danger standing on its own in open water is always drawn. From zoom 12 every one is.
+fn thin_hazards<P>(z: u8, mut cand: Vec<(f64, [i32; 2], P)>, land: &[Vec<[i32; 2]>]) -> Vec<([i32; 2], P)> {
+    // tile units, 8 per screen pixel
+    let spread: i64 = if z >= 12 {
+        0
+    } else if z >= 9 {
+        120
+    } else {
+        160
+    };
+    if spread == 0 {
+        return cand.into_iter().map(|(_, q, p)| (q, p)).collect();
+    }
+    cand.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let near_land = z < HAZARD_COAST_ZOOM && !land.is_empty();
+    let rings: Vec<([i32; 4], &Vec<[i32; 2]>)> = if near_land {
+        land.iter()
+            .filter(|r| r.len() >= 3)
+            .map(|r| {
+                let b = r.iter().fold([i32::MAX, i32::MAX, i32::MIN, i32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+                (b, r)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let d = (HAZARD_COAST_PX * 8) as i64;
+    let by_land = |q: [i32; 2]| {
+        rings.iter().any(|(b, r)| {
+            let (x, y) = (q[0] as i64, q[1] as i64);
+            if x < b[0] as i64 - d || x > b[2] as i64 + d || y < b[1] as i64 - d || y > b[3] as i64 + d {
+                return false;
+            }
+            point_in_ring(q, r) || ring_within(q, r, d)
+        })
+    };
+    let mut grid: HashMap<(i64, i64), Vec<[i32; 2]>> = HashMap::new();
+    let mut out = Vec::new();
+    for (_, q, p) in cand {
+        let (cx, cy) = (q[0] as i64 / spread, q[1] as i64 / spread);
+        let crowded = (-1..=1).any(|dx| {
+            (-1..=1).any(|dy| {
+                grid.get(&(cx + dx, cy + dy)).is_some_and(|v| {
+                    v.iter().any(|k| {
+                        let (ex, ey) = ((k[0] - q[0]) as i64, (k[1] - q[1]) as i64);
+                        ex * ex + ey * ey < spread * spread
+                    })
+                })
+            })
+        });
+        if crowded || (near_land && by_land(q)) {
+            continue;
+        }
+        grid.entry((cx, cy)).or_default().push(q);
+        out.push((q, p));
+    }
+    out
+}
+
+/// Out to this zoom hazards next to the land are left out (see [`thin_hazards`]).
+const HAZARD_COAST_ZOOM: u8 = 10;
+/// How near the land (screen pixels) a hazard is left out at those zooms.
+const HAZARD_COAST_PX: i32 = 10;
+
+/// A line or area of more than [`BIG_POINTS`] points that reaches outside `r`, cut to `r`
+/// (None: leave it as it is). Lines become the pieces inside; an area whose outside ring is cut
+/// away entirely is left out, with its holes.
+pub(crate) fn clip_big(g: &Geom, r: crate::clip::Rect) -> Option<Geom> {
+    let n = match g {
+        Geom::Points(_) => return None,
+        Geom::Lines(l) => l.iter().map(Vec::len).sum::<usize>(),
+        Geom::Polygons(p) => p.iter().flatten().map(Vec::len).sum::<usize>(),
+    };
+    let b = geom_bounds(g);
+    if n <= BIG_POINTS || (b[0] >= r.x0 && b[2] <= r.x1 && b[1] >= r.y0 && b[3] <= r.y1) {
+        return None;
+    }
+    Some(match g {
+        Geom::Points(_) => return None,
+        Geom::Lines(l) => Geom::Lines(l.iter().flat_map(|line| crate::clip::clip_line(line, r)).filter(|p| p.len() >= 2).collect()),
+        Geom::Polygons(p) => Geom::Polygons(
+            p.iter()
+                .filter_map(|rings| {
+                    let outer = crate::clip::clip_ring(rings.first()?, r);
+                    (outer.len() >= 3)
+                        .then(|| std::iter::once(outer).chain(rings[1..].iter().map(|h| crate::clip::clip_ring(h, r)).filter(|h| h.len() >= 3)).collect())
+                })
+                .collect(),
+        ),
+    })
+}
+
+/// A ring with the points that move it less than `tol` left out (Douglas–Peucker, kept closed
+/// as given). Rings of a few points, and a `tol` of 0, are left as they are.
+pub(crate) fn thin_ring(ring: &[[f64; 2]], tol: f64) -> Vec<[f64; 2]> {
+    let n = ring.len();
+    if n <= 8 || tol <= 0.0 {
+        return ring.to_vec();
+    }
+    let mut keep = vec![false; n];
+    keep[0] = true;
+    keep[n - 1] = true;
+    // the far point from the first splits the ring, so the two halves are open lines
+    let far = (1..n - 1).max_by(|&a, &b| d2(ring[0], ring[a]).total_cmp(&d2(ring[0], ring[b]))).unwrap_or(n / 2);
+    keep[far] = true;
+    let mut todo = vec![(0usize, far), (far, n - 1)];
+    let t2 = tol * tol;
+    while let Some((i, j)) = todo.pop() {
+        if j <= i + 1 {
+            continue;
+        }
+        let (a, b) = (ring[i], ring[j]);
+        let (mut best, mut at) = (0.0, 0);
+        for (k, p) in ring.iter().enumerate().take(j).skip(i + 1) {
+            let d = seg_d2(*p, a, b);
+            if d > best {
+                best = d;
+                at = k;
+            }
+        }
+        if best > t2 {
+            keep[at] = true;
+            todo.push((i, at));
+            todo.push((at, j));
+        }
+    }
+    ring.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| *p).collect()
+}
+
+fn d2(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
+}
+
+/// The squared distance from `p` to the segment `a`–`b`.
+fn seg_d2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = dx * dx + dy * dy;
+    if l2 == 0.0 {
+        return d2(p, a);
+    }
+    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
+    d2(p, [a[0] + t * dx, a[1] + t * dy])
+}
+
+/// Lines and areas with more points than this are cut to the tile before the coverage cut.
+const BIG_POINTS: usize = plugin_api::protocol::CLIP_POINTS;
+
+fn point_in_ring(q: [i32; 2], r: &[[i32; 2]]) -> bool {
+    let (x, y) = (q[0] as f64, q[1] as f64);
+    let mut inside = false;
+    let mut j = r.len() - 1;
+    for i in 0..r.len() {
+        let (xi, yi, xj, yj) = (r[i][0] as f64, r[i][1] as f64, r[j][0] as f64, r[j][1] as f64);
+        if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Whether any edge of the ring passes within `d` tile units of `q`.
+fn ring_within(q: [i32; 2], r: &[[i32; 2]], d: i64) -> bool {
+    let (px, py) = (q[0] as f64, q[1] as f64);
+    let d2 = (d * d) as f64;
+    r.iter().zip(r.iter().cycle().skip(1)).any(|(a, b)| {
+        let (ax, ay, bx, by) = (a[0] as f64, a[1] as f64, b[0] as f64, b[1] as f64);
+        let (vx, vy) = (bx - ax, by - ay);
+        let l2 = vx * vx + vy * vy;
+        let t = if l2 == 0.0 { 0.0 } else { (((px - ax) * vx + (py - ay) * vy) / l2).clamp(0.0, 1.0) };
+        let (cx, cy) = (ax + t * vx - px, ay + t * vy - py);
+        cx * cx + cy * cy <= d2
+    })
+}
+
 fn clip_coverage_for(hazard: bool, z: u8) -> bool {
     !hazard || z >= HAZARD_CLIP_MIN_ZOOM
 }
@@ -529,6 +717,8 @@ fn reaches(g: &Geom, cover: &geo::MultiPolygon<f64>) -> bool {
 const ARC_R: f64 = 440.0;
 const LEG_R: f64 = 760.0;
 const SAME_M: f64 = 150.0;
+/// [`SAME_M`] in latitude, a quick test before the distance.
+const SAME_DEG: f64 = SAME_M / 111_000.0;
 
 /// One row of a feature table.
 pub(crate) struct Row {
@@ -605,7 +795,8 @@ impl ChartStore {
             crate::remote::Db::Local(c) => c.lock().unwrap_or_else(|e| e.into_inner()),
             crate::remote::Db::Remote(src, db) => {
                 for shift in crate::wrap_shifts(b) {
-                    for r in src.rows(*db, &t.table, [b[0] + shift, b[1], b[2] + shift, b[3]], cols) {
+                    let sb = [b[0] + shift, b[1], b[2] + shift, b[3]];
+                    for r in crate::remote::memo_rows(t.db, &t.table, sb, cols).unwrap_or_else(|| src.rows(*db, &t.table, sb, cols)) {
                         let vals: Vec<Option<String>> = r.vals.iter().map(plugin_api::Value::as_text).collect();
                         if let Some(mut geom) = parse_gpkg(&r.geom) {
                             crate::shift_geom(&mut geom, -shift);
@@ -672,13 +863,15 @@ impl ChartStore {
         med.map_or(band_minzoom(t.band) as f64, |s| s57::scamin_zoom(s, lat))
     }
 
-    fn feature_tables(&self, z: u8, bbox: [f64; 4], starts: &[u8; 8]) -> Vec<(usize, &TableInfo)> {
+    pub(crate) fn feature_tables(&self, z: u8, bbox: [f64; 4], starts: &[u8; 8]) -> Vec<(usize, &TableInfo)> {
         self.tables
             .iter()
             .enumerate()
             .filter(|(_, t)| {
                 t.kind == Kind::Feature
                     && t.touches(bbox)
+                    // tide and tidal stream symbols: not at small scales
+                    && !(z < SMALL_SCALE_ZOOM && t.class.is_some_and(|c| c.code.starts_with("T_") || c.code.starts_with("TS_")))
                     && (z >= starts[(t.band as usize).min(7)]
                         || early_band(z, t)
                         || t.class.is_some_and(|c| is_hazard(c.code) || (is_info(c.code) && z as f64 >= INFO_ZOOM)))
@@ -729,9 +922,31 @@ impl ChartStore {
         if polys.is_empty() {
             return None;
         }
-        // merged with Clipper2 (see clip_geom)
-        let r = |l: &geo::LineString<f64>| -> Ring { l.coords().map(|c| [c.x, c.y]).collect() };
-        let subj: Vec<Vec<Ring>> = polys.iter().map(|p| std::iter::once(r(p.exterior())).chain(p.interiors().iter().map(r)).collect()).collect();
+        // merged with Clipper2 (see clip_geom), each cut to the area first (a little wider): a
+        // small-scale chart's coverage can run to thousands of points round the whole country,
+        // and merging all of them took much of each tile's time; only the area is ever used
+        let (mx, my) = ((b[2] - b[0]) * 0.02, (b[3] - b[1]) * 0.02);
+        let rect = crate::clip::Rect { x0: b[0] - mx, y0: b[1] - my, x1: b[2] + mx, y1: b[3] + my };
+        // and thinned to about one tile unit (an eighth of a screen pixel): at the smallest zooms
+        // the merge of hundreds of cells' full-detail coverage took seconds a tile
+        let tol = (b[2] - b[0]) / crate::EXTENT as f64;
+        let r = |l: &geo::LineString<f64>| -> Ring {
+            let ring: Ring = l.coords().map(|c| [c.x, c.y]).collect();
+            let inside = ring.iter().all(|p| p[0] >= rect.x0 && p[0] <= rect.x1 && p[1] >= rect.y0 && p[1] <= rect.y1);
+            let ring = if inside { ring } else { crate::clip::clip_ring(&ring, rect) };
+            thin_ring(&ring, tol)
+        };
+        let subj: Vec<Vec<Ring>> = polys
+            .iter()
+            .filter_map(|p| {
+                let outer = r(p.exterior());
+                // (a ring cut to nothing: a hole left alone would be taken for the outside)
+                (outer.len() >= 3).then(|| std::iter::once(outer).chain(p.interiors().iter().map(r).filter(|ring| ring.len() >= 3)).collect::<Vec<Ring>>())
+            })
+            .collect();
+        if subj.is_empty() {
+            return None;
+        }
         let mut tree = clipper2_rust::PolyTree64::new();
         clipper2_rust::boolean_op_tree_64(
             clipper2_rust::ClipType::Union,
@@ -745,19 +960,11 @@ impl ChartStore {
         Some(m)
     }
 
-    /// Whether `p` lies in the coverage of one of `bands`.
-    pub(crate) fn covered(&self, bands: &[u8], p: [f64; 2]) -> bool {
-        use geo::Contains;
-        let pt = geo::Point::new(p[0], p[1]);
-        self.coverage()
-            .intersecting([p[0], p[1], p[0], p[1]])
-            .any(|(band, b, poly)| bands.contains(band) && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && poly.contains(&pt))
-    }
-
     /// The feature layers of one tile: [areas, lines, points, light sectors, IHO texts, area
     /// outlines]. The outlines ("fab") are the areas' boundaries without the pieces along a
     /// chart's limits or a finer chart's coverage (see [`real_outline`]).
-    pub(crate) fn render_features(&self, tp: &TileProj, z: u8, starts: &[u8; 8]) -> [Layer; 6] {
+    /// `land`: the charts' land drawn in this tile (tile units), for thinning the hazards.
+    pub(crate) fn render_features(&self, tp: &TileProj, z: u8, starts: &[u8; 8], land: &[Vec<[i32; 2]>]) -> [Layer; 6] {
         let mut far = Layer::new("far");
         let mut fab = Layer::new("fab");
         let mut fln = Layer::new("fln");
@@ -784,6 +991,7 @@ impl ChartStore {
         for (_, v) in groups.iter_mut() {
             v.sort_by_key(|(_, t)| std::cmp::Reverse(t.band));
         }
+        let t_prep = std::time::Instant::now();
         let mut coverage_clips = HashMap::new();
         for (_, tables) in &groups {
             for (k, (_, table)) in tables.iter().enumerate() {
@@ -796,31 +1004,23 @@ impl ChartStore {
         }
         // the chart limits near the tile: an area's boundary along them isn't drawn
         let edges = CoverEdges::new(self, bbox);
+        // the tile and well beyond its buffer: big geometry is cut to this (clip_big); the cut's own
+        // edges then lie outside what the tile keeps
+        let wide = {
+            let (mx, my) = ((bbox[2] - bbox[0]) * 0.1, (bbox[3] - bbox[1]) * 0.1);
+            crate::clip::Rect { x0: bbox[0] - mx, y0: bbox[1] - my, x1: bbox[2] + mx, y1: bbox[3] + my }
+        };
         let keep = |minz: f64| z >= 16 || (z as f64 + 1.0) > minz;
         let e = EXTENT as f64;
         let inside = |p: [f64; 2]| p[0] >= 0.0 && p[0] < e && p[1] >= 0.0 && p[1] < e;
-        // hazard symbols at small scales: one per cell of this many tile units (8 per pixel)
-        let thin = if z >= 12 {
-            0.0
-        } else if z >= 9 {
-            48.0
-        } else {
-            96.0
-        };
         type Props = Vec<(&'static str, Value)>;
-        let mut hz_pts: HashMap<(i64, i64), (f64, [i32; 2], Props)> = HashMap::new();
-        // unthinned hazards (zoom 12 in), written with the thinned ones at the end
-        let mut hz_all: Vec<([i32; 2], Props)> = Vec::new();
-        let mut put_hazard = |px: [f64; 2], rank: f64, props: Props| {
-            let q = [px[0].round() as i32, px[1].round() as i32];
-            if thin == 0.0 {
-                hz_all.push((q, props));
-                return;
-            }
-            let k = ((px[0] / thin).floor() as i64, (px[1] / thin).floor() as i64);
-            if hz_pts.get(&k).is_none_or(|(r, _, _)| rank < *r) {
-                hz_pts.insert(k, (rank, q, props));
-            }
+        // the hazards in this tile, with how dangerous each is (thinned at the end)
+        // with (band, position) where the water round it is still to be found: only for the
+        // dangers kept after thinning (at small scales most of hundreds aren't drawn, and the
+        // nine depth-area tests each cost the most of a danger's work)
+        let mut hz_cand: Vec<(f64, [i32; 2], (Props, Option<(u8, [f64; 2])>))> = Vec::new();
+        let mut put_hazard = |px: [f64; 2], rank: f64, props: Props, water: Option<(u8, [f64; 2])>| {
+            hz_cand.push((rank, [px[0].round() as i32, px[1].round() as i32], (props, water)));
         };
 
         // buoys, beacons and other marks drawn in this tile: (position, band, minz)
@@ -829,7 +1029,10 @@ impl ChartStore {
         let mut named: Vec<(String, [f64; 2], u8, f64)> = Vec::new();
         // the depth areas, read the first time a danger needs them
         let mut depth_areas: Option<DepthAreas> = None;
+        let prep_ms = t_prep.elapsed().as_millis();
+        let mut class_ms: Vec<(&'static str, u128)> = Vec::new();
         for (class, tables) in &groups {
+            let t_class = std::time::Instant::now();
             match class.geo {
                 // lights last, so they can follow the marks they stand on (below)
                 Geo::Point if class.code == "LIGHTS" => {}
@@ -854,9 +1057,28 @@ impl ChartStore {
                             let Geom::Points(pts) = &row.geom else { return };
                             let a = Attrs(&row.vals);
                             for &p in pts {
+                                // not drawn at this zoom (its SCAMIN): nothing else about it matters, so
+                                // it is passed over first (at small scales most dangers are, and the tests
+                                // below cost the most of a tile's time there)
+                                if !always_shown(class.code) {
+                                    let mut minz = a.num("scamin").map_or(0.0, |s| s57::scamin_zoom(s, p[1]));
+                                    if is_info(class.code) {
+                                        minz = minz.min(INFO_ZOOM);
+                                    }
+                                    if class.code == "MARCUL" {
+                                        minz = minz.min(FARM_ZOOM);
+                                    }
+                                    if !keep(minz) {
+                                        continue;
+                                    }
+                                }
                                 // a finer chart's copy of this mark: it stands from its own zoom; this
                                 // coarser copy fills in until then (maxz), so the mark never goes missing
-                                let finer = taken.iter().filter(|(q, b, _)| *b > t.band && metres(p, *q) < SAME_M).map(|(_, _, m)| *m).fold(f64::MAX, f64::min);
+                                let finer = taken
+                                    .iter()
+                                    .filter(|(q, b, _)| *b > t.band && (q[1] - p[1]).abs() < SAME_DEG && metres(p, *q) < SAME_M)
+                                    .map(|(_, _, m)| *m)
+                                    .fold(f64::MAX, f64::min);
                                 // the same named mark (a landmark, a beacon) from a finer chart, even of
                                 // another class and generalised some way off by the smaller-scale chart
                                 // (structures only; classes are read in CLASSES order, so a coarse beacon
@@ -879,7 +1101,12 @@ impl ChartStore {
                                 // smaller-scale chart was drawn. (Other marks keep the coarser copy
                                 // until the finer one shows, as lights do, so a buoy and its light
                                 // always come together.)
-                                if (is_hazard(class.code) || is_info(class.code)) && !finer_bands.is_empty() && self.covered(&finer_bands, p) {
+                                // (the finer bands' coverage cut to this tile, made once above: the
+                                // charts' whole coverage polygons cost hundreds of ms a tile at small scales)
+                                if (is_hazard(class.code) || is_info(class.code))
+                                    && !finer_bands.is_empty()
+                                    && coverage_clips.get(&finer_bands).is_some_and(|c| c.as_ref().is_some_and(|c| c.contains(p)))
+                                {
                                     continue;
                                 }
                                 let mut minz = a.num("scamin").map_or(0.0, |s| s57::scamin_zoom(s, p[1]));
@@ -966,16 +1193,11 @@ impl ChartStore {
                                         props.push(("dep", Value::F64(d)));
                                     }
                                 }
-                                // the water it lies in, for the isolated danger test (S-52 UDWHAZ05)
-                                if matches!(class.code, "UWTROC" | "WRECKS" | "OBSTRN") {
-                                    let da = depth_areas
-                                        .get_or_insert_with(|| DepthAreas::load(self, [bbox[0] - 0.01, bbox[1] - 0.01, bbox[2] + 0.01, bbox[3] + 0.01]));
-                                    if let Some(wd) = da.around(t.band, p) {
-                                        props.push(("wd", Value::F64(wd)));
-                                    }
-                                    if not_dangerous(class.code, &a) {
-                                        props.push(("nd", Value::UInt(1)));
-                                    }
+                                // the water it lies in, for the isolated danger test (S-52 UDWHAZ05):
+                                // looked up once the hazards are thinned (below)
+                                let water = matches!(class.code, "UWTROC" | "WRECKS" | "OBSTRN").then_some((t.band, p));
+                                if water.is_some() && not_dangerous(class.code, &a) {
+                                    props.push(("nd", Value::UInt(1)));
                                 }
                                 if is_display_base(class.code) {
                                     props.push(("db", Value::UInt(1)));
@@ -1014,7 +1236,7 @@ impl ChartStore {
                                     if always_shown(class.code) {
                                         props.push(("hz", Value::UInt(1)));
                                     }
-                                    put_hazard(px, hazard_rank(class.code, &a), props);
+                                    put_hazard(px, hazard_rank(class.code, &a), props, water);
                                 } else {
                                     fpt.add(&TileGeom::Points(vec![[px[0].round() as i32, px[1].round() as i32]]), &props);
                                 }
@@ -1101,10 +1323,15 @@ impl ChartStore {
                             let mut geom_cut = None;
                             let mut inside_part = None;
                             if let Some(cover) = cover {
+                                // a big area or line (a sea area's or a territorial sea's, thousands
+                                // of points round the coast) cut to the tile first: cutting all of it
+                                // against the coverage, in every tile it reaches, was most of the time
+                                let near = clip_big(&row.geom, wide);
+                                let whole = near.as_ref().unwrap_or(&row.geom);
                                 if !hazard && takeover > z as f64 && takeover < f64::MAX {
-                                    inside_part = cut_inside_cached(&row.geom, cover);
+                                    inside_part = cut_inside_cached(whole, cover);
                                 }
-                                match cut_outside_cached(&row.geom, cover) {
+                                match cut_outside_cached(whole, cover) {
                                     Some(g) => geom_cut = Some(g),
                                     None if inside_part.is_none() => continue, // all of it inside
                                     None => geom_cut = Some(Geom::Lines(vec![])),
@@ -1202,7 +1429,7 @@ impl ChartStore {
                                             // the IHO symbol at its middle stands in for it (below)
                                             pp.push(("po", Value::UInt(1)));
                                         }
-                                        put_hazard(c, 500.0, pp);
+                                        put_hazard(c, 500.0, pp, None);
                                     }
                                 }
                             }
@@ -1356,8 +1583,20 @@ impl ChartStore {
                     }
                 }
             }
+            class_ms.push((class.code, t_class.elapsed().as_millis()));
         }
-        hz_all.extend(hz_pts.into_values().map(|(_, q, props)| (q, props)));
+        let hz_all: Vec<([i32; 2], Props)> = thin_hazards(z, hz_cand, land)
+            .into_iter()
+            .map(|(q, (mut props, water))| {
+                if let Some((band, p)) = water {
+                    let da = depth_areas.get_or_insert_with(|| DepthAreas::load(self, [bbox[0] - 0.01, bbox[1] - 0.01, bbox[2] + 0.01, bbox[3] + 0.01]));
+                    if let Some(wd) = da.around(band, p) {
+                        props.push(("wd", Value::F64(wd)));
+                    }
+                }
+                (q, props)
+            })
+            .collect();
         // the room round a danger whose depth is written in a circle: how far (tile units) to
         // the nearest other hazard or mark drawn in this tile, so the app can draw the plain
         // symbol where the circle would crowd its neighbours
@@ -1380,9 +1619,14 @@ impl ChartStore {
             }
             fpt.add(&TileGeom::Points(vec![q]), &props);
         }
+        let t_lights = std::time::Instant::now();
         if let Some((_, tables)) = groups.iter().find(|(c, _)| c.code == "LIGHTS") {
             self.render_lights(tp, z, tables, &marks, &mut fpt, &mut lsec, &mut ftx);
         }
+        // for the tile log: the coverage work, the slowest classes, the lights
+        class_ms.sort_by_key(|c| std::cmp::Reverse(c.1));
+        let top: Vec<String> = class_ms.iter().take(4).filter(|(_, ms)| *ms > 0).map(|(c, ms)| format!("{c}={ms}")).collect();
+        FEATURE_TIMES.with(|f| *f.borrow_mut() = format!("coverage={prep_ms} {} LIGHTS={}", top.join(" "), t_lights.elapsed().as_millis()));
         [far, fln, fpt, lsec, ftx, fab]
     }
 
@@ -1439,6 +1683,8 @@ impl ChartStore {
         keys.sort_by_key(|k| (std::cmp::Reverse(k.2), k.0, k.1));
         let mut kept: Vec<([f64; 2], u8, f64, String)> = Vec::new();
         let e = EXTENT as f64;
+        // small scales: the lights alone, no sectors, characteristics or labels
+        let small = z < SMALL_SCALE_ZOOM;
         let keep = |minz: f64| z >= 16 || (z as f64 + 1.0) > minz;
         for k in keys {
             let idx = &groups[&k];
@@ -1492,7 +1738,7 @@ impl ChartStore {
                 // size at every zoom; limits of a length on the ground stay lines (below)
                 let on_screen: Vec<crate::s52::SectorPart> =
                     s52_sectors.iter().filter(|p| !matches!(p, crate::s52::SectorPart::Leg { metres: Some(_), .. })).cloned().collect();
-                if !on_screen.is_empty() {
+                if !on_screen.is_empty() && !small {
                     props.push(("sec", Value::Str(crate::s52::encode_sectors(&on_screen))));
                 }
                 if let Some(e) = &s52 {
@@ -1511,7 +1757,7 @@ impl ChartStore {
                     // its description as the IHO rules write it (`itx`: TweedPlot's own label
                     // gives way to it)
                     let tx = crate::s52::entry_texts(e);
-                    if !tx.is_empty() {
+                    if !tx.is_empty() && !small {
                         props.push(("itx", Value::UInt(1)));
                         let base: Vec<(&str, Value)> =
                             props.iter().filter(|(k, _)| matches!(*k, "cls" | "band" | "minz" | "maxz" | "ds" | "de" | "ps" | "pe")).cloned().collect();
@@ -1519,7 +1765,7 @@ impl ChartStore {
                     }
                 }
                 let lbl = s57::light_label(&lights);
-                if !lbl.is_empty() {
+                if !lbl.is_empty() && !small {
                     props.push(("lbl", Value::Str(lbl)));
                 }
                 fpt.add(&TileGeom::Points(vec![[c[0].round() as i32, c[1].round() as i32]]), &props);
@@ -1531,7 +1777,7 @@ impl ChartStore {
             // colour over black, thin dashed where it is obscured) and 25 mm legs are in the
             // light's `sec` image; legs of a length on the ground (full light lines, or
             // charted) are dashed lines here
-            for part in &s52_sectors {
+            for part in s52_sectors.iter().filter(|_| !small) {
                 match part {
                     // (fixed on the screen: in the light's `sec` image)
                     crate::s52::SectorPart::Leg { metres: None, .. } | crate::s52::SectorPart::Arc { .. } => {}
@@ -1556,7 +1802,7 @@ impl ChartStore {
             }
             // sectors: limits are bearings from seaward, so the light shines the opposite way
             // (TweedPlot's own drawing; `s5`: the IHO one above stands in for it)
-            for l in &lights {
+            for l in lights.iter().filter(|_| !small) {
                 let Some((s1, s2)) = l.sectors else { continue };
                 let (a0, mut a1) = ((s1 + 180.0) % 360.0, (s2 + 180.0) % 360.0);
                 if a1 <= a0 {
@@ -1794,6 +2040,55 @@ pub fn polygons(g: &Geom) -> &[Vec<Ring>] {
 
 #[cfg(test)]
 mod tests {
+
+    /// At small scales a run of dangers becomes the most dangerous one, dangers by the coast
+    /// are left out, and one alone in open water always stays; from zoom 12 every one shows.
+    #[test]
+    fn coverage_rings_thinned() {
+        // a square with many points along its sides: the corners stay, the rest go
+        let mut ring = Vec::new();
+        for i in 0..100 {
+            ring.push([i as f64 / 100.0, 0.0]);
+        }
+        for i in 0..100 {
+            ring.push([1.0, i as f64 / 100.0]);
+        }
+        for i in 0..100 {
+            ring.push([1.0 - i as f64 / 100.0, 1.0]);
+        }
+        for i in 0..100 {
+            ring.push([0.0, 1.0 - i as f64 / 100.0]);
+        }
+        ring.push([0.0, 0.0]);
+        let t = super::thin_ring(&ring, 0.001);
+        assert_eq!(t.len(), 5, "{t:?}");
+        assert_eq!(t.first(), t.last());
+        assert!(t.contains(&[1.0, 0.0]) && t.contains(&[1.0, 1.0]) && t.contains(&[0.0, 1.0]));
+        assert_eq!(super::thin_ring(&ring, 0.0).len(), ring.len());
+    }
+
+    #[test]
+    fn hazards_thinned_at_small_scales() {
+        // land: a square at the left of the tile
+        let land = vec![vec![[0, 0], [1000, 0], [1000, 4096], [0, 4096]]];
+        let cand = || {
+            vec![
+                (5.0, [2000, 2000], "run deep"),
+                (-2.0, [2050, 2010], "run awash"),
+                (3.0, [2100, 1990], "run 3 m"),
+                (8.0, [3500, 600], "alone offshore"),
+                (-2.0, [1040, 3000], "by the coast"),
+            ]
+        };
+        let names = |v: Vec<([i32; 2], &'static str)>| {
+            let mut n: Vec<&str> = v.into_iter().map(|(_, p)| p).collect();
+            n.sort();
+            n
+        };
+        assert_eq!(names(super::thin_hazards(8, cand(), &land)), vec!["alone offshore", "run awash"]);
+        assert_eq!(names(super::thin_hazards(10, cand(), &land)), vec!["alone offshore", "by the coast", "run awash"]);
+        assert_eq!(super::thin_hazards(12, cand(), &land).len(), 5);
+    }
     #[test]
     fn date_ranges_filled_out() {
         let v = |m: &[(&str, &str)]| {

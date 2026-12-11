@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use plugin_api::protocol::{FeatureQuery, RowsQuery};
+use plugin_api::protocol::{FeatureQuery, RowsMany, RowsQuery};
 use plugin_api::{PluginClient, Row};
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
@@ -290,7 +290,7 @@ impl Remote {
 
 impl chart::remote::RemoteSource for Remote {
     fn rows(&self, db: u32, table: &str, bbox: [f64; 4], cols: &[&str]) -> Vec<Row> {
-        let q = RowsQuery { db, table: table.into(), bbox, cols: cols.iter().map(|c| c.to_string()).collect() };
+        let q = RowsQuery { db, table: table.into(), bbox, cols: cols.iter().map(|c| c.to_string()).collect(), clip: None };
         match self.0.request("rows", serde_json::to_value(q).unwrap_or_default(), &[], QUICK) {
             Ok((_, body)) => plugin_api::rows::decode(&body).unwrap_or_default(),
             Err(e) => {
@@ -306,6 +306,35 @@ impl chart::remote::RemoteSource for Remote {
     }
     fn median(&self, db: u32, table: &str, col: &str) -> Option<f64> {
         self.0.call("median", json!({ "db": db, "table": table, "col": col }), QUICK).ok()?["value"].as_f64()
+    }
+    /// A chart tile's tables in one request. A plugin from before `rows_many` says it doesn't
+    /// know it: from then on the tables are asked for one at a time, as before.
+    fn rows_many(&self, queries: &[RowsQuery]) -> Vec<Vec<Row>> {
+        static OLD_PLUGIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let one_by_one = || queries.iter().map(|q| self.rows(q.db, &q.table, q.bbox, &q.cols.iter().map(String::as_str).collect::<Vec<_>>())).collect();
+        if queries.is_empty() {
+            return Vec::new();
+        }
+        if OLD_PLUGIN.load(std::sync::atomic::Ordering::Relaxed) {
+            return one_by_one();
+        }
+        let q = RowsMany { queries: queries.to_vec() };
+        match self.0.request("rows_many", serde_json::to_value(q).unwrap_or_default(), &[], QUICK) {
+            Ok((_, body)) => {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| chart::log("charts: the plugin answers a tile's tables in one request (rows_many)"));
+                plugin_api::rows::decode_many(&body).unwrap_or_default()
+            }
+            Err(plugin_api::Error::Plugin(e)) if e.contains("doesn't know") => {
+                chart::log("charts: the plugin is from before rows_many: tables asked for one at a time (update the plugin)");
+                OLD_PLUGIN.store(true, std::sync::atomic::Ordering::Relaxed);
+                one_by_one()
+            }
+            Err(e) => {
+                self.warn("rows_many", e);
+                vec![]
+            }
+        }
     }
 }
 

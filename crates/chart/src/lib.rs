@@ -149,14 +149,37 @@ const UNDERSCALE_COVERED: u8 = 2;
 /// drawn (its "skin"). A small-scale ENC often charts a lake or river as plain land (Lake
 /// Champlain in NOAA's overview cells), or covers a place without saying what is there;
 /// a coarser band's land is cut away where a finer band has coverage, so the finer band's
-/// skin has to be there to fill the hole. Six zooms is what that takes in NOAA's charts.
-const SKIN_EARLY_ENC: u8 = 6;
+/// skin has to be there to fill the hole. NOAA's charts needed six zooms; with LINZ's ENCs
+/// two look right (Chris compared 2, 3 and 6 round Tasman Bay, the Sounds and Cook Strait,
+/// 11 Dec 2026), and six put thousands of harbour depth areas in every zoom 7–9 tile (200–420
+/// KB each). TWEEDPLOT_SKIN_EARLY still overrides it (see `skin_early_enc`).
+const SKIN_EARLY_ENC: u8 = 2;
+/// [`SKIN_EARLY_ENC`], or TWEEDPLOT_SKIN_EARLY (0–6) to try another number of zooms: fewer
+/// makes the small-scale tiles lighter (thousands of the finer charts' depth areas at zoom 7–9),
+/// at the risk of a coarse chart's land showing where a finer one charts water.
+fn skin_early_enc() -> u8 {
+    static N: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        let n = std::env::var("TWEEDPLOT_SKIN_EARLY").ok().and_then(|v| v.trim().parse::<u8>().ok()).filter(|n| *n <= 6);
+        if let Some(n) = n {
+            log(&format!("charts: ENC skin drawn {n} zooms early (TWEEDPLOT_SKIN_EARLY)"));
+        }
+        n.unwrap_or(SKIN_EARLY_ENC)
+    })
+}
+
 /// The same for LINZ open data, whose land comes from Topo50 (with its lakes cut out) and
 /// whose bands are complete: drawing them early only costs time.
 const SKIN_EARLY: u8 = 2;
 
-/// From this zoom, world land is cut where the charts have water (see `render`).
+/// From this zoom, world land is cut where the charts have water (see `render`): only for chart
+/// bands without coverage polygons, as world land is cut out of the charts' coverage instead.
 const WORLD_CUT_ZOOM: u8 = 7;
+/// From this zoom, the world land and coastline are cut out of the coverage of the charts drawn
+/// (an ENC's own land and depth areas cover all of its coverage, S-57's "skin of the earth").
+/// Before, GSHHG land lay over the charts' harbours and inlets below zoom 7, and the map
+/// stretched those tiles over the water while the next zoom's were drawn.
+const COVER_CUT_ZOOM: u8 = 2;
 
 fn band_visible(z: u8, band: u8, start: u8, skin_early: Option<u8>) -> bool {
     z >= start || skin_early.is_some_and(|e| z.saturating_add(e) >= band_minzoom(band))
@@ -432,8 +455,22 @@ impl ChartStore {
     }
 
     fn render(&self, z: u8, x: u32, y: u32) -> Vec<u8> {
+        // how long each part of a slow tile took (TWEEDPLOT_TILE_LOG=1: every tile), for the log
+        let t0 = std::time::Instant::now();
+        let mut phases: Vec<(&str, u128)> = Vec::new();
+        let mut mark = |name: &'static str, at: &mut std::time::Instant| {
+            phases.push((name, at.elapsed().as_millis()));
+            *at = std::time::Instant::now();
+        };
+        let mut at = t0;
         let tp = TileProj::new(z, x, y);
         let bbox = tp.lonlat_bbox(BUFFER);
+        // the tile and well beyond its buffer: big lines and areas are cut to it before they are
+        // cut against chart coverage (features::clip_big)
+        let wide = {
+            let (mx, my) = ((bbox[2] - bbox[0]) * 0.1, (bbox[3] - bbox[1]) * 0.1);
+            clip::Rect { x0: bbox[0] - mx, y0: bbox[1] - my, x1: bbox[2] + mx, y1: bbox[3] + my }
+        };
         let mut land = Layer::new("land");
         let mut wland = Layer::new("wland");
         let mut depare = Layer::new("depare");
@@ -492,7 +529,7 @@ impl ChartStore {
         let skin = |t: &TableInfo| {
             (matches!(t.kind, Kind::DepthArea | Kind::Lake | Kind::Land | Kind::ChartLand | Kind::Unsurveyed) && t.band > 0).then(|| {
                 if t.table.contains("_enc_b") {
-                    SKIN_EARLY_ENC
+                    skin_early_enc()
                 } else {
                     SKIN_EARLY
                 }
@@ -500,10 +537,31 @@ impl ChartStore {
         };
         let mut bands: Vec<&TableInfo> = self.tables.iter().filter(|t| band_visible(z, t.band, start(t.band), skin(t))).collect();
         bands.sort_by_key(|t| t.band);
+        // a plugin's tables (encrypted charts) that this tile reads, fetched in one request
+        let _prefetched = self.has_remote().then(|| {
+            let mut ahead: Vec<&TableInfo> = bands
+                .iter()
+                .copied()
+                .filter(|t| matches!(t.kind, Kind::DepthArea | Kind::Land | Kind::ChartLand | Kind::Unsurveyed | Kind::Contour | Kind::Sounding))
+                .collect();
+            ahead.extend(self.tables.iter().filter(|t| t.kind == Kind::Lake));
+            ahead.extend(self.feature_tables(z, bbox, &starts).into_iter().map(|(_, t)| t));
+            self.prefetch(&ahead, bbox)
+        });
+        mark("plugin", &mut at);
 
-        // chart water that world land gives way to (from WORLD_CUT_ZOOM)
+        // chart water that world land gives way to (from WORLD_CUT_ZOOM), for the bands whose
+        // coverage isn't known (they have no coverage polygons); the others cut it by coverage
         let mut chart_water: Vec<Vec<[i32; 2]>> = Vec::new();
-        let want_water = z >= WORLD_CUT_ZOOM;
+        let uncovered: Vec<u8> = {
+            let cov = &self.coverage().polygons;
+            let mut v: Vec<u8> =
+                bands.iter().filter(|t| t.kind == Kind::DepthArea && t.band > 0 && !cov.iter().any(|(b, _, _)| *b == t.band)).map(|t| t.band).collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        let want_water = |band: u8| z >= WORLD_CUT_ZOOM && uncovered.contains(&band);
         // the depth areas charted here, kept to find the water each side of a contour
         // (S-52 DEPCNT02: the safety contour is the contour between a depth area shallower
         // than the chosen value and one at least as deep, whatever the chart's values)
@@ -515,7 +573,7 @@ impl ChartStore {
                     areas.add(t.band, d1, vals[1], p);
                 }
                 if let Some(tg) = tp.polygons(&g) {
-                    if want_water {
+                    if want_water(t.band) {
                         if let TileGeom::Rings(r) = &tg {
                             chart_water.extend(r.iter().cloned());
                         }
@@ -601,7 +659,7 @@ impl ChartStore {
                 }
                 let g = match &cover {
                     None => Some(g),
-                    Some(c) => features::cut_outside(&g, c),
+                    Some(c) => features::cut_outside(features::clip_big(&g, wide).as_ref().unwrap_or(&g), c),
                 };
                 if let Some(tg) = g.and_then(|g| tp.polygons(&g)) {
                     unsare.add(&tg, &[("band", Value::UInt(t.band as u64))]);
@@ -613,7 +671,7 @@ impl ChartStore {
         for t in bands.iter().filter(|t| t.kind == Kind::Lake && t.table.contains("_enc_b")) {
             self.query(t, bbox, &[], |_, g| {
                 if let Some(tg) = tp.polygons(&g) {
-                    if want_water {
+                    if want_water(t.band) {
                         if let TileGeom::Rings(r) = &tg {
                             chart_water.extend(r.iter().cloned());
                         }
@@ -622,6 +680,7 @@ impl ChartStore {
                 }
             });
         }
+        mark("areas", &mut at);
         // Contours and soundings: the finest band with data here, and where it has none
         // (outside its coverage) the next band down, cut to outside the finer coverage, so a
         // tile reaching past a large-scale chart's edge keeps its contours beyond it.
@@ -647,7 +706,7 @@ impl ChartStore {
                     };
                     let g = match &cover {
                         None => g,
-                        Some(c) if kind == Kind::Contour => match features::cut_outside(&g, c) {
+                        Some(c) if kind == Kind::Contour => match features::cut_outside(features::clip_big(&g, wide).as_ref().unwrap_or(&g), c) {
                             Some(g) => g,
                             None => return,
                         },
@@ -683,15 +742,15 @@ impl ChartStore {
                 }
             }
         }
+        mark("contours", &mut at);
         // World land at the resolution for this zoom, except inside NZ where Topo50 is drawn.
         let topo = z >= band_minzoom(0) && self.has_topo50();
         let res = coast::res_for_zoom(z, coast::LAND_DETAIL.load(std::sync::atomic::Ordering::Relaxed));
         let mut wcoast = Layer::new("wcoast");
-        // the world coastline is only for where no chart is drawn: cut out the coverage of
-        // the charts shown at this zoom, or its coarse line shows through them. From
-        // WORLD_CUT_ZOOM, as for the world land: further out a tile would merge and cut against
-        // hundreds of cells, and the coarseness doesn't show
-        let chart_cover = if z < WORLD_CUT_ZOOM {
+        // the world coastline and land are only for where no chart is drawn: cut out the coverage
+        // of the charts shown at this zoom, or their coarse shore shows over the charts' water
+        // (from COVER_CUT_ZOOM; GSHHG is coarse at small zooms, so the cut is cheap there)
+        let chart_cover = if z < COVER_CUT_ZOOM {
             None
         } else {
             let mut v: Vec<u8> = bands.iter().filter(|t| t.kind == Kind::DepthArea && t.band > 0).map(|t| t.band).collect();
@@ -727,7 +786,7 @@ impl ChartStore {
                 } else {
                     let g = match &chart_cover {
                         None => g,
-                        Some(c) => match features::cut_outside(&g, c) {
+                        Some(c) => match features::cut_outside(features::clip_big(&g, wide).as_ref().unwrap_or(&g), c) {
                             Some(g) => g,
                             None => return,
                         },
@@ -766,7 +825,7 @@ impl ChartStore {
                 self.query(t, bbox, &[], |_, g| {
                     let g = match &cover {
                         None => g,
-                        Some(c) => match features::cut_outside(&g, c) {
+                        Some(c) => match features::cut_outside(features::clip_big(&g, wide).as_ref().unwrap_or(&g), c) {
                             Some(g) => g,
                             None => return,
                         },
@@ -777,6 +836,8 @@ impl ChartStore {
                 });
             }
         }
+        // all the land drawn here (tile units), for leaving hazards by the coast out at small scales
+        let mut land_rings: Vec<Vec<[i32; 2]>> = Vec::new();
         if !topo_land.is_empty() || !enc_land.is_empty() {
             let mut water: Vec<Vec<[i32; 2]>> = Vec::new();
             for t in self.tables.iter().filter(|t| t.kind == Kind::Lake) {
@@ -789,6 +850,9 @@ impl ChartStore {
             if !topo_land.is_empty() {
                 let rings = if water.is_empty() { topo_land } else { cut_water(topo_land, water.clone()) };
                 if !rings.is_empty() {
+                    if z < 12 {
+                        land_rings.extend(rings.iter().cloned());
+                    }
                     land.add(&TileGeom::Rings(rings), &[]);
                 }
             }
@@ -800,6 +864,9 @@ impl ChartStore {
                 water.extend(lakes.iter().cloned());
                 let rings = cut_water(enc_land, water);
                 if !rings.is_empty() {
+                    if z < 12 {
+                        land_rings.extend(rings.iter().cloned());
+                    }
                     land.add(&TileGeom::Rings(rings), &[("enc", Value::UInt(1))]);
                 }
             }
@@ -810,23 +877,48 @@ impl ChartStore {
                 world_land = cut_water(world_land, lakes);
             }
             world_land.extend(lake_islands);
-            // where the charts have water (depth areas, ENC lakes and rivers) the world
-            // land gives way, from WORLD_CUT_ZOOM: GSHHG's shore is too coarse for harbours
-            // and leaves out most rivers. Further out a tile would cut thousands of chart
-            // polygons, and the world land's coarseness doesn't show.
-            if z >= WORLD_CUT_ZOOM && !chart_water.is_empty() {
+            // inside the charts' coverage their own land and water are drawn: the world land
+            // gives way (GSHHG's shore is too coarse for harbours and leaves out most rivers)
+            if let Some(TileGeom::Rings(cover)) = chart_cover.as_ref().and_then(|c| tp.polygons(&multipolygon_geom(c))) {
+                world_land = cut_water(world_land, cover);
+            }
+            // bands without coverage polygons: where they have water (depth areas, ENC lakes and
+            // rivers), from WORLD_CUT_ZOOM (further out a tile would cut thousands of polygons)
+            if !chart_water.is_empty() {
                 world_land = cut_water(world_land, chart_water);
             }
             if !world_land.is_empty() {
+                if z < 12 {
+                    land_rings.extend(world_land.iter().cloned());
+                }
                 wland.add(&TileGeom::Rings(world_land), &[]);
             }
         }
-        let [far, fln, fpt, lsec, ftx, fab] = self.render_features(&tp, z, &starts);
+        mark("land", &mut at);
+        let [far, fln, fpt, lsec, ftx, fab] = self.render_features(&tp, z, &starts, &land_rings);
+        mark("features", &mut at);
         let [mbound, rules, rules_ln, fareas] = self.render_marine(&tp, z, bbox);
         let cov = self.render_outlines(&tp, bbox);
-        mvt::encode_tile(&[
-            wland, wdepth, wdcnt, depare, unsare, depcnt, far, fab, land, wcoast, fln, soundg, lsec, fpt, ftx, mbound, rules, rules_ln, fareas, cov,
-        ])
+        mark("marine", &mut at);
+        let layers = [wland, wdepth, wdcnt, depare, unsare, depcnt, far, fab, land, wcoast, fln, soundg, lsec, fpt, ftx, mbound, rules, rules_ln, fareas, cov];
+        let out = mvt::encode_tile(&layers);
+        mark("encode", &mut at);
+        let total = t0.elapsed().as_millis();
+        if total >= 400 || std::env::var_os("TWEEDPLOT_TILE_LOG").is_some() {
+            let parts: Vec<String> = phases.iter().map(|(n, ms)| format!("{n}={ms}")).collect();
+            let fetched = _prefetched.as_ref().map(|g| format!(" fetched={} tables {} rows {} KB", g.tables, g.rows, g.bytes / 1024)).unwrap_or_default();
+            let mut big: Vec<(usize, usize, &str)> = layers.iter().map(|l| (l.bytes(), l.len(), l.name.as_str())).filter(|(b, _, _)| *b > 0).collect();
+            big.sort_by(|a, b| b.cmp(a));
+            let big: Vec<String> = big.iter().take(6).map(|(b, n, name)| format!("{name} {n}/{}KB", b / 1024)).collect();
+            let ft = features::FEATURE_TIMES.with(|f| std::mem::take(&mut *f.borrow_mut()));
+            log(&format!(
+                "tile {z}/{x}/{y} drawn in {total} ms: {} ms (features: {ft});{fetched}; layers {} ({} KB)",
+                parts.join(" "),
+                big.join(" "),
+                out.len() / 1024
+            ));
+        }
+        out
     }
 
     /// The charts' outlines ("cov": `band`): each cell's coverage (S-57 M_COVR), for Chart ›
@@ -899,7 +991,8 @@ impl ChartStore {
             remote::Db::Local(c) => c.lock().unwrap_or_else(|e| e.into_inner()),
             remote::Db::Remote(src, db) => {
                 for shift in wrap_shifts(b) {
-                    for r in src.rows(*db, &t.table, [b[0] + shift, b[1], b[2] + shift, b[3]], cols) {
+                    let sb = [b[0] + shift, b[1], b[2] + shift, b[3]];
+                    for r in remote::memo_rows(t.db, &t.table, sb, cols).unwrap_or_else(|| src.rows(*db, &t.table, sb, cols)) {
                         let vals: Vec<Option<f64>> = r.vals.iter().map(plugin_api::Value::as_f64).collect();
                         if let Some(mut g) = parse_gpkg(&r.geom) {
                             if t.kind == Kind::DepthArea && drop_seam_strips(&mut g) {
@@ -1864,6 +1957,56 @@ mod edge_tests {
 
 #[cfg(test)]
 mod tests {
+
+    /// A big area cut to the tile first (clip_big) and then out of a chart's coverage draws the
+    /// same in the tile as the whole area cut out of it.
+    #[test]
+    fn big_areas_cut_to_the_tile_first_draw_the_same() {
+        let tp = super::TileProj::new(9, 503, 320);
+        let bbox = tp.lonlat_bbox(super::BUFFER);
+        let (cx, cy) = ((bbox[0] + bbox[2]) / 2.0, (bbox[1] + bbox[3]) / 2.0);
+        // an area of 2000 points, ten tiles across, with a hole; a coverage across half the tile
+        let ring = |r: f64| -> Vec<[f64; 2]> {
+            (0..=2000)
+                .map(|i| {
+                    let a = i as f64 / 2000.0 * std::f64::consts::TAU;
+                    [cx + r * a.cos() * (1.0 + 0.05 * (a * 37.0).sin()), cy + r * 0.7 * a.sin()]
+                })
+                .collect()
+        };
+        let span = bbox[2] - bbox[0];
+        let area = super::Geom::Polygons(vec![vec![ring(span * 5.0), ring(span * 0.2)]]);
+        let cover = geo::MultiPolygon::new(vec![geo::Polygon::new(
+            geo::LineString::from(vec![
+                (cx, bbox[1] - 1.0),
+                (bbox[2] + 1.0, bbox[1] - 1.0),
+                (bbox[2] + 1.0, bbox[3] + 1.0),
+                (cx, bbox[3] + 1.0),
+                (cx, bbox[1] - 1.0),
+            ]),
+            vec![],
+        )]);
+        let wide = {
+            let (mx, my) = ((bbox[2] - bbox[0]) * 0.1, (bbox[3] - bbox[1]) * 0.1);
+            super::clip::Rect { x0: bbox[0] - mx, y0: bbox[1] - my, x1: bbox[2] + mx, y1: bbox[3] + my }
+        };
+        let near = super::features::clip_big(&area, wide).expect("cut to the tile");
+        let size = |g: &super::Geom| match g {
+            super::Geom::Polygons(p) => p.iter().flatten().map(Vec::len).sum::<usize>(),
+            _ => 0,
+        };
+        assert!(size(&near) < size(&area) * 6 / 10, "far fewer points to cut (the outer ring is all outside the tile)");
+        let drawn = |g: super::Geom| -> f64 {
+            let cut = super::features::cut_outside(&g, &cover).unwrap();
+            match tp.polygons(&cut) {
+                Some(super::TileGeom::Rings(r)) => r.iter().map(|q| super::signed_area(q) as f64).sum(),
+                _ => 0.0,
+            }
+        };
+        let (a, b) = (drawn(area.clone()), drawn(near));
+        assert!(a.abs() > 1e6, "something drawn ({a})");
+        assert!((a - b).abs() / a.abs() < 1e-3, "{a} vs {b}");
+    }
     #[test]
     fn drops_seam_strips_only() {
         use geom::Geom;
@@ -1944,9 +2087,9 @@ mod tests {
         assert!(band_visible(5, 2, 7, Some(SKIN_EARLY)));
         assert!(band_visible(3, 2, 3, None));
         assert!(!band_visible(2, 2, 3, None));
-        // ENC skins come six zooms early: band 5 (harbour, zoom 13) from zoom 7
-        assert!(band_visible(7, 5, 11, Some(SKIN_EARLY_ENC)));
-        assert!(!band_visible(6, 5, 11, Some(SKIN_EARLY_ENC)));
+        // ENC skins come SKIN_EARLY_ENC zooms early: band 5 (harbour, zoom 13) from 13 less that
+        assert!(band_visible(band_minzoom(5) - SKIN_EARLY_ENC, 5, 15, Some(SKIN_EARLY_ENC)));
+        assert!(!band_visible(band_minzoom(5) - SKIN_EARLY_ENC - 1, 5, 15, Some(SKIN_EARLY_ENC)));
     }
 
     #[test]
@@ -2075,4 +2218,10 @@ mod deleted_tests {
         assert!(b.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
+}
+
+/// A coverage (geo) as a chart geometry, for projecting into a tile.
+fn multipolygon_geom(mp: &geo::MultiPolygon<f64>) -> Geom {
+    let ring = |l: &geo::LineString<f64>| -> geom::Ring { l.coords().map(|c| [c.x, c.y]).collect() };
+    Geom::Polygons(mp.0.iter().map(|p| std::iter::once(ring(p.exterior())).chain(p.interiors().iter().map(ring)).collect()).collect())
 }

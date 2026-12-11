@@ -657,26 +657,41 @@ impl NzBathy {
         t
     }
 
-    fn cell(&self, l: usize, x: i64, y: i64) -> Option<f32> {
+    /// A cell's height through `near`, the grid tiles one image has used: an image takes
+    /// four cells for each of its 66 564 samples, and asking the shared cache (one lock for all
+    /// the picture workers) for each of them was most of its time.
+    fn cell_in(&self, near: &mut Near, l: usize, x: i64, y: i64) -> Option<f32> {
         let lv = &self.levels[l];
         if x < 0 || y < 0 || x >= lv.w as i64 || y >= lv.h as i64 {
             return None;
         }
         let (x, y) = (x as usize, y as usize);
-        let t = self.tile(l, x / TILE, y / TILE)?;
+        let key = (l, x / TILE, y / TILE);
+        let t = match near.0.get(&key) {
+            Some(t) => t.clone(),
+            None => {
+                let t = self.tile(l, key.1, key.2);
+                near.0.insert(key, t.clone());
+                t
+            }
+        }?;
         let v = t[(y % TILE) * TILE + x % TILE];
         (v != NODATA).then(|| v as f32 / UNITS)
     }
 
     /// Bilinear height at grid metres (nearest where a neighbour is missing).
     fn sample(&self, l: usize, gx: f64, gy: f64) -> Option<f32> {
+        self.sample_in(&mut Near::default(), l, gx, gy)
+    }
+
+    fn sample_in(&self, near: &mut Near, l: usize, gx: f64, gy: f64) -> Option<f32> {
         let size = self.grid.cell * (1u64 << l) as f64;
         let fx = (gx - self.grid.x0) / size - 0.5;
         let fy = (self.grid.y0 - gy) / size - 0.5;
         let (x0, y0) = (fx.floor(), fy.floor());
         let (ax, ay) = ((fx - x0) as f32, (fy - y0) as f32);
         let (x0, y0) = (x0 as i64, y0 as i64);
-        let v = [self.cell(l, x0, y0), self.cell(l, x0 + 1, y0), self.cell(l, x0, y0 + 1), self.cell(l, x0 + 1, y0 + 1)];
+        let v = [self.cell_in(near, l, x0, y0), self.cell_in(near, l, x0 + 1, y0), self.cell_in(near, l, x0, y0 + 1), self.cell_in(near, l, x0 + 1, y0 + 1)];
         match v {
             [Some(a), Some(b), Some(c), Some(d)] => Some((a * (1.0 - ax) + b * ax) * (1.0 - ay) + (c * (1.0 - ax) + d * ax) * ay),
             _ => {
@@ -724,11 +739,12 @@ impl NzBathy {
         let l = (0..self.levels.len()).rev().find(|&l| cell_ground * (1u64 << l) as f64 <= res * 1.01).unwrap_or(0);
         let mut heights = vec![f32::NAN; G * G];
         let mut any = false;
+        let mut near = Near::default();
         for gy in 0..G {
             let lat = lat_at(gy as f64 - 0.5);
             for gx in 0..G {
                 let (mx, my) = forward(lon_at(gx as f64 - 0.5), lat);
-                if let Some(v) = self.sample(l, mx, my) {
+                if let Some(v) = self.sample_in(&mut near, l, mx, my) {
                     heights[gy * G + gx] = v;
                     any |= v <= 0.0;
                 }
@@ -917,3 +933,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// The grid tiles one image (or one lookup) has used, kept beside it (see `cell_in`).
+#[derive(Default)]
+struct Near(std::collections::HashMap<(usize, usize, usize), Option<Arc<Vec<i16>>>>);
