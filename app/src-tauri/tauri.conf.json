@@ -37,6 +37,7 @@
     ],
     "resources": [
       "resources/world_depth.gpkg",
+      "resources/boundaries/*",
       "resources/polars/*",
       "resources/s101-pc/**/*",
       "resources/s101-fc/*"

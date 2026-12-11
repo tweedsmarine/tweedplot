@@ -71,6 +71,26 @@ pub fn ensure_gpkgs(dir: &Path, out_dir: &Path) -> Result<Vec<PathBuf>, ChartErr
     Ok(out)
 }
 
+/// Put any boundary zip from `from` (the ones shipped with TweedPlot) that `marine` hasn't
+/// got into `marine/boundaries`. A copy already there (downloaded, or shipped earlier) is
+/// left alone. The number copied.
+pub fn seed_boundaries(from: &Path, marine: &Path) -> usize {
+    let to = marine.join("boundaries");
+    let mut n = 0;
+    for p in files(from, "zip") {
+        let Some(name) = p.file_name() else { continue };
+        let dest = to.join(name);
+        if dest.exists() || std::fs::create_dir_all(&to).is_err() {
+            continue;
+        }
+        let part = dest.with_extension("zip.part");
+        if std::fs::copy(&p, &part).is_ok() && std::fs::rename(&part, &dest).is_ok() {
+            n += 1;
+        }
+    }
+    n
+}
+
 fn files(dir: &Path, ext: &str) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(ext))).collect())
@@ -700,6 +720,46 @@ impl crate::ChartStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shipped_boundaries_fill_gaps_only() {
+        let base = std::env::temp_dir().join(format!("tp-seed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (from, marine) = (base.join("shipped"), base.join("marine"));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(marine.join("boundaries")).unwrap();
+        std::fs::write(from.join("ShpNZ.zip"), b"PK shipped").unwrap();
+        std::fs::write(from.join("ShpCHA.zip"), b"PK shipped").unwrap();
+        std::fs::write(from.join("readme.txt"), b"x").unwrap();
+        std::fs::write(marine.join("boundaries/ShpNZ.zip"), b"PK downloaded").unwrap();
+        assert_eq!(super::seed_boundaries(&from, &marine), 1);
+        assert_eq!(std::fs::read(marine.join("boundaries/ShpNZ.zip")).unwrap(), b"PK downloaded");
+        assert_eq!(std::fs::read(marine.join("boundaries/ShpCHA.zip")).unwrap(), b"PK shipped");
+        assert!(!marine.join("boundaries/readme.txt").exists());
+        assert_eq!(super::seed_boundaries(&from, &marine), 0);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_shipped_boundaries_build() {
+        // the zips in app/src-tauri/resources/boundaries read and give every kind of boundary
+        let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/resources/boundaries");
+        let base = std::env::temp_dir().join(format!("tp-shipped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(super::seed_boundaries(&shipped, &base), 15);
+        let built = super::ensure_gpkgs(&base, &base.join(".unzipped")).unwrap();
+        assert_eq!(built.len(), 1);
+        let c = rusqlite::Connection::open(&built[0]).unwrap();
+        let tables: Vec<String> = c.prepare("SELECT table_name FROM gpkg_contents").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        let t = tables.iter().find(|t| t.contains("mbound")).expect("a boundaries table").clone();
+        let kinds: Vec<(String, i64)> =
+            c.prepare(&format!("SELECT kind, count(*) FROM \"{t}\" GROUP BY kind")).unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+        eprintln!("{kinds:?}");
+        for k in ["ts", "cz", "eez"] {
+            assert!(kinds.iter().any(|(x, n)| x == k && *n > 0), "no {k}: {kinds:?}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     use super::*;
 
     #[test]

@@ -1078,6 +1078,18 @@ fn world_depth_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     candidates.into_iter().flatten().find(|d| d.join("world_depth.gpkg").is_file())
 }
 
+/// The LINZ maritime boundary zips shipped with TweedPlot (`resources/boundaries`): LINZ's
+/// site turns away more than about six downloads at a time (Dec 2026), and the boundaries
+/// seldom change. Until the TweedPlot data server carries them, these are the starting copy.
+fn shipped_boundaries_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let candidates = [
+        app.path().resource_dir().ok().map(|d| d.join("resources").join("boundaries")),
+        app.path().resource_dir().ok().map(|d| d.join("boundaries")),
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join("boundaries")),
+    ];
+    candidates.into_iter().flatten().find(|d| d.join("ShpNZ.zip").is_file())
+}
+
 /// (Re)open the chart store in the background: LINZ charts, GSHHG coastline,
 /// bundled world depths and downloaded ETOPO areas. Emits chart-ready.
 pub(crate) fn open_charts(handle: tauri::AppHandle) {
@@ -1094,6 +1106,12 @@ fn open_charts_started(handle: tauri::AppHandle) {
     // the LINZ open data charts (TweedPlot's own chart) can be left out like an ENC set, so only
     // official ENCs are drawn
     let linz_off = sets_off.contains(&dir);
+    if let Some(shipped) = shipped_boundaries_dir(&handle) {
+        let n = chart::marine::seed_boundaries(&shipped, &marine_dir(&handle));
+        if n > 0 {
+            log_chart_tile(&format!("charts: {n} maritime boundary files put in place from the ones shipped with TweedPlot"));
+        }
+    }
     let mut dirs = vec![coast_dir(&handle), bathy_dir(&handle), marine_dir(&handle)];
     if !linz_off {
         dirs.insert(0, dir.clone());
