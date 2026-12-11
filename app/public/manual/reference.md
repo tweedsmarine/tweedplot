@@ -1387,6 +1387,8 @@ The Weather drawer manages the loaded files; the data panel controls how their w
 | HYCOM (US Navy) | HYCOM ESPC ocean model, 1/12°: sea temperature, salinity, currents, sea surface height, and temperature and salinity at a depth (ocean, see below) | Cut to your area on the server. Public release; a demonstration service, so it may be down at times |
 | Copernicus Marine (EU) | Mercator ocean model, 1/12°: sea temperature, salinity, currents (with the total current including tides hourly), mixed layer depth, sea height, temperature and salinity at a depth; biology model, 1/4°: chlorophyll, phytoplankton, primary production, oxygen, pH; satellite chlorophyll, 4 km (ocean, see below) | Read from Copernicus Marine's cloud store, no account needed; the download is larger than the file (see below). Free and open (E.U. Copernicus Marine Service Information) |
 
+**Subscription sources (TweedsMarine data).** The sources marked **subscription** in the model list come with a TweedsMarine data subscription: ECMWF IFS 0.1° and ECMWF wave 0.1°; every sea temperature source except HYCOM's sea surface temperature (MUR, ACSPO, Geo-Polar Blended, Himawari); chlorophyll (NOAA VIIRS and Copernicus); everything from Copernicus Marine; and HYCOM's salinity, currents, sea surface height and depths. For these, TweedPlot sends the request to TweedsMarine's server (data.tweedsmarine.nz), which fetches the data from its source, cuts it to your area and sends back one small file: that matters on satellite and 4G links, where the whole-globe ECMWF fields and Copernicus's blocks would be many times the size. The progress line says when the server is fetching and when the file is coming down; a dropped link picks up where it left off. The file goes into the GRIB folder like any other download. Without a subscription on this PC, Download says so, with a button to Settings › Account. GFS, AIGFS, GFS-Wave, ECMWF 0.25° and AIFS, HYCOM sea surface temperature and sea ice stay free and come direct from their sources, as before.
+
 1. Choose the model and tick the fields.
 2. Set the area: **Draw** a rectangle, use the **Chart view**, or the **Course** with a margin. Edges can be typed.
 3. Choose the forecast length and time step; check the size estimate.
@@ -1641,7 +1643,7 @@ The data panel shows the cursor's position, the depth there, and the bearing and
 
 ## Settings
 
-{icon:settings} **Settings** holds what is set once for the vessel and the PC, in four tabs: **Vessel**, **Connections**, **Display** and **Diagnostics**.
+{icon:settings} **Settings** holds what is set once for the vessel and the PC, in five tabs: **Vessel**, **Account**, **Connections**, **Display** and **Diagnostics**.
 
 **Vessel**
 
@@ -1656,6 +1658,21 @@ The data panel shows the cursor's position, the depth there, and the bearing and
 | **Fishing** | The methods the boat fishes (bottom trawl, longline, potting…) | Chart › Layers › Fishing closures with **My methods**, and the closed-area alarm |
 
 The identity, dimensions and antenna are saved as you change each one, as the polar settings are; the line at the foot says **Vessel details saved**, or **Not saved** and why when a value is out of range.
+
+**Account**
+
+The TweedsMarine data subscription on this PC (see *Subscription sources* under Downloading). It shows what was last heard from the server, so it opens without the internet; TweedPlot only contacts the server when you press one of its buttons or download subscription data.
+
+| State | What it shows and offers |
+| --- | --- |
+| Not set up | **Try it free for 3 days…** (email, vessel, your name, MMSI if you like, a name for this PC; the 3 days start with your first download; one trial per vessel), **I have a code…** (the email and activation code TweedsMarine sent you, and a name for this PC), **Plans and prices** (opens tweedsmarine.nz) |
+| Set up | The vessel, plan and status (paid to, trial until, due…), this PC and the other PC on the subscription, this month's downloads, and when the server was last asked. **Check now**, **Plans and prices**, **Release this PC** |
+
+- **Two PCs per subscription**, for example the planning PC and a backup. Each needs its own activation code. If both are in use, activating a third lists them: choose the one it replaces (once a month; otherwise ask TweedsMarine), or release one on that PC first.
+- **No password.** Activating makes a key on this PC that never leaves it; every request is signed with it. Move to a new PC by releasing the old one (or asking TweedsMarine to) and activating the new one with a new code.
+- **Payment.** A subscription starts when TweedsMarine has recorded the payment; the activation code comes then. A renewal has 7 days' grace after the paid-to date (for fishing trips and transfers in transit): downloads carry on, and Account shows the date in the caution colour. A subscription is never an alarm.
+- **When it ends**, only new downloads stop: everything already downloaded stays usable.
+- **Privacy.** The server keeps the areas you download only rounded to whole degrees, for 30 days, against misuse. No one else sees them.
 
 **Connections**
 

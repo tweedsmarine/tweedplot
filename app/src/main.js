@@ -63,6 +63,7 @@ import { setupReadout } from "./readout.js";
 import { createDamping } from "./damping.js";
 import { setupFleet } from "./fleet.js";
 import { setupGribDownload } from "./gribdl.js";
+import { setupAccount } from "./account.js";
 import { setupRail } from "./ui.js";
 import { setupViews } from "./views.js";
 import { setupKeys } from "./keys.js";
@@ -899,7 +900,8 @@ map.on("load", () => {
     getSog: () => (live && positionWatch.age() != null && !positionWatch.lost() && Number.isFinite(vessel.sog) ? vessel.sog : null) });
   window.__search = search; window.__placeBoat = (p) => placeBoat(p); // debugging handles
   setupFleet(map, { weather, course: route, routing, dock, ui });
-  setupGribDownload(map, { weather, course: route });
+  const account = setupAccount();
+  setupGribDownload(map, { weather, course: route, account });
   gribTools = setupGribTools(map, { weather, dock });
   setupWeatherPanel(map, weather, sidePanel, ui);
   setupScreenshots();

@@ -21,8 +21,15 @@ const CMEMS = ["cmems_phy", "cmems_bgc", "cmems_chl"];
 /** Which saved parameter list a model uses. */
 const paramKey = (id) => (OCEAN.includes(id) ? id : id.includes("wave") ? "wave" : "gfs");
 
-export function setupGribDownload(map, { weather, course }) {
+export function setupGribDownload(map, { weather, course, account }) {
   const $ = (id) => document.getElementById(id);
+  // TweedsMarine data: which downloads come with the subscription (through data.tweedsmarine.nz)
+  let SUB = new Set();
+  const needsSub = (req) => SUB.has(req.model) || (req.model === "hycom_espc" && req.params.some((p) => p !== "sst"));
+  const goAccount = () => {
+    document.querySelector('#rail button[data-pane="settings"], button[data-pane="settings"]')?.click();
+    requestAnimationFrame(() => document.querySelector('.pane[data-pane="settings"] .tabs button[data-tab="account"]')?.click());
+  };
   let prefs = structuredClone(DEFAULTS);
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { /* ignore */ }
   prefs.params = { ...DEFAULTS.params, ...prefs.params };
@@ -206,6 +213,12 @@ export function setupGribDownload(map, { weather, course }) {
           : ` · every ${r.step.k === 2 ? "2nd" : r.step.k === 3 ? "3rd" : `${r.step.k}th`} point (${km(r.step.res * r.step.k)}): a smaller area${mur ? " or fewer days" : " or fewer hours"} gives full resolution (${km(r.step.res)})`
         : "";
       const cm = CMEMS.includes(request().model);
+      if (needsSub(request())) {
+        // the server does the big download; only the cut file comes here
+        $("dl-size").textContent = `File about ${size(r.bytes)}, from TweedsMarine data (fetched and cut to the area on its server, so only the file comes down)` +
+          (mur ? ` · the latest ${Number($("dl-days").value)} daily map${Number($("dl-days").value) > 1 ? "s" : ""}` : ` · ${r.steps} times to +${r.last} h`) + res;
+        return;
+      }
       $("dl-size").textContent = cm
         ? `File about ${size(r.bytes)}; downloads about ${size(r.download)} · ` + (mur ? `the latest ${Number($("dl-days").value)} daily map${Number($("dl-days").value) > 1 ? "s" : ""}` : `${r.steps} times to +${r.last} h`) +
           (r.download > 100e6 ? " · a big download: a smaller area, a longer step or fewer days cuts it" : "")
@@ -236,7 +249,8 @@ export function setupGribDownload(map, { weather, course }) {
     cmems_chl: "Source: E.U. Copernicus Marine Service Information (GlobColour, ACRI-ST: ocean colour from all the satellites, gap-filled; free and open): daily chlorophyll-a at 4 km, a day or two old. Shown until six days after its date. An area across 180° is fine.",
     hycom_espc: "Source: HYCOM ESPC global ocean model (US Navy / HYCOM Consortium, 1/12°, about 9 km) via hycom.org: from the latest analysis out to 8 days. A demonstration service with no guarantee it is up. An area across 180° is fine (fetched as two requests and joined).",
   };
-  const showSource = () => status(SOURCE_NOTE[OCEAN.includes(prefs.model) || prefs.model === "aigfs0p25" ? prefs.model : String(prefs.model).startsWith("ecmwf") ? "ecmwf" : "gfs"]);
+  const SUB_NOTE = " Subscription (TweedsMarine data): fetched on TweedsMarine's server and cut to your area, so only a small file comes down. Settings › Account.";
+  const showSource = () => status(SOURCE_NOTE[OCEAN.includes(prefs.model) || prefs.model === "aigfs0p25" ? prefs.model : String(prefs.model).startsWith("ecmwf") ? "ecmwf" : "gfs"] + (SUB.has(prefs.model) ? SUB_NOTE : prefs.model === "hycom_espc" ? " Sea surface temperature is free; the other HYCOM fields come with the TweedsMarine data subscription (Settings › Account)." : ""));
   $("dl-model").onchange = (e) => { prefs.model = e.target.value; save(); renderParams(); estimate(); showSource(); };
   $("dl-days").onchange = (e) => { if (prefs.model === "himawari") prefs.himHours = Number(e.target.value); else prefs.days = Number(e.target.value); save(); estimate(); };
   $("dl-every").onchange = (e) => { if (prefs.model === "himawari") prefs.himEvery = Number(e.target.value); else prefs.every = Number(e.target.value); save(); estimate(); };
@@ -257,6 +271,16 @@ export function setupGribDownload(map, { weather, course }) {
   const saveReqs = () => { try { localStorage.setItem(REQ_KEY, JSON.stringify(reqs)); } catch { /* ignore */ } };
   async function download(req, label) {
     if (job) { status("A download is already running.", "warn"); return; }
+    if (needsSub(req) && !account?.get()?.activated) {
+      status("This comes with a TweedsMarine data subscription: start a free trial or enter your code in Settings › Account.", "warn");
+      const a = document.createElement("button");
+      a.type = "button";
+      a.textContent = "Settings › Account";
+      a.style.marginLeft = "8px";
+      a.onclick = goAccount;
+      $("dl-status").append(a);
+      return;
+    }
     $("dl-go").disabled = true;
     $("dl-cancel").disabled = false;
     status("Downloading…");
@@ -488,8 +512,9 @@ export function setupGribDownload(map, { weather, course }) {
   });
   (async () => {
     models = (await invoke("gribdl_models").catch(() => [])) || [];
+    SUB = new Set((await invoke("tweeds_subscription_models").catch(() => null))?.models ?? []);
     const sel = $("dl-model");
-    for (const m of models) sel.append(new Option(m.name, m.id));
+    for (const m of models) sel.append(new Option(SUB.has(m.id) ? `${m.name} · subscription` : m.name, m.id));
     if (!models.some((m) => m.id === prefs.model)) prefs.model = models[0]?.id ?? "gfs0p25";
     showSource();
     sel.value = prefs.model;

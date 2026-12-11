@@ -43,6 +43,10 @@ pub(crate) async fn gribdl_start(app: tauri::AppHandle, req: gribdl::Request) ->
     DL_CANCEL.store(false, Ordering::SeqCst);
     let dir = DOWNLOAD_DIR.get().cloned().unwrap_or_else(|| PathBuf::from("grib"));
     let res = tauri::async_runtime::spawn_blocking(move || {
+        // subscription data comes through TweedsMarine data, cut to the area on the server
+        if req.needs_subscription() {
+            return crate::tweeds_cmd::download(&app, &req, &dir);
+        }
         let last = *req.model.hours(req.hours, req.every).last().unwrap_or(&0);
         let _ = app.emit("gribdl-progress", serde_json::json!({ "stage": "Finding the latest run", "done": 0, "total": 0, "bytes": 0 }));
         let run = gribdl::latest_run(req.model, last, chrono_now()).map_err(|e| e.to_string())?;

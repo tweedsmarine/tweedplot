@@ -1165,7 +1165,7 @@
       <section class="pane" data-pane="calibrate" data-title="Calibrate image" hidden><div id="calib-pane"></div></section>
       <section id="settings" class="pane" data-pane="settings" data-title="Settings" hidden>
         <div class="settings-content">
-          <div class="tabs"><button data-tab="vessel" class="on">Vessel</button><button data-tab="conn">Connections</button><button data-tab="display">Display</button><button data-tab="diag">Diagnostics</button></div>
+          <div class="tabs"><button data-tab="vessel" class="on">Vessel</button><button data-tab="account">Account</button><button data-tab="conn">Connections</button><button data-tab="display">Display</button><button data-tab="diag">Diagnostics</button></div>
           <div class="tab" data-tab="vessel">
           <form id="vessel-settings">
             <h3>Vessel identity</h3>
@@ -1258,6 +1258,42 @@
               <select id="planning-timeout"><option value="0">Off</option><option value="1">1 minute</option><option value="2">2 minutes</option><option value="3">3 minutes</option><option value="4">4 minutes</option><option value="5">5 minutes</option><option value="6">6 minutes</option><option value="7">7 minutes</option><option value="8">8 minutes</option><option value="9">9 minutes</option><option value="10">10 minutes</option></select></div>
             <div class="wx-note">This window returns to Navigation after the selected time without input, even if an edit or dialog is open. Off disables this feature.</div>
           </section>
+          </div>
+          <div class="tab" data-tab="account" hidden>
+            <h3>TweedsMarine data</h3>
+            <p class="settings-note">ECMWF 0.1° weather and waves, sea temperature and currents down to 500 m, satellite sea temperature and chlorophyll: cut to your area on TweedsMarine's server and sent as one small file, for downloading at sea. Get it in Environment › Get data › Download GRIBs, where these sources are marked "subscription". GFS, ECMWF 0.25°, HYCOM sea surface temperature and sea ice stay free and come direct.</p>
+            <div id="acct-state" class="acct-state"></div>
+            <div id="acct-start" class="wx-row acct-buttons" hidden>
+              <button id="acct-try" type="button">Try it free for 3 days…</button>
+              <button id="acct-code-btn" type="button">I have a code…</button>
+              <button id="acct-plans" type="button" class="plain">Plans and prices</button>
+            </div>
+            <form id="acct-trial" class="acct-form" hidden>
+              <div class="settings-grid">
+                <label for="acct-t-email">Email</label><input id="acct-t-email" type="email" autocomplete="email" required />
+                <label for="acct-t-vessel">Vessel</label><input id="acct-t-vessel" required />
+                <label for="acct-t-name">Your name</label><input id="acct-t-name" autocomplete="name" />
+                <label for="acct-t-mmsi">MMSI (optional)</label><input id="acct-t-mmsi" inputmode="numeric" />
+                <label for="acct-t-pc">This PC's name</label><input id="acct-t-pc" />
+              </div>
+              <div class="wx-note">The 3 days start with your first download. One free trial per vessel.</div>
+              <div class="wx-row"><button type="submit">Start the free trial</button><button type="button" class="plain acct-cancel">Cancel</button></div>
+            </form>
+            <form id="acct-code" class="acct-form" hidden>
+              <div class="settings-grid">
+                <label for="acct-c-email">Email</label><input id="acct-c-email" type="email" autocomplete="email" required />
+                <label for="acct-c-code">Activation code</label><input id="acct-c-code" placeholder="TWD-XXXX-XXXX" autocapitalize="characters" required />
+                <label for="acct-c-pc">This PC's name</label><input id="acct-c-pc" />
+              </div>
+              <div id="acct-replace" hidden></div>
+              <div class="wx-note">A subscription covers 2 PCs, for example the planning PC and a backup; each one needs its own code. This PC makes a key of its own: there's no password to remember or share.</div>
+              <div class="wx-row"><button type="submit">Activate</button><button type="button" class="plain acct-cancel">Cancel</button></div>
+            </form>
+            <div id="acct-active" hidden>
+              <div class="wx-row acct-buttons"><button id="acct-check" type="button" title="Ask TweedsMarine data how the subscription stands (goes on the internet)">Check now</button><button id="acct-renew" type="button" class="plain">Plans and prices</button><button id="acct-release" type="button" class="plain" title="Free this PC's place on the subscription, e.g. before moving to a new PC. Data you've downloaded stays">Release this PC</button></div>
+            </div>
+            <div id="acct-msg" class="wx-note" role="status"></div>
+            <p class="settings-note">Privacy: the areas you download are kept on the server only rounded to whole degrees, for 30 days, against misuse. No one else sees them.</p>
           </div>
           <div class="tab" data-tab="conn" hidden>
 <h3 id="sk-section">Signal K</h3>

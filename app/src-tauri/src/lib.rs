@@ -27,6 +27,7 @@ mod s63_cmd;
 mod screenshot;
 mod settings;
 mod stations_cmd;
+mod tweeds_cmd;
 mod voyage;
 mod webmap;
 use grib_cmd::*;
@@ -2526,6 +2527,13 @@ pub fn run() {
             gribdl_estimate,
             gribdl_start,
             gribdl_cancel,
+            tweeds_cmd::tweeds_subscription_models,
+            tweeds_cmd::tweeds_account,
+            tweeds_cmd::tweeds_check,
+            tweeds_cmd::tweeds_activate,
+            tweeds_cmd::tweeds_trial,
+            tweeds_cmd::tweeds_release,
+            tweeds_cmd::tweeds_forget,
             open_url,
             grib_combine,
             data_status,

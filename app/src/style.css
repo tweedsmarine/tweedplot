@@ -3366,3 +3366,11 @@ table.tc-fixed th, table.tc-fixed td { overflow: hidden; text-overflow: ellipsis
 #data-box > .data-item:not(:first-child) { border-top: 1px solid color-mix(in srgb, var(--border-outline-color) 60%, transparent); padding-top: 8px; margin-top: 12px; }
 #pb-box .sub-h { margin: 12px 0 4px; padding-top: 6px; font-size: 12px; font-weight: 600; color: var(--quiet); text-transform: uppercase; letter-spacing: 0.04em; border-top: 1px solid color-mix(in srgb, var(--border-outline-color) 60%, transparent); }
 #sd-list-box > summary { font-size: 13px; }
+
+/* Settings › Account (TweedsMarine data) */
+.acct-state { margin: 6px 0 10px; display: grid; gap: 3px; }
+.acct-state .acct-head { font-weight: 600; }
+.acct-caution { color: var(--tp-caution-ink); font-weight: 600; }
+.acct-buttons { gap: 8px; flex-wrap: wrap; }
+.acct-form { margin: 8px 0 12px; }
+.acct-replace label { display: block; margin: 3px 0; }

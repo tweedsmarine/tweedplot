@@ -3968,6 +3968,7 @@ dependencies = [
  "tides",
  "tokio",
  "tracking",
+ "tweedsdata",
  "xcap",
 ]
 
@@ -5727,6 +5728,20 @@ dependencies = [
  "rand",
  "sha1",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "tweedsdata"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "getrandom 0.3.4",
+ "gribdl",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

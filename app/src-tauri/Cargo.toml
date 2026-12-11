@@ -42,6 +42,7 @@ library.workspace = true
 bathy.workspace = true
 tracking.workspace = true
 gribdl.workspace = true
+tweedsdata.workspace = true
 tides.workspace = true
 ais.workspace = true
 stations.workspace = true
