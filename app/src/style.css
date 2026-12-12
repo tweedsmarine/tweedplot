@@ -3266,6 +3266,7 @@ html.no-map .lv-grip { display: none; }
 .lv-libhead .lib-menu { position: absolute; top: 100%; left: 0; z-index: 30; min-width: 300px; margin: 4px 0 0;
   background: var(--container-global-color); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,0.3); }
 .lv-libhead .grow { display: none; }
+.lv-libhead > label { white-space: nowrap; }
 .lv-tabs { grid-column: 1 / -1; padding: 4px 10px 0; border-bottom: 1px solid var(--border-outline-color); }
 .lv-tabs .tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 0; border: 0; }
 .lv-tabs .tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 6px 12px; }

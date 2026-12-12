@@ -84,7 +84,7 @@ const TOGGLES = [
   // weather, routes, routing
   "gf-auto", "stn-show", "rt-great-circle", "rt-current", "rt-hovertime", "set-avoid-dangers", "set-avoid-farms", "rt-barriers",
   // targets, library
-  "ais-show", "of-only", "lib-show", "trk-time", "bar-hatch", "evt-auto",
+  "ais-show", "of-only", "lib-show", "evt-show", "trk-time", "bar-hatch", "evt-auto",
   // chart: display settings, own-ship lines, online maps, own soundings
   "set-shallow-dangers", "set-shallow-pattern", "set-contour-labels", "set-sectors", "set-full-light-lines", "set-featnames", "set-soundings",
   "set-info", "set-text-important", "set-text-other", "set-datesym", "set-hdg-line", "set-cog-line", "set-beam-line", "set-setdrift", "set-own-rings",

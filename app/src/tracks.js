@@ -11,9 +11,9 @@ import { invoke } from "@tauri-apps/api/core";
 import * as activity from "./activity.js";
 import { exportLibraryFile } from "./library.js";
 import { libList, monthTest, dateTest } from "./liblist.js";
-import { trackInTrip, onTrips } from "./tripstore.js";
+import { trackInTrip, onTrips, tripsShown, onTripsShown } from "./tripstore.js";
 import { floatDrag } from "./floatdrag.js";
-import { sharedTest, sharedActive, onShared } from "./libfilter.js";
+import { sharedTest, sharedActive, sharedState, onShared } from "./libfilter.js";
 import { listen } from "@tauri-apps/api/event";
 import { askDepthRef, setDepthRef, DEPTH_REF } from "./depthref.js";
 import { hoverCursor } from "./hover.js";
@@ -321,11 +321,13 @@ export function setupTracks(map, { before, getTime, onTime, status }) {
   // shows the track on the chart, or hides it
   // with a shared filter set (Whole library: dates, months, trip), the tracks it lists are
   // drawn, up to 200; past that, only those shown by hand. Hiding one drawn by the filter
-  // hides it until the filters change.
+  // hides it until the filters change. With Trips on chart off, a Trip filter draws none itself:
+  // only those shown by hand.
   function drawnTracks() {
     if (!sharedActive()) return list.filter((x) => prefs.shown.includes(x.id));
     const m = list.filter((t) => sharedTest(t, SHARED_TRK));
-    return (m.length <= MAX_AUTO ? m : m.filter((x) => prefs.shown.includes(x.id))).filter((x) => !suppressed.has(x.id));
+    const auto = m.length <= MAX_AUTO && !(sharedState().trip != null && !tripsShown());
+    return (auto ? m : m.filter((x) => prefs.shown.includes(x.id))).filter((x) => !suppressed.has(x.id));
   }
   const isShown = (t) => drawnSet.has(t.id);
   // (from the Library's own window, the main window shows them too: it has the chart)
@@ -338,6 +340,7 @@ export function setupTracks(map, { before, getTime, onTime, status }) {
     save(); draw();
   }
   onShared(() => { suppressed = new Set(); draw(); });
+  onTripsShown(() => draw());
   const overlapsView = (t) => {
     const b = t.stats?.bbox;
     if (!b) return false;

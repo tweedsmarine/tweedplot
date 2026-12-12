@@ -20,6 +20,7 @@ import { hoverCursor } from "./hover.js";
 import { relay } from "./relay.js";
 import { stamp } from "./timefmt.js";
 import { onLibChange } from "./libchange.js";
+import { setTripsShown } from "./tripstore.js";
 
 const $ = (id) => document.getElementById(id);
 const KEY = "racenav.events";
@@ -444,8 +445,20 @@ export function setupEvents(map, { ui, getBoat }) {
   }
   $("evt-floats").checked = prefs.floats;
   $("evt-floats").onchange = (e) => { prefs.floats = e.target.checked; save(); refresh(); };
+  // Trips on chart (the Library header). The Library's own window and the main window keep it in
+  // step through the saved setting; the box (and the Layers mirror, by its change event) follows.
+  function showTrips(on) {
+    prefs.show = on; setTripsShown(on); draw(); renderFloatNote();
+    const box = $("evt-show");
+    if (box.checked !== on) { box.checked = on; box.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+  setTripsShown(prefs.show);
   $("evt-show").checked = prefs.show;
-  $("evt-show").onchange = (e) => { prefs.show = e.target.checked; save(); draw(); renderFloatNote(); };
+  $("evt-show").onchange = (e) => { if (e.target.checked !== prefs.show) { showTrips(e.target.checked); save(); } };
+  window.addEventListener("storage", (e) => {
+    if (e.key !== KEY) return;
+    try { const on = JSON.parse(e.newValue || "{}").show; if (typeof on === "boolean" && on !== prefs.show) showTrips(on); } catch { /* ignore */ }
+  });
   map.on("click", "evt-icons", (e) => {
     if (placing()) return;
     const ev = byId(e.features[0].properties.id);

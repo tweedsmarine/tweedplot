@@ -353,6 +353,7 @@
           <span class="grow"></span>
           <button id="lib-ovl-chip" class="ll-chip" hidden title="Libraries shown alongside this one"></button>
           <label title="Show library marks on the chart"><input id="lib-show" type="checkbox" /> Marks on chart</label>
+          <label title="Show the trips' catch log on the chart: shots, hauls and their tows, catch, notes and floats, and the tracks the Trip filter draws"><input id="evt-show" type="checkbox" /> Trips on chart</label>
         </div>
         <div id="lib-menu" class="lib-menu" role="menu" hidden></div>
         <div class="tabs lib-tabs">
@@ -483,7 +484,7 @@
         <div class="tab" data-tab="log" hidden>
           <div id="evt-open" class="evt-open" hidden></div>
           <div id="evt-buttons" class="evt-buttons"></div>
-          <div class="wx-row evt-gear"><span class="wx-note">Gear:</span><span id="evt-gear"></span><span class="grow"></span><label title="List each float logged while setting (they're always on the chart)"><input id="evt-floats" type="checkbox" /> Floats</label><label title="Show the log's events on the chart"><input id="evt-show" type="checkbox" /> On chart</label></div>
+          <div class="wx-row evt-gear"><span class="wx-note">Gear:</span><span id="evt-gear"></span><span class="grow"></span><label title="List each float logged while setting (they're on the chart while Trips on chart is on)"><input id="evt-floats" type="checkbox" /> Floats</label></div>
           <div class="wx-row evt-timer">
             <label title="A reminder every so many minutes (a soft chime and a card), e.g. to check the gear">Timer every <input id="evt-every" type="number" min="1" max="720" step="1" /> min</label>
             <button id="evt-timer">Start</button><span id="evt-timer-left" class="wx-note grow"></span>
@@ -560,6 +561,7 @@
         </div>
         <div class="ly-group"><h4>My things</h4>
           <div class="ly-row"><label title="Library marks on the chart"><input id="ly-marks" type="checkbox" data-mirror="lib-show" /> Marks</label><button class="ly-gear" type="button" data-go="library|" title="Its settings">⚙</button></div>
+          <div class="ly-row"><label title="The trips' catch log: shots, hauls and their tows, catch, notes and floats"><input id="ly-trips" type="checkbox" data-mirror="evt-show" /> Trips</label><button class="ly-gear" type="button" data-go="library|log" title="Its settings">⚙</button></div>
           <div class="ly-row"><label title="Lines and zones routings keep out of"><input id="ly-bar" type="checkbox" data-mirror="bar-show" /> Barriers</label><button class="ly-gear" type="button" data-go="library|barriers" title="Its settings">⚙</button></div>
           <div class="ly-row"><label title="AIS targets from on board and online"><input id="ly-ais" type="checkbox" data-mirror="ais-show" /> AIS targets</label><button class="ly-gear" type="button" data-go="fleet|" title="Its settings">⚙</button></div>
           <div class="ly-row"><label title="Laylines to the next mark or the Go to mark"><input id="ly-lay" type="checkbox" data-mirror="boat-lay-show" /> Laylines</label><button class="ly-gear" type="button" data-go="settings|Laylines" title="Its settings">⚙</button></div>

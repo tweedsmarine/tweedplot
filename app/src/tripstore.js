@@ -10,6 +10,14 @@ export const tripById = (id) => trips.find((t) => String(t.id) === String(id));
 export function setTrips(v) { trips = v ?? []; for (const f of listeners) f(trips); }
 export const onTrips = (f) => listeners.push(f);
 
+// Trips on chart (Library header, events.js owns the setting): off hides the catch log and the
+// tracks the Trip filter draws (tracks.js); tracks shown by hand stay
+let shown = true;
+const shownListeners = [];
+export const tripsShown = () => shown;
+export function setTripsShown(v) { if (shown === !!v) return; shown = !!v; for (const f of shownListeners) f(shown); }
+export const onTripsShown = (f) => shownListeners.push(f);
+
 const span = (t) => [t.started ?? 0, t.ended ?? Date.now() / 1000];
 export function markInTrip(m, t) {
   if (!t || m.date_unknown || !m.created) return false;

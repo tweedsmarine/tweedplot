@@ -660,8 +660,19 @@ export function setupLibrary(map, { ui, toast = () => {}, getBoat = () => null }
     boatAt = b;
     markList.refresh();
   }, 15000);
+  // Marks on chart. The Library's own window and the main window keep it in step through the
+  // saved setting; the box (and the Layers mirror, by its change event) follows.
+  function showMarks(on) {
+    prefs.show = on; draw();
+    const box = $("lib-show");
+    if (box.checked !== on) { box.checked = on; box.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
   $("lib-show").checked = prefs.show;
-  $("lib-show").onchange = (e) => { prefs.show = e.target.checked; savePrefs(); draw(); };
+  $("lib-show").onchange = (e) => { if (e.target.checked !== prefs.show) { showMarks(e.target.checked); savePrefs(); } };
+  window.addEventListener("storage", (e) => {
+    if (e.key !== KEY) return;
+    try { const on = JSON.parse(e.newValue || "{}").show; if (typeof on === "boolean" && on !== prefs.show) showMarks(on); } catch { /* ignore */ }
+  });
   // the drawer no longer lists marks (the Library view does): its list can't filter the chart
   prefs.chartFiltered = false;
   $("lib-f-chart").checked = false;
