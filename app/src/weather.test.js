@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seaScale, seaTrackRange, filterRangeForGrid, filterColourStyle, fronts, filterable, forecastSpan, sliderStepForTime, weatherSelectionSummary, weatherVisibleInView, filterInUse, filterBounds, dataTimeStatus, applyPointTimePolicy, LAYERS, filterBand, bandDefault, bandOpacity, BAND_FADE, contourStepFor, stepDecimals } from "./weather.js";
+import { seaScale, seaTrackRange, filterRangeForGrid, filterColourStyle, fronts, filterable, forecastSpan, sliderStepForTime, weatherSelectionSummary, weatherVisibleInView, filterInUse, filterBounds, dataTimeStatus, applyPointTimePolicy, LAYERS, filterBand, bandDefault, bandOpacity, BAND_FADE, contourStepFor, stepDecimals, fishingScale, steppedStyle, seaStyleFor, majorStep, isothermProps, WARM, THERMAL, SEA_STYLES, frontLines, equalStops, BREAK_SENS, seaStyleChoices, recoloured, seaStyleKey, HALINE, ALGAE, BALANCE, SPEED } from "./weather.js";
 
 test("automatic filter follows the complete grid at each time without losing extremes", () => {
   const earlier = filterRangeForGrid({ range: [0, 22], values: [0, 20] }, null);
@@ -233,4 +233,136 @@ test("contour interval follows the view, the band, or the choice", () => {
   assert.equal(stepDecimals(0.25), 2);
   assert.equal(stepDecimals(0.5), 1);
   assert.equal(stepDecimals(2), 0);
+});
+
+test("fishing colours: the palette over the band, grey outside it, stops rising", () => {
+  const f = { lo: 17.9, hi: 21.7, tg: 20.3, blo: 19.1, bhi: 21.3 };
+  const s = fishingScale(f, WARM);
+  for (let i = 1; i < s.length; i++) assert.ok(s[i][0] > s[i - 1][0], "rising");
+  assert.equal(s[0][0], 17.9);
+  assert.equal(s.at(-1)[0], 21.7);
+  const inBand = s.filter(([v]) => v >= 19.1 && v <= 21.3).map(([, c]) => c);
+  assert.deepEqual(inBand, WARM, "the whole warm ramp runs over the band");
+  assert.ok(!WARM.includes(s[0][1]) && !WARM.includes(s.at(-1)[1]), "outside the band is grey");
+  // no band: the palette over the filter, no grey
+  assert.deepEqual(fishingScale({ lo: 10, hi: 20, tg: 15 }, THERMAL).map(([, c]) => c), THERMAL);
+  // a band reaching the ends of the filter: nothing grey
+  assert.deepEqual(fishingScale({ lo: 10, hi: 20, blo: 10, bhi: 20 }, WARM).map(([, c]) => c), WARM);
+});
+
+test("stepped colours: flat between whole multiples of the step, band ends kept as edges", () => {
+  const f = { lo: 17.9, hi: 21.7, blo: 19.1, bhi: 21.3 };
+  const { expression, stops } = steppedStyle(fishingScale(f, WARM), 0.5, [19.1, 21.3]);
+  assert.equal(expression[0], "step");
+  const edges = [];
+  for (let i = 3; i < expression.length; i += 2) edges.push(expression[i]);
+  assert.deepEqual(edges, [18, 18.5, 19, 19.1, 19.5, 20, 20.5, 21, 21.3, 21.5]);
+  assert.deepEqual(stops[0], [17.9, expression[2]]);
+  assert.equal(stops.at(-1)[0], 21.7);
+  // each step one colour, different from its neighbours
+  const cols = [expression[2], ...edges.map((_, i) => expression[4 + 2 * i])];
+  for (let i = 1; i < cols.length; i++) assert.notEqual(cols[i], cols[i - 1]);
+  // too many steps: none (shade smoothly instead)
+  assert.equal(steppedStyle([[0, "#000000"], [100, "#ffffff"]], 0.1), null);
+});
+
+test("the fishing style goes through filterColourStyle for sea layers only", () => {
+  const f = { lo: 18, hi: 22, tg: 20, blo: 19, bhi: 21 };
+  const sea = seaStyleFor(LAYERS.sst, "warm", 0.25);
+  assert.deepEqual(sea, { palette: WARM, line: "#ffffff", step: 0.25, edges: null }, "the old name still works");
+  const { expression } = filterColourStyle(LAYERS.sst, f, "smooth", sea);
+  assert.equal(expression[0], "step");
+  assert.equal(filterColourStyle(LAYERS.sst, f, "smooth", seaStyleFor(LAYERS.sst, "warm-smooth", 0.25)).expression[0], "interpolate");
+  assert.equal(seaStyleFor(LAYERS.sst, "rainbow", 0.25), null, "rainbow: as before");
+  assert.equal(seaStyleFor(LAYERS.wind, "tailored", 0.25), null, "weather layers keep their fixed scales");
+  assert.equal(seaStyleFor(LAYERS.sss, "tailored", 0.1).palette, HALINE, "salinity has its own");
+  assert.equal(seaStyleFor(LAYERS.sss, "thermal", 0.1).palette, HALINE, "thermal is for temperature only");
+  assert.equal(seaStyleFor(LAYERS.sst, "thermal", 0.1).palette, THERMAL);
+  assert.equal(seaStyleFor(LAYERS.sst, "nonsense", 0.5).palette, WARM, "unknown: the default");
+  assert.equal(seaStyleKey("warm-smooth"), "tailored-smooth");
+  for (const k of Object.keys(SEA_STYLES)) assert.ok(SEA_STYLES[k]);
+});
+
+test("isotherms: heavier every few steps, labelled on every line when few", () => {
+  assert.equal(majorStep(0.1), 0.5);
+  assert.equal(majorStep(0.2), 1);
+  assert.equal(majorStep(0.25), 1);
+  assert.equal(majorStep(0.5), 2);
+  const line = (v) => ({ type: "Feature", properties: { hpa: v }, geometry: { type: "LineString", coordinates: [[0, 0], [1, 1]] } });
+  const few = isothermProps([19.5, 20, 20.5].map(line), 0.5, "°");
+  assert.deepEqual(few.map((x) => [x.properties.major, x.properties.lab, x.properties.t]), [[0, 1, "19.5°"], [1, 1, "20°"], [0, 1, "20.5°"]]);
+  const vals = Array.from({ length: 21 }, (_, i) => +(19 + i * 0.1).toFixed(1));
+  const many = isothermProps(vals.map(line), 0.1);
+  assert.deepEqual(many.filter((x) => x.properties.lab).map((x) => x.properties.hpa), [19, 19.5, 20, 20.5, 21]);
+});
+
+// a curved front: 1.5 °C over a few km, on a gentle slope with a little noise
+function frontGrid(noise = 0.03) {
+  const ni = 120, nj = 80, values = [];
+  for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) {
+    const xf = 50 + 15 * Math.sin(j / 12);
+    values.push(19 + 1.5 / (1 + Math.exp(-(i - xf) / 1.2)) + noise * Math.sin(i * 7.1 + j * 3.3) + 0.002 * i);
+  }
+  return { ni, nj, values, lon0: 173, lat0: -35, dlon: 0.01, dlat: 0.01 };
+}
+
+test("temperature breaks: one thin line along a front, none on a gentle slope", () => {
+  const g = frontGrid();
+  const lines = frontLines(g, ...BREAK_SENS.normal);
+  assert.equal(lines.length, 1);
+  const [f] = lines;
+  assert.equal(f.geometry.type, "LineString");
+  assert.ok(f.properties.km > 70, "runs the length of the front");
+  assert.ok(f.properties.g > 0.1 && f.properties.gmax >= f.properties.g);
+  // it sits on the front: each point within a cell or two of where the front is
+  for (const [lon, lat] of f.geometry.coordinates) {
+    const i = (lon - 173) / 0.01, j = (lat + 35) / 0.01;
+    assert.ok(Math.abs(i - (50 + 15 * Math.sin(j / 12))) < 2.5, `at ${i.toFixed(1)}, ${j.toFixed(1)}`);
+  }
+  // only the slope: nothing
+  const flat = { ...g, values: g.values.map((_, k) => 19 + 0.002 * (k % 120)) };
+  assert.equal(frontLines(flat, ...BREAK_SENS.sensitive).length, 0);
+  // missing points don't break it
+  const holes = { ...g, values: g.values.map((v, k) => (k % 97 === 0 ? null : v)) };
+  assert.ok(frontLines(holes).length >= 1);
+  assert.deepEqual(frontLines({ ni: 3, nj: 3, values: [1, 2, 3, 4, 5, 6, 7, 8, 9], lon0: 0, lat0: 0, dlon: 1, dlat: 1 }), []);
+});
+
+test("equalised colours: even shares of the water, rising, ends kept", () => {
+  const vals = [...Array(900)].map((_, k) => 19 + (k < 800 ? (k / 800) * 0.4 : 0.4 + ((k - 800) / 100) * 1.6));
+  const q = equalStops(vals, 19, 21, 5);
+  assert.equal(q[0], 19);
+  assert.equal(q.at(-1), 21);
+  for (let k = 1; k < q.length; k++) assert.ok(q[k] > q[k - 1]);
+  assert.ok(q[1] < 19.2 && q[2] < 19.3 && q[3] < 19.4, "most colours go where most of the water is");
+  assert.equal(equalStops([19, 20], 19, 21, 5), null, "too few values");
+  const tied = equalStops(Array(100).fill(21), 19, 21, 5);
+  for (let k = 1; k < tied.length; k++) assert.ok(tied[k] > tied[k - 1] && tied[k] <= 21);
+  const sc = fishingScale({ lo: 18, hi: 22, blo: 19, bhi: 21 }, WARM, equalStops(vals, 19, 21, WARM.length));
+  for (let k = 1; k < sc.length; k++) assert.ok(sc[k][0] > sc[k - 1][0], "scale still rising");
+});
+
+test("tailored colours: each sea layer its own palette, steps on the log layers' tidy values", () => {
+  assert.deepEqual(seaStyleChoices(LAYERS.sst).map((c) => c.key), ["tailored", "tailored-smooth", "thermal", "rainbow"]);
+  assert.equal(seaStyleChoices(LAYERS.sst)[0].label, "Warm, in steps");
+  assert.deepEqual(seaStyleChoices(LAYERS.chl).map((c) => c.key), ["tailored", "tailored-smooth", "rainbow"]);
+  assert.deepEqual(seaStyleChoices(LAYERS.ssh).map((c) => c.key), ["tailored", "rainbow"], "no steps without contours");
+  assert.deepEqual(seaStyleChoices(LAYERS.wind), []);
+  for (const k of Object.keys(LAYERS)) if (LAYERS[k].ocean && LAYERS[k].scale) assert.ok(LAYERS[k].pal, `${k} has a palette`);
+  // chlorophyll: flat between 0.1, 0.15, 0.2, 0.3 … mg/m³ (log10)
+  const chl = seaStyleFor(LAYERS.chl, "tailored", null);
+  assert.equal(chl.palette, ALGAE);
+  const f = { lo: -1.2, hi: 0.3 };
+  const { expression } = filterColourStyle(LAYERS.chl, f, "smooth", chl);
+  assert.equal(expression[0], "step");
+  const edges = [];
+  for (let i = 3; i < expression.length; i += 2) edges.push(+(10 ** expression[i]).toFixed(3));
+  assert.deepEqual(edges, [0.07, 0.1, 0.15, 0.2, 0.3, 0.5, 0.7, 1, 1.5]);
+  assert.equal(filterColourStyle(LAYERS.chl, f, "smooth", seaStyleFor(LAYERS.chl, "tailored-smooth", null)).expression[0], "interpolate");
+  // sea surface height keeps its values, recoloured: white at zero, blue below, red above
+  const ssh = recoloured(LAYERS.ssh, BALANCE);
+  assert.deepEqual(ssh.scale.map(([v]) => v), LAYERS.ssh.scale.map(([v]) => v));
+  assert.equal(ssh.scale[0][1], BALANCE[0]);
+  assert.equal(ssh.scale.at(-1)[1], BALANCE.at(-1));
+  assert.equal(recoloured(LAYERS.current, SPEED).scale[0][1], SPEED[0]);
 });

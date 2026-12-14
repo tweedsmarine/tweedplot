@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseColour, compileColour, compileOpacity, shadeImage } from "./wxshade.js";
+import { parseColour, compileColour, compileOpacity, shadeImage, reliefOf } from "./wxshade.js";
 
 test("colours", () => {
   assert.deepEqual(parseColour("#ff8000"), [255, 128, 0, 255]);
@@ -66,4 +66,24 @@ test("blending runs between rows and stops at a gap", () => {
   // north (10, white) to south (0, black), getting darker all the way
   assert.ok(reds[0] > reds.at(-1));
   assert.ok(reds.some((r) => r > 20 && r < 235), "shades in between");
+});
+
+test("relief: lit from the north-west, unchanged on the flat, both picture kinds", () => {
+  // a ridge running north-south: west face (facing the light) lighter, east face darker
+  const ni = 21, nj = 11, values = [];
+  for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) values.push(20 - Math.abs(i - 10) * 0.1);
+  const grid = { lon0: 170, lat0: -40, dlon: 0.02, dlat: 0.02, ni, nj, values };
+  const lit = reliefOf(grid, (v) => v != null, 1);
+  assert.ok(lit[5 * ni + 5] > 1, "west face lighter");
+  assert.ok(lit[5 * ni + 15] < 1, "east face darker");
+  assert.equal(reliefOf(grid, () => true, 0), null);
+  assert.equal(reliefOf({ ...grid, values: values.map(() => 20) }, () => true, 1), null, "flat: nothing to light");
+  const style = (relief) => ({ colour: () => [200, 100, 50, 255], opacity: () => 1, relief });
+  for (const smooth of [false, true]) {
+    const flat = shadeImage(grid, style(0), smooth), shaded = shadeImage(grid, style(1), smooth);
+    const red = (img, fx) => img.data[(Math.floor(img.height / 2) * img.width + Math.floor(img.width * fx)) * 4];
+    assert.equal(red(flat, 0.25), 200);
+    assert.ok(red(shaded, 0.25) > 200 && red(shaded, 0.75) < 200, `smooth=${smooth}`);
+    assert.equal(shaded.data[3], 255, "alpha untouched");
+  }
 });

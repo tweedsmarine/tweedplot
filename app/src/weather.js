@@ -104,6 +104,161 @@ export function seaScale(f) {
   return out;
 }
 
+// ---------- Sea colours ("fishing" styles) ----------------------------------------------
+// Rainbow maps (turbo, jet) show edges and plateaus that are not in the data, and a narrow band
+// of water ends up all one green. The fishing styles use one sequential ramp whose lightness
+// steps evenly (Thyng et al. 2016, cmocean), in steps at the contour interval so each zone is
+// one flat colour with its labelled isotherm as the edge, as fishing charts draw it.
+// Warm: pale yellow (cooler) to deep red (warmer), as offshore fishermen read a temperature chart.
+export const WARM = ["#f7ec6a", "#fbd752", "#fdc043", "#fca63a", "#f98a32", "#f06d2c", "#e05127", "#c93a24", "#a82422", "#7f1420"];
+// Thermal: after cmocean "thermal" (navy, purple, red-orange, yellow), for wide ranges.
+export const THERMAL = ["#042333", "#15346a", "#3c3d97", "#62479e", "#865297", "#a95e8c", "#cc6a7a", "#ea7c5e", "#fb9b42", "#f9c33a", "#e8fa5b"];
+// Outside a highlight band: blue-grey below it (colder), warm grey above it (warmer); darker
+// further from the band, so the water's shape still shows without competing with the band.
+const BELOW_BAND = ["#7f8f9b", "#a7b4bd", "#cdd6dc"];
+const ABOVE_BAND = ["#cbbdb8", "#a3918c", "#7a6763"];
+// Tailored colours for the other sea layers, after the cmocean set (one palette per kind of ocean
+// variable), each running pale to dark or dark to pale so "more" always reads one way:
+export const HALINE = ["#2a186c", "#14439c", "#206e8b", "#3c9387", "#5ab978", "#aad85c", "#fdef9a"]; // salinity, pH
+export const ALGAE = ["#d7f9d0", "#a2d595", "#64b463", "#129450", "#126e45", "#1a482f", "#122414"]; // chlorophyll, phytoplankton
+export const MATTER = ["#fdedb0", "#f9b47e", "#ef7a64", "#d04c69", "#a02d73", "#6b1d6b", "#2f0f3d"]; // primary production
+export const DEEP = ["#fdfecc", "#b2e3a6", "#68c2a3", "#4b98a3", "#3f6fa0", "#40497e", "#281a2c"]; // depths: deeper darker
+export const AMP = ["#f1ecec", "#e6c0ac", "#dc957a", "#cf694c", "#bc3d2c", "#931d25", "#3c0912"]; // strengths, errors
+export const BALANCE = ["#181c43", "#1d5fbf", "#76a8c9", "#f1ecec", "#d98c75", "#b02b2c", "#3c0912"]; // sea surface height, about 0
+export const SPEED = ["#fffdcd", "#d7d67e", "#9cbd3f", "#5aa22b", "#22812f", "#0e5d2f", "#11371c"]; // current speed
+export const DENSE = ["#e6f1f1", "#a5cfdc", "#7aa8d8", "#7b7dcd", "#7a53a8", "#5f2f7c", "#360e24"]; // dissolved oxygen
+export const ICEPAL = ["#040613", "#232758", "#355899", "#3f88b7", "#6bb9cb", "#b8e3e5", "#eafdfd"]; // sea ice: more ice whiter
+/** Each palette's name in the Colours list, and the contour colour that shows on it. */
+const PAL_INFO = new Map([
+  [WARM, { name: "Warm", line: "#ffffff" }], [THERMAL, { name: "Thermal", line: "#ffffff" }],
+  [HALINE, { name: "Haline", line: "#ffffff" }], [ALGAE, { name: "Algae", line: "#1d2a33" }],
+  [MATTER, { name: "Matter", line: "#1d2a33" }], [DEEP, { name: "Deep", line: "#1d2a33" }],
+  [AMP, { name: "Amp", line: "#1d2a33" }], [BALANCE, { name: "Balance", line: "#1d2a33" }],
+  [SPEED, { name: "Speed", line: "#1d2a33" }], [DENSE, { name: "Dense", line: "#1d2a33" }], [ICEPAL, { name: "Ice", line: "#1d2a33" }],
+]);
+/** Which palette each sea layer is tailored with. */
+export const TAILORED = { sst: WARM, subt: WARM, skin: WARM, sss: HALINE, subs: HALINE, ph: HALINE, chl: ALGAE, phyc: ALGAE,
+  nppv: MATTER, o2: DENSE, mld: DEEP, thermo_depth: DEEP, shear_depth: DEEP, thermo_str: AMP, shear_str: AMP, sst_err: AMP,
+  ssh: BALANCE, current: SPEED, subcur: SPEED, ice: ICEPAL };
+/** The colour styles, chosen per sea layer: its tailored palette in steps (at the contour interval,
+ *  or at the tidy values on a log scale) or smooth, Thermal (temperature only), or the rainbow as before. */
+export const SEA_STYLES = {
+  tailored: { step: true }, "tailored-smooth": { step: false }, thermal: { step: true, thermal: true }, rainbow: { rainbow: true },
+};
+/** Names from before the styles were per layer. */
+const STYLE_ALIAS = { warm: "tailored", "warm-smooth": "tailored-smooth" };
+export const seaStyleKey = (k) => (SEA_STYLES[STYLE_ALIAS[k] ?? k] ? STYLE_ALIAS[k] ?? k : "tailored");
+export const SEA_STYLE_DEFAULT = "tailored";
+/** The tidy values the log layers are contoured at, as steps (log10). */
+const LOG_EDGES = [0.02, 0.03, 0.05, 0.07, 0.1, 0.15, 0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3, 5, 7, 10, 15, 20, 30, 50].map(Math.log10);
+
+/** The choices of colour style for a layer, with their labels (none for a layer without a tailored palette). */
+export function seaStyleChoices(layer) {
+  const pal = layer?.ocean ? layer.pal : null;
+  if (!pal) return [];
+  const name = PAL_INFO.get(pal)?.name ?? "Tailored", steps = !!layer.auto && !!layer.contour;
+  const out = steps ? [{ key: "tailored", label: `${name}, in steps` }, { key: "tailored-smooth", label: `${name}, smooth` }] : [{ key: "tailored", label: name }];
+  if (pal === WARM) out.push({ key: "thermal", label: "Thermal, in steps" });
+  out.push({ key: "rainbow", label: "Rainbow (as before)" });
+  return out;
+}
+
+/** A ramp of colours spread evenly over a..b: [[value, colour] …]. */
+const rampOver = (a, b, cols) => cols.map((c, i) => [a + ((b - a) * i) / (cols.length - 1), c]);
+
+/**
+ * Fishing colours for a sea filter: the palette over the highlight band (or over the whole
+ * filter without one), blue-grey below the band and warm grey above it. Stops strictly ascending.
+ */
+export function fishingScale(f, palette = WARM, quant = null) {
+  const lo = f.lo, hi = f.hi > f.lo ? f.hi : f.lo + 1e-3;
+  const band = filterBand(f);
+  // the palette's positions: even over the range, or (equalised) where `quant` puts them
+  const ramp = (a, b) => (quant?.length === palette.length && quant[0] >= a - 1e-9 && quant.at(-1) <= b + 1e-9
+    ? quant.map((v, i) => [v, palette[i]]) : rampOver(a, b, palette));
+  if (!band) return ramp(lo, hi);
+  const [blo, bhi] = band;
+  const eps = Math.max((Math.max(hi, bhi) - Math.min(lo, blo)) * 1e-6, 1e-9);
+  const out = [];
+  if (blo - eps > lo) out.push(...rampOver(lo, blo - eps, BELOW_BAND));
+  out.push(...ramp(blo, bhi));
+  if (bhi + eps < hi) out.push(...rampOver(bhi + eps, hi, ABOVE_BAND));
+  return out;
+}
+
+/**
+ * Equalised colour positions: `n` values from a to b at even shares of the `values` that lie between
+ * them (so each colour of an n-colour palette covers about as much of the water in view). Strictly
+ * rising; null with too few values to go by.
+ */
+export function equalStops(values, a, b, n) {
+  if (!(b > a) || !(n >= 2) || !values) return null;
+  const v = [];
+  for (const x of values) if (x != null && Number.isFinite(x) && x >= a && x <= b) v.push(x);
+  if (v.length < 4 * n) return null;
+  v.sort((x, y) => x - y);
+  const out = [a];
+  for (let k = 1; k < n - 1; k++) out.push(v[Math.round((k / (n - 1)) * (v.length - 1))]);
+  out.push(b);
+  const eps = (b - a) * 1e-4;
+  for (let k = 1; k < n; k++) if (out[k] <= out[k - 1]) out[k] = out[k - 1] + eps;
+  // pushed past b by ties at the top: spread the last few back below it
+  for (let k = n - 1; k > 0; k--) { const top = k === n - 1 ? b : out[k + 1] - eps; if (out[k] > top) out[k] = top; }
+  return out;
+}
+
+/**
+ * A smooth scale cut into flat steps every `step` (on whole multiples of it), with any `extra`
+ * edges (the band's ends) kept as edges too; each step takes the colour at its middle.
+ * Returns { expression, stops } as filterColourStyle does, or null when it would be over
+ * `max` steps (the caller then shades smoothly).
+ */
+export function steppedStyle(scale, step, extra = [], max = 160) {
+  const lo = scale[0][0], hi = scale.at(-1)[0];
+  if (!(hi > lo) || (step > 0 && (hi - lo) / step > max)) return null;
+  const tol = (step > 0 ? step : hi - lo) * 1e-6;
+  const edges = [];
+  if (step > 0) for (let k = Math.floor(lo / step + 1e-9) + 1; k * step < hi - tol; k++) edges.push(+(k * step).toFixed(9));
+  for (const e of extra) if (Number.isFinite(e) && e > lo + tol && e < hi - tol) edges.push(e);
+  edges.sort((a, b) => a - b);
+  if (!edges.length && !(step > 0)) return null;
+  if (edges.length > max) return null;
+  const cuts = [lo, ...edges.filter((e, i) => i === 0 || e - edges[i - 1] > tol), hi];
+  const colours = cuts.slice(1).map((c, i) => paletteAt((cuts[i] + c) / 2, scale));
+  const expression = ["step", ["get", "v"], colours[0]];
+  const stops = [[lo, colours[0]]];
+  for (let i = 1; i < cuts.length - 1; i++) {
+    expression.push(cuts[i], colours[i]);
+    stops.push([cuts[i], colours[i - 1]], [cuts[i], colours[i]]);
+  }
+  stops.push([hi, colours.at(-1)]);
+  return { expression, stops };
+}
+
+/** The isotherm interval that gets a heavier line: the tidy value at least four contour steps
+ *  apart (0.1 → 0.5, 0.2 → 1, 0.25 → 1, 0.5 → 2, 1 → 5). */
+export function majorStep(step) {
+  for (const m of [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100]) if (m >= step * 4 - 1e-9) return m;
+  return step * 5;
+}
+/** Whether v is a whole multiple of m (within rounding). */
+export const onMultiple = (v, m) => m > 0 && Math.abs(v / m - Math.round(v / m)) < 1e-6;
+
+/**
+ * Isotherm features (lines and label points, `hpa` = the value) marked for the fishing styles:
+ * `major` (a heavier line every majorStep), `lab` (labelled along the line: every line when
+ * there are at most `few` values, else the major ones) and `t`, the label text with `unit`.
+ */
+export function isothermProps(features, step, unit = "", few = 12) {
+  const major = majorStep(step);
+  const values = new Set(features.filter((x) => x.geometry.type === "LineString").map((x) => x.properties.hpa));
+  const all = values.size <= few;
+  return features.map((x) => {
+    const v = x.properties.hpa, m = onMultiple(v, major) ? 1 : 0;
+    return { ...x, properties: { ...x.properties, major: m, lab: all || m ? 1 : 0, t: `${v}${unit}` } };
+  });
+}
+
 /** Decimals to label a contour interval with (0.25 → 2, 0.5 → 1, 2 → 0). */
 export const stepDecimals = (step) => (String(+step.toFixed(6)).split(".")[1] ?? "").length;
 
@@ -284,6 +439,125 @@ export function fronts(gs, min = 0.02) {
   return out;
 }
 
+/** Temperature-break sensitivity: [weak, strong] gradient in °C per km (hysteresis, as Canny). A
+ *  break line is traced through points of at least the weak gradient that join one of the strong. */
+export const BREAK_SENS = { strong: [0.04, 0.08], normal: [0.02, 0.04], sensitive: [0.01, 0.02] };
+
+/**
+ * Temperature breaks (fronts) as lines, after Belkin & O'Reilly (2009) and Canny: a 3×3 median
+ * (takes out single-cell noise but keeps the edge), the Sobel gradient per km, thinning to the
+ * crest of the gradient across the front, hysteresis between `lo` and `hi` (°C/km), then the crest
+ * points traced into lines, those shorter than `minKm` dropped. Each line: { g: mean gradient,
+ * gmax, km }. `gs`: { lon0, lat0, dlon, dlat, ni, nj, values }.
+ */
+export function frontLines(gs, lo = 0.02, hi = 0.04, minKm = 5) {
+  const { ni, nj, values, lon0, lat0, dlon, dlat } = gs ?? {};
+  if (!(ni >= 5 && nj >= 5) || !values?.length) return [];
+  const N = ni * nj, ok = (x) => x != null && Number.isFinite(x);
+  // 1. median of each 3×3 (a point that is missing stays missing; needs five of nine)
+  const m = new Float64Array(N).fill(NaN), win = [];
+  for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) {
+    if (!ok(values[j * ni + i])) continue;
+    win.length = 0;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const ii = i + a, jj = j + b;
+      if (ii >= 0 && ii < ni && jj >= 0 && jj < nj && ok(values[jj * ni + ii])) win.push(values[jj * ni + ii]);
+    }
+    if (win.length < 5) continue;
+    win.sort((x, y) => x - y);
+    m[j * ni + i] = win.length % 2 ? win[win.length >> 1] : (win[win.length / 2 - 1] + win[win.length / 2]) / 2;
+  }
+  // 2. Sobel gradient, °C per km
+  const G = new Float64Array(N).fill(NaN), dir = new Uint8Array(N);
+  const kmy = 111.32 * Math.abs(dlat);
+  for (let j = 1; j + 1 < nj; j++) {
+    const kmx = 111.32 * Math.max(0.05, Math.cos(((lat0 + j * dlat) * Math.PI) / 180)) * Math.abs(dlon);
+    for (let i = 1; i + 1 < ni; i++) {
+      const at = (a, b) => m[(j + b) * ni + i + a];
+      const p = [at(-1, -1), at(0, -1), at(1, -1), at(-1, 0), at(1, 0), at(-1, 1), at(0, 1), at(1, 1)];
+      if (p.some((x) => x !== x)) continue;
+      const gx = (p[2] + 2 * p[4] + p[7] - p[0] - 2 * p[3] - p[5]) / (8 * kmx);
+      const gy = (p[5] + 2 * p[6] + p[7] - p[0] - 2 * p[1] - p[2]) / (8 * kmy);
+      const g = Math.hypot(gx, gy), k = j * ni + i;
+      G[k] = g;
+      // the gradient's direction on the grid (cells, not km), in four: 0 across i, 1 diagonal, 2 across j, 3 the other diagonal
+      let ang = (Math.atan2(gy * kmy, gx * kmx) * 180) / Math.PI;
+      if (ang < 0) ang += 180;
+      dir[k] = ang < 22.5 || ang >= 157.5 ? 0 : ang < 67.5 ? 1 : ang < 112.5 ? 2 : 3;
+    }
+  }
+  // 3. the crest: a point at least as strong as both its neighbours across the front
+  const OFF = [[1, 0], [1, 1], [0, 1], [-1, 1]];
+  const crest = new Uint8Array(N);
+  for (let j = 1; j + 1 < nj; j++) for (let i = 1; i + 1 < ni; i++) {
+    const k = j * ni + i, g = G[k];
+    if (!(g >= lo)) continue;
+    const [a, b] = OFF[dir[k]];
+    const g1 = G[(j + b) * ni + i + a], g2 = G[(j - b) * ni + i - a];
+    // (beside a missing gradient, at an edge or by land, there is no telling: not a crest)
+    if (g >= g1 && g > g2) crest[k] = 1;
+  }
+  // 4. keep the crest points joined to a strong one
+  const keep = new Uint8Array(N), stack = [];
+  for (let k = 0; k < N; k++) if (crest[k] && G[k] >= hi && !keep[k]) {
+    keep[k] = 1; stack.push(k);
+    while (stack.length) {
+      const c = stack.pop(), ci = c % ni, cj = (c - ci) / ni;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+        const ii = ci + a, jj = cj + b, q = jj * ni + ii;
+        if (ii >= 0 && ii < ni && jj >= 0 && jj < nj && crest[q] && !keep[q]) { keep[q] = 1; stack.push(q); }
+      }
+    }
+  }
+  // 5. trace: from the ends of each run first, then whatever is left (rings)
+  const nbrs = (c) => {
+    const ci = c % ni, cj = (c - ci) / ni, out = [];
+    // the four straight neighbours before the diagonals, so a line doesn't cut its own corners
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const ii = ci + a, jj = cj + b;
+      if (ii >= 0 && ii < ni && jj >= 0 && jj < nj && keep[jj * ni + ii]) out.push(jj * ni + ii);
+    }
+    return out;
+  };
+  const used = new Uint8Array(N), lines = [];
+  const walk = (start) => {
+    const path = [start];
+    used[start] = 1;
+    for (let c = start; ;) {
+      const next = nbrs(c).find((q) => !used[q]);
+      if (next == null) break;
+      used[next] = 1; path.push(next); c = next;
+    }
+    return path;
+  };
+  for (let k = 0; k < N; k++) if (keep[k] && !used[k] && nbrs(k).length <= 1) lines.push(walk(k));
+  for (let k = 0; k < N; k++) if (keep[k] && !used[k]) lines.push(walk(k));
+  // 6. to features: smoothed a little, short ones dropped
+  const pos = (c) => { const ci = c % ni, cj = (c - ci) / ni; return [lon0 + ci * dlon, lat0 + cj * dlat]; };
+  const km = (p, q) => Math.hypot((q[0] - p[0]) * 111.32 * Math.cos((p[1] * Math.PI) / 180), (q[1] - p[1]) * 111.32);
+  const out = [];
+  for (const path of lines) {
+    if (path.length < 2) continue;
+    // the grid's stair steps smoothed out (1-2-1, three times; the ends stay put)
+    let pts = path.map(pos);
+    for (let pass = 0; pass < 3; pass++) {
+      const raw = pts;
+      pts = raw.map((p, n) => (n === 0 || n === raw.length - 1 ? p
+        : [(raw[n - 1][0] + 2 * p[0] + raw[n + 1][0]) / 4, (raw[n - 1][1] + 2 * p[1] + raw[n + 1][1]) / 4]));
+    }
+    let len = 0;
+    for (let n = 1; n < pts.length; n++) len += km(pts[n - 1], pts[n]);
+    if (len < minKm) continue;
+    const gs2 = path.map((c) => G[c]);
+    out.push({ type: "Feature",
+      properties: { g: +(gs2.reduce((a, b) => a + b, 0) / gs2.length).toFixed(4), gmax: +Math.max(...gs2).toFixed(4), km: +len.toFixed(1) },
+      geometry: { type: "LineString", coordinates: pts } });
+  }
+  return out;
+}
+
+for (const [k, pal] of Object.entries(TAILORED)) if (LAYERS[k]) LAYERS[k].pal = pal;
+
 // Display settings (per viewer)
 const WX_DEFAULTS = { density: 5, size: 1.0, shading: "2", opacity: 0.45,
   // the shading as a picture (shadeCells: the older grid of polygons, for comparing); shadeBlend: smooth between grid points
@@ -295,6 +569,14 @@ const WX_DEFAULTS = { density: 5, size: 1.0, shading: "2", opacity: 0.45,
   // contour interval for the ocean layers: "auto" (about ten lines over the band, else over what is in
   // view) or a number in the layer's unit
   contourStep: "auto",
+  // sea colours (SEA_STYLES), the sea layers' own shading strength (weather keeps `opacity`),
+  // and the chart's depth contours drawn over a shaded sea layer (200 m, the shelf break, heavier)
+  seaStyle: SEA_STYLE_DEFAULT, seaStyleBy: {}, seaOpacity: 0.9, depthLines: true,
+  // sea layers: blended between grid points (weather keeps shadeBlend), relief shading 0–1 (lit from the
+  // NW), colours spread so each covers about as much of the water in view, temperature-break sensitivity
+  seaBlend: true, seaRelief: 0.5, seaEqualise: false, breakSens: "normal",
+  // relief on the weather layers (pressure reads as hills and hollows)
+  wxRelief: 0.3,
   // per sea layer: { lo, tg, hi } (see seaScale)
   seaFilter: {},
   // loaded GRIBs left out of the agreement displays
@@ -374,8 +656,15 @@ function shadingExpression(mode, layer = LAYERS.wind) {
   return expr;
 }
 
-/** Matching chart colours and colour-bar stops for a filtered layer. */
-export function filterColourStyle(layer, filter, mode) {
+/** Matching chart colours and colour-bar stops for a filtered layer. `sea` (a fishing style for
+ *  a sea layer, see seaStyleFor): { palette, step } — its ramp, in flat steps of `step` if given. */
+export function filterColourStyle(layer, filter, mode, sea = null) {
+  if (sea?.palette && layer.ocean) {
+    const scale = fishingScale(filter, sea.palette, sea.quant ?? null);
+    const band = filterBand(filter) ?? [];
+    const stepped = sea.step > 0 ? steppedStyle(scale, sea.step, band) : sea.edges ? steppedStyle(scale, 0, [...sea.edges, ...band]) : null;
+    return stepped ?? { expression: ["interpolate", ["linear"], ["get", "v"], ...scale.flat()], stops: scale };
+  }
   const scale = seaScale(filter);
   if (mode === "smooth" || layer.auto) {
     return { expression: ["interpolate", ["linear"], ["get", "v"], ...scale.flat()], stops: scale };
@@ -400,6 +689,27 @@ export function filterColourStyle(layer, filter, mode) {
   }
   stops.push([hi, colours.at(-1)]);
   return { expression, stops };
+}
+
+/**
+ * The colour style for a layer, as filterColourStyle takes it, or null (rainbow, or not a sea layer
+ * with a tailored palette): { palette, line (the contours' colour on it), step (flat colours every
+ * contour interval), edges (log layers: flat colours between the tidy contour values) }.
+ */
+export function seaStyleFor(layer, style, step) {
+  const s = SEA_STYLES[seaStyleKey(style)];
+  if (!layer?.ocean || !layer.pal || s.rainbow) return null;
+  const palette = s.thermal && layer.pal === WARM ? THERMAL : layer.pal;
+  const steps = s.step && !!layer.auto && !!layer.contour;
+  return { palette, line: PAL_INFO.get(palette)?.line ?? "#ffffff",
+    step: steps && !layer.log && step > 0 ? step : null, edges: steps && layer.log ? LOG_EDGES : null };
+}
+
+/** A layer with its fixed scale recoloured in a palette (the same values, the palette spread over
+ *  them in order): for the sea layers without a range of their own (current, sea surface height, ice). */
+export function recoloured(layer, palette) {
+  const n = layer.scale.length, ramp = rampOver(0, 1, palette);
+  return { ...layer, scale: layer.scale.map(([v], i) => [v, paletteAt(n > 1 ? i / (n - 1) : 0, ramp)]) };
 }
 
 /** The outer time span of all parameters in a loaded GRIB, not a guarantee of every field. */
@@ -470,12 +780,38 @@ export function setupWeather(map, layers) {
 
   map.addSource("wx-cells", { type: "geojson", data: fc([]) });
   map.addSource("wx-barbs", { type: "geojson", data: fc([]) });
+  let seaStep = null; // the contour interval in view (the fishing styles' colour steps)
+  /** Sea layers have their own shading strength (strong, so the colours read true); weather keeps `opacity`. */
+  const seaShown = () => !!(LAYERS[wx.layer] ?? LAYERS.wind).ocean;
+  const opacityNow = () => (seaShown() ? wx.seaOpacity ?? WX_DEFAULTS.seaOpacity : wx.opacity);
+  /** The fishing style for the shown layer (null: rainbow, or not a sea layer it applies to). */
+  /** The colour style chosen for a sea layer (each keeps its own; the older single choice is the default). */
+  const styleOf = (key = wx.layer) => seaStyleKey(wx.seaStyleBy?.[key] ?? wx.seaStyle);
+  /** The shown layer as it is coloured: a sea layer without a range of its own has its fixed scale in its tailored palette. */
+  const shownLayer = (lay = LAYERS[wx.layer] ?? LAYERS.wind) => {
+    const o = seaStyleFor(lay, styleOf(), null);
+    return o && !lay.auto ? recoloured(lay, o.palette) : lay;
+  };
+  /** Relief strength for the shown layer: sea layers and weather layers each have their own; none on the comparisons. */
+  const reliefNow = (lay = LAYERS[wx.layer] ?? LAYERS.wind) => (lay.compare || lay.verify ? 0
+    : lay.ocean ? wx.seaRelief ?? WX_DEFAULTS.seaRelief : wx.wxRelief ?? WX_DEFAULTS.wxRelief);
+  const seaOpts = (lay = LAYERS[wx.layer] ?? LAYERS.wind) => {
+    const o = seaStyleFor(lay, styleOf(), seaStep);
+    return o && wx.seaEqualise && seaQuant ? { ...o, quant: seaQuant } : o;
+  };
+  /** Blending between grid points: sea layers have their own (on to begin with: fine satellite grids
+   *  read as water, and the colour steps follow the contours), weather keeps shadeBlend. */
+  const blendNow = () => (seaShown() ? wx.seaBlend ?? WX_DEFAULTS.seaBlend : !!wx.shadeBlend);
+  let seaQuant = null; // equalised colours: the values in view at even shares of the water (see equalStops)
+  let shadeImgBlend = null;
   let shadeImg = null; // the shading picture (made below, after the cells layer it goes under)
   const moveShading = () => {
     map.moveLayer("wx-cells", shadingBefore());
     const pics = shadeImg?.ids() ?? [];
     for (const id of pics) if (map.getLayer(id)) map.moveLayer(id, "wx-cells");
     if (map.getLayer("wx-backdrop")) map.moveLayer("wx-backdrop", pics.length ? pics[0] : "wx-cells");
+    // depth contours straight over the shading, still under the land
+    for (const id of ["wx-depcnt", "wx-depcnt-lbl"]) if (map.getLayer(id)) map.moveLayer(id, shadingBefore());
   };
   map.addLayer({
     id: "wx-cells", type: "fill", source: "wx-cells",
@@ -487,7 +823,8 @@ export function setupWeather(map, layers) {
   // drawn above the shading stay.
   map.addLayer({ id: "wx-backdrop", type: "background", paint: { "background-color": "#e3e9ed" }, layout: { visibility: "none" } }, "wx-cells");
   // the shading as one picture (wxshade.js), between the backdrop and the older polygon cells
-  shadeImg = createShadeLayer(map, "wx-shade", "wx-cells", { smooth: !!wx.shadeBlend, visible: false });
+  shadeImg = createShadeLayer(map, "wx-shade", "wx-cells", { smooth: blendNow(), visible: false });
+  shadeImgBlend = blendNow();
   let cellsDrawn = false; // the polygon source holds something (emptied once when the picture takes over)
   window.addEventListener("webmap-changed", () => moveShading());
   // isobars and wave-direction arrows
@@ -503,10 +840,35 @@ export function setupWeather(map, layers) {
     paint: { "line-color": "#1d2a33", "line-width": ["case", ["==", ["get", "target"], 1], 2.6, 0.8], "line-opacity": ["case", ["==", ["get", "target"], 1], 0.95, 0.65] } }, beforeTop);
   map.addLayer({ id: "wx-isotherm-labels", type: "symbol", source: "wx-isotherms", filter: ["==", ["geometry-type"], "Point"],
     layout: { "icon-image": ["concat", "lbl:", ["to-string", ["get", "hpa"]]], "icon-allow-overlap": false, "icon-size": 0.75 } }, beforeTop);
+  // fishing styles: the labels along each line (repeated, kept upright), on every line when there
+  // are few, else on the heavier lines and the target
+  map.addLayer({ id: "wx-isotherm-along", type: "symbol", source: "wx-isotherms",
+    filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "lab"], 1]],
+    layout: { visibility: "none", "symbol-placement": "line", "symbol-spacing": 280, "icon-rotation-alignment": "viewport",
+              "icon-image": ["concat", "lbl:", ["get", "t"]], "icon-allow-overlap": false, "icon-padding": 2, "icon-size": 0.72 } }, beforeTop);
+  // the chart's depth contours over a shaded sea layer (they are otherwise under the shading):
+  // where a front meets the shelf break or a canyon is where fish gather
+  const hasChart = !!map.getSource("chart");
+  if (hasChart) {
+    const deep = ["coalesce", ["to-number", ["get", "valdco"]], -1];
+    map.addLayer({ id: "wx-depcnt", type: "line", source: "chart", "source-layer": "depcnt", layout: { visibility: "none" },
+      paint: { "line-color": "#22313b",
+        "line-width": ["case", ["==", deep, 200], 1.6, ["in", deep, ["literal", [500, 1000, 2000]]], 1.0, 0.55],
+        "line-opacity": ["case", ["==", deep, 200], 0.9, ["in", deep, ["literal", [500, 1000, 2000]]], 0.7, 0.45] } });
+    map.addLayer({ id: "wx-depcnt-lbl", type: "symbol", source: "chart", "source-layer": "depcnt",
+      filter: ["in", ["coalesce", ["to-number", ["get", "valdco"]], -1], ["literal", [50, 100, 200, 500, 1000, 2000]]],
+      layout: { visibility: "none", "symbol-placement": "line", "symbol-spacing": 360, "icon-rotation-alignment": "viewport",
+                "icon-image": ["concat", "cl:", ["to-string", ["get", "valdco"]]], "icon-allow-overlap": false, "icon-padding": 2 } });
+    moveShading();
+  }
   if (!map.hasImage("wave-arrow")) map.addImage("wave-arrow", waveArrow(), { pixelRatio: 2 });
+  // temperature breaks as lines (frontLines), wider for a sharper break, on a dark casing
   map.addSource("wx-breaks", { type: "geojson", data: fc([]) });
-  map.addLayer({ id: "wx-breaks", type: "fill", source: "wx-breaks",
-    paint: { "fill-color": "#d81b60", "fill-antialias": false, "fill-opacity": ["interpolate", ["linear"], ["get", "g"], 0.02, 0.2, 0.12, 0.8] } }, beforeTop);
+  const breakWidth = ["interpolate", ["linear"], ["get", "g"], 0.01, 1.2, 0.05, 2.2, 0.15, 3.6];
+  map.addLayer({ id: "wx-breaks-case", type: "line", source: "wx-breaks", layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#0b1a26", "line-opacity": 0.55, "line-width": ["+", breakWidth, 2] } }, beforeTop);
+  map.addLayer({ id: "wx-breaks", type: "line", source: "wx-breaks", layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#00d8ff", "line-width": breakWidth } }, beforeTop);
   // animated current flow: particles on a canvas over the chart (flow.js)
   const flow = createFlow(map);
   map.addSource("wx-currdir", { type: "geojson", data: fc([]) });
@@ -1076,7 +1438,7 @@ export function setupWeather(map, layers) {
         curPath && timeAllowed(curPath, ["CurrentU"])
           ? Promise.all(["currentdir", "current"].map((layer) => invoke("grib_grid", { path: curPath, layer, t, bbox, maxPoints: curPts, over: over(curPath) }).catch(failed)))
           : [null, null],
-        breakPath && timeAllowed(breakPath, LAYERS[breakKey].params) ? invoke("grib_grid", { path: breakPath, layer: breakKey, t, bbox, maxPoints: 20000 * AREA, over: over(breakPath) }).catch(failed) : null,
+        breakPath && timeAllowed(breakPath, LAYERS[breakKey].params) ? invoke("grib_grid", { path: breakPath, layer: breakKey, t, bbox, maxPoints: shadePts, over: over(breakPath) }).catch(failed) : null,
         // the flow at the file's own resolution in view (up to 6 000 points)
         flowPath && timeAllowed(flowPath, ["CurrentU"])
           ? Promise.all(["currentdir", "current"].map((layer) => invoke("grib_grid", { path: flowPath, layer, t, bbox, maxPoints: 6000 * AREA, over: over(flowPath) }).catch(failed)))
@@ -1112,20 +1474,31 @@ export function setupWeather(map, layers) {
       }
       if (layer.auto && gs && !gs.error) {
         const f = wx.seaFilter[wx.layer];
+        // the contour interval, which is also the size of the colour steps in the fishing styles
+        const step = f && layer.contour && !layer.log ? contourStepFor(f, gs, wx.contourStep) : null;
+        // equalised colours: where the palette's colours sit, from the water in view
+        const sty = seaStyleFor(layer, styleOf(), step);
+        const range = f ? filterBand(f) ?? [f.lo, f.hi] : null;
+        const q = wx.seaEqualise && sty && range ? equalStops(gs.values, range[0], range[1], sty.palette.length) : null;
+        const qKey = (x) => (x ? x.map((v) => v.toFixed(3)).join() : "");
+        if (step !== seaStep || qKey(q) !== qKey(seaQuant)) { seaStep = step; seaQuant = q; styleShade(); drawLegend(); }
         if (f && layer.contour && wx.isotherms && layer.log) {
           // chlorophyll: lines at tidy values, labelled in mg/m³
           const lv = CHL_LEVELS.filter((x) => Math.log10(x) >= f.lo - 1e-9 && Math.log10(x) <= f.hi + 1e-9);
           const pick = lv.length > 9 ? lv.filter((_, i) => i % 2 === 0) : lv;
-          for (const x of pick) contours.push(...isobars(gs, 0, [Math.log10(x)]).map((c) => ({ ...c, properties: { hpa: fmtChl(x) } })));
-          if (f.tg != null) contours.push(...isobars(gs, 0, [f.tg]).map((c) => ({ ...c, properties: { hpa: fmtChl(10 ** f.tg), target: 1 } })));
+          for (const x of pick) contours.push(...isobars(gs, 0, [Math.log10(x)]).map((c) => ({ ...c, properties: { hpa: fmtChl(x), major: [0.1, 1, 10].includes(x) ? 1 : 0, lab: 1, t: fmtChl(x) } })));
+          if (f.tg != null) contours.push(...isobars(gs, 0, [f.tg]).map((c) => ({ ...c, properties: { hpa: fmtChl(10 ** f.tg), target: 1, major: 1, lab: 1, t: fmtChl(10 ** f.tg) } })));
         } else if (f && layer.contour && wx.isotherms) {
-          const step = contourStepFor(f, gs, wx.contourStep);
           const dp = stepDecimals(step);
           contours = isobars(gs, step)
             .map((x) => ({ ...x, properties: { hpa: +(Math.round(x.properties.hpa / step) * step).toFixed(dp) } }))
             .filter((x) => x.properties.hpa >= f.lo - 1e-9 && x.properties.hpa <= f.hi + 1e-9);
+          contours = isothermProps(contours, step, layer.unit === "°C" ? "°" : "");
           // the target's own line
-          if (f.tg != null) contours.push(...isobars(gs, 0, [f.tg]).map((x) => ({ ...x, properties: { hpa: +f.tg.toFixed(dp + 1), target: 1 } })));
+          if (f.tg != null) {
+            const tv = +f.tg.toFixed(dp + 1), t = `${tv}${layer.unit === "°C" ? "°" : ""}`;
+            contours.push(...isobars(gs, 0, [f.tg]).map((x) => ({ ...x, properties: { hpa: tv, target: 1, major: 1, lab: 1, t } })));
+          }
         }
       }
       map.getSource("wx-isotherms").setData(fc(contours));
@@ -1165,7 +1538,7 @@ export function setupWeather(map, layers) {
       }
       map.getSource("wx-currdir").setData(fc(currents));
       flow.setField(gfd && gfs && !gfd.error && !gfs.error ? fieldFromDirSpeed(gfd, gfs) : null);
-      map.getSource("wx-breaks").setData(fc(gb && !gb.error ? fronts(gb) : []));
+      map.getSource("wx-breaks").setData(fc(gb && !gb.error ? frontLines(gb, ...(BREAK_SENS[wx.breakSens] ?? BREAK_SENS.normal)) : []));
       // the polygon cells only when they are what's drawn (emptied once when the picture takes over)
       if (cells.length || cellsDrawn) { map.getSource("wx-cells").setData(fc(cells)); cellsDrawn = cells.length > 0; }
       map.getSource("wx-barbs").setData(fc(barbs));
@@ -1347,18 +1720,24 @@ export function setupWeather(map, layers) {
     changed();
   };
   const dens = $("wx-density"), size = $("wx-size"), shade = $("wx-shading"), opac = $("wx-opacity");
-  dens.value = wx.density; size.value = wx.size; shade.value = wx.shading; opac.value = wx.opacity;
+  dens.value = wx.density; size.value = wx.size; shade.value = wx.shading; opac.value = opacityNow();
   const showVals = () => {
     $("wx-density-v").textContent = wx.density === 10 ? "every point" : String(wx.density);
     $("wx-size-v").textContent = `${Math.round(wx.size * 100)} %`;
-    $("wx-opacity-v").textContent = `${Math.round(wx.opacity * 100)} %`;
+    $("wx-opacity-v").textContent = `${Math.round(opacityNow() * 100)} %`;
   };
   showVals();
   dens.oninput = () => { wx.density = Number(dens.value); showVals(); saveWx(); draw(); };
   size.oninput = () => { wx.size = Number(size.value); showVals(); saveWx(); map.setLayoutProperty("wx-barbs", "icon-size", wx.size); map.setLayoutProperty("wx-currdir", "icon-size", ["*", wx.size, ["get", "s"]]); };
-  opac.oninput = () => { wx.opacity = Number(opac.value); showVals(); saveWx(); map.setPaintProperty("wx-cells", "fill-opacity", cellOpacity()); styleShade(); };
+  opac.oninput = () => { if (seaShown()) wx.seaOpacity = Number(opac.value); else wx.opacity = Number(opac.value); showVals(); saveWx(); map.setPaintProperty("wx-cells", "fill-opacity", cellOpacity()); styleShade(); };
   const blendBox = $("wx-blend"), cellBox = $("wx-cellmode");
-  if (blendBox) { blendBox.checked = !!wx.shadeBlend; blendBox.onchange = () => { wx.shadeBlend = blendBox.checked; saveWx(); shadeImg.setSmooth(wx.shadeBlend); }; }
+  if (blendBox) {
+    blendBox.checked = blendNow();
+    blendBox.onchange = () => {
+      if (seaShown()) wx.seaBlend = blendBox.checked; else wx.shadeBlend = blendBox.checked;
+      saveWx(); shadeImgBlend = blendNow(); shadeImg.setSmooth(shadeImgBlend);
+    };
+  }
   if (cellBox) { cellBox.checked = !!wx.shadeCells; cellBox.onchange = () => { wx.shadeCells = cellBox.checked; saveWx(); applyLayer(); draw(); }; }
   const landSel = $("wx-land");
   landSel.value = wx.land;
@@ -1367,7 +1746,7 @@ export function setupWeather(map, layers) {
   /** Cell opacity: the shading opacity, faded outside the highlight band when one is set. */
   /** The shading's fill-color expression: the filter's colours, or the layer's own scale. */
   function shadeColour(lay, sf) {
-    return sf ? filterColourStyle(lay, sf, wx.shading).expression : shadingExpression(lay.auto ? "smooth" : wx.shading, lay);
+    return sf ? filterColourStyle(lay, sf, wx.shading, seaOpts(lay)).expression : shadingExpression(lay.auto ? "smooth" : wx.shading, shownLayer(lay));
   }
   /** The picture's colours, fade and hidden ends: the same as the polygon cells'. */
   function styleShade() {
@@ -1375,11 +1754,15 @@ export function setupWeather(map, layers) {
     const lay = LAYERS[wx.layer] ?? LAYERS.wind;
     const sf = filterInUse(lay, wx.seaFilter[wx.layer]) ? wx.seaFilter[wx.layer] : null;
     const b = sf ? filterBounds(sf) : {};
-    shadeImg.setStyle({ colour: shadeColour(lay, sf), opacity: cellOpacity(), lo: b.lo ? sf.lo : null, hi: b.hi ? sf.hi : null, min: lay.min ?? -Infinity });
+    const colour = shadeColour(lay, sf);
+    shadeImg.setStyle({ colour, opacity: cellOpacity(), lo: b.lo ? sf.lo : null, hi: b.hi ? sf.hi : null, min: lay.min ?? -Infinity,
+      relief: reliefNow(lay) });
+    if (shadeImgBlend !== blendNow()) { shadeImgBlend = blendNow(); shadeImg.setSmooth(shadeImgBlend); }
+    map.setPaintProperty("wx-cells", "fill-color", colour); // the older cells too (their steps follow the contour interval)
   }
   function cellOpacity() {
     const lay = LAYERS[wx.layer] ?? LAYERS.wind, f = wx.seaFilter[wx.layer];
-    return bandOpacity(filterInUse(lay, f) ? f : null, wx.opacity);
+    return bandOpacity(filterInUse(lay, f) ? f : null, opacityNow());
   }
   // The full grid range at the current chart time, independent of the map bounds.
   const seaRange = {};
@@ -1425,7 +1808,7 @@ export function setupWeather(map, layers) {
       grad.style.left = pc(f.lo);
       grad.style.width = `calc(${pc(f.hi)} - ${pc(f.lo)})`;
       const w = f.hi - f.lo;
-      const stops = filterInUse(layer, f) ? filterColourStyle(layer, f, wx.shading).stops : fixedStops(layer, f.lo, f.hi);
+      const stops = filterInUse(layer, f) ? filterColourStyle(layer, f, wx.shading, seaOpts(layer)).stops : fixedStops(shownLayer(layer), f.lo, f.hi);
       grad.style.background = `linear-gradient(to right, ${stops.map(([v, c]) => `${c} ${((v - f.lo) / w) * 100}%`).join(", ")})`;
       grad.classList.add("data-ramp"); // dimmed with the chart at dusk and night (style.css)
       for (const k of ["lo", "hi"]) box.querySelector(`.h.${k}`).style.left = pc(f[k]);
@@ -1612,9 +1995,34 @@ export function setupWeather(map, layers) {
     filterBoxes.push({ el, all: true });
     drawLegend();
   }
+  /** Isotherms as the colour style wants them: white lines, heavier every majorStep, labelled along
+   *  the line (fishing styles); dark thin lines with one label each (rainbow, and layers the styles
+   *  don't apply to). The chart's depth contours over a shaded sea layer. */
+  function styleSeaLines(visible) {
+    const lay = LAYERS[wx.layer] ?? LAYERS.wind;
+    const fishing = !!seaOpts(lay);
+    const tgt = ["==", ["get", "target"], 1], maj = ["==", ["get", "major"], 1];
+    if (fishing) {
+      const ink = seaOpts(lay).line, dark = ink !== "#ffffff";
+      // the target stands out from the other lines: dark on white lines, deep red on dark ones
+      map.setPaintProperty("wx-isotherms", "line-color", ["case", tgt, dark ? "#8b0a1a" : "#13202a", ink]);
+      map.setPaintProperty("wx-isotherms", "line-width", ["case", tgt, 2.6, maj, 1.5, 0.75]);
+      map.setPaintProperty("wx-isotherms", "line-opacity", ["case", tgt, 0.95, maj, 0.95, 0.75]);
+    } else {
+      map.setPaintProperty("wx-isotherms", "line-color", "#1d2a33");
+      map.setPaintProperty("wx-isotherms", "line-width", ["case", tgt, 2.6, 0.8]);
+      map.setPaintProperty("wx-isotherms", "line-opacity", ["case", tgt, 0.95, 0.65]);
+    }
+    // breaks: cyan stands out on the warm and thermal colours, magenta on the rainbow
+    map.setPaintProperty("wx-breaks", "line-color", fishing ? "#00d8ff" : "#d81b60");
+    map.setLayoutProperty("wx-isotherm-labels", "visibility", visible && !fishing ? "visible" : "none");
+    map.setLayoutProperty("wx-isotherm-along", "visibility", visible && fishing ? "visible" : "none");
+    const depth = visible && !!wx.depthLines && !!lay.ocean && wx.shading !== "off" && loaded.size > 0;
+    for (const id of ["wx-depcnt", "wx-depcnt-lbl"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", depth ? "visible" : "none");
+  }
   function applyLayer() {
     const visible = weatherVisibleInView(weatherView, wx.hidden, wx.navShow);
-    for (const id of ["wx-barbs", "wx-wavedir", "wx-currdir", "wx-breaks", "wx-isobars", "wx-isobar-labels", "wx-isotherms", "wx-isotherm-labels"]) {
+    for (const id of ["wx-barbs", "wx-wavedir", "wx-currdir", "wx-breaks", "wx-breaks-case", "wx-isobars", "wx-isobar-labels", "wx-isotherms", "wx-isotherm-labels"]) {
       map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
     }
     map.setLayoutProperty("wx-cells", "visibility", visible && wx.shading !== "off" && wx.shadeCells ? "visible" : "none");
@@ -1630,6 +2038,13 @@ export function setupWeather(map, layers) {
     map.setPaintProperty("wx-cells", "fill-opacity", cellOpacity());
     if (wx.shading !== "off") map.setPaintProperty("wx-cells", "fill-color", shadeColour(lay, sf));
     styleShade();
+    styleSeaLines(visible);
+    // the strength slider follows the layer: sea layers have their own
+    const op = $("wx-opacity"), opv = $("wx-opacity-v");
+    if (op) op.value = opacityNow();
+    if (opv) opv.textContent = `${Math.round(opacityNow() * 100)} %`;
+    const bb = $("wx-blend");
+    if (bb) bb.checked = blendNow();
     $("wx-shading-label").textContent = `${(LAYERS[wx.layer] ?? LAYERS.wind).label} shading`;
     drawLegend();
     changed();
@@ -1727,7 +2142,7 @@ export function setupWeather(map, layers) {
       el.hidden = wx.shading === "off" || (always ? !display || !weatherVisibleInView(weatherView, wx.hidden, wx.navShow) : boxShown);
       if (el.hidden) continue;
       el.title = `${layer.label}, ${layer.unit}`;
-      if (!always) { swatches(el, layer); continue; }
+      if (!always) { swatches(el, shownLayer(layer)); continue; }
       const cap = document.createElement("div");
       cap.className = "wx-key-title";
       const bnd = filterBand(f);
@@ -1735,10 +2150,10 @@ export function setupWeather(map, layers) {
       const bar = document.createElement("div");
       bar.className = "wx-legend";
       el.append(cap, bar);
-      if (!f) { swatches(bar, layer); continue; }
+      if (!f) { swatches(bar, shownLayer(layer)); continue; }
       // coloured through the filter: its colours from low to high, with the numbers at the ends
       const w = f.hi - f.lo || 1;
-      const { stops } = filterColourStyle(layer, f, wx.shading);
+      const { stops } = filterColourStyle(layer, f, wx.shading, seaOpts(layer));
       bar.classList.add("grad");
       bar.style.background = `linear-gradient(to right, ${stops.map(([v, c]) => `${c} ${((v - f.lo) / w) * 100}%`).join(", ")})`;
       bar.classList.add("data-ramp"); // dimmed with the chart at dusk and night (style.css)
@@ -1816,11 +2231,11 @@ export function setupWeather(map, layers) {
     allowPastAnalysis = pastDefault();
     $("env-use-past").checked = allowPastAnalysis;
     if (previous && loaded.has(previous.display)) display = previous.display;
-    dens.value = wx.density; size.value = wx.size; shade.value = wx.shading; opac.value = wx.opacity;
+    dens.value = wx.density; size.value = wx.size; shade.value = wx.shading; opac.value = opacityNow();
     wx.shadeBlend = !!wx.shadeBlend; wx.shadeCells = !!wx.shadeCells;
-    if (blendBox) blendBox.checked = wx.shadeBlend;
+    if (blendBox) blendBox.checked = blendNow();
     if (cellBox) cellBox.checked = wx.shadeCells;
-    shadeImg.setSmooth(wx.shadeBlend);
+    shadeImgBlend = blendNow(); shadeImg.setSmooth(shadeImgBlend);
     landSel.value = wx.land;
     $("wx-isostep").value = String(wx.isoStep);
     $("wx-isoauto").checked = !!wx.isoAuto;
@@ -1970,6 +2385,26 @@ export function setupWeather(map, layers) {
     /** Contour interval for the ocean layers: "auto" or a number. */
     contourStep: () => wx.contourStep ?? "auto",
     setContourStep(v) { wx.contourStep = v === "auto" ? "auto" : Number(v) || "auto"; saveWx(); draw(); },
+    /** The shown sea layer's colour style, its choices ({ key, label }), and whether there are any. */
+    seaStyle: () => styleOf(),
+    seaStyles: () => seaStyleChoices(LAYERS[wx.layer]),
+    seaStyleApplies: () => wx.shading !== "off" && seaStyleChoices(LAYERS[wx.layer]).length > 0,
+    setSeaStyle(v) { wx.seaStyleBy = { ...(wx.seaStyleBy ?? {}), [wx.layer]: seaStyleKey(v) }; saveWx(); applyLayer(); draw(); },
+    /** Relief shading of the shown layer, 0–1 (sea and weather layers each keep their own), and whether it applies. */
+    relief: () => reliefNow(),
+    reliefApplies: () => { const l = LAYERS[wx.layer]; return !!l && wx.shading !== "off" && !l.compare && !l.verify; },
+    setRelief(v) {
+      const x = Math.max(0, Math.min(1, Number(v) || 0));
+      if (seaShown()) wx.seaRelief = x; else wx.wxRelief = x;
+      saveWx(); styleShade();
+    },
+    /** Colours spread over the water in view (each about the same share). */
+    seaEqualise: () => !!wx.seaEqualise,
+    seaEqualiseApplies: () => { const l = LAYERS[wx.layer]; return !!l?.auto && wx.shading !== "off" && !!seaStyleFor(l, styleOf(), null); },
+    setSeaEqualise(on) { wx.seaEqualise = !!on; seaQuant = null; saveWx(); styleShade(); drawLegend(); draw(); },
+    /** Temperature-break sensitivity (BREAK_SENS key). */
+    breakSens: () => (BREAK_SENS[wx.breakSens] ? wx.breakSens : "normal"),
+    setBreakSens(v) { wx.breakSens = BREAK_SENS[v] ? v : "normal"; saveWx(); draw(); },
     overlayOptions() {
       const defs = [
         ["arrows", "Wind barbs", ["WindU", "WindSpeed"], "arrows"],
@@ -1979,6 +2414,7 @@ export function setupWeather(map, layers) {
         ["isobars", "Isobars", ["Mslp"], "isobars"],
         ["breaks", "Temperature breaks", ["SeaTemp", "SkinTemp"], "breaks"],
         ["isotherms", "Contours and target line", null, null],
+        ["depthLines", "Depth contours (200 m bold)", null, null],
       ];
       return defs.map(([key, label, params, sk]) => {
         const paths = params ? [...loaded].filter(([, s]) => params.some((p) => paramsOf(s).has(p))).map(([p]) => p) : [...loaded.keys()];
@@ -1987,7 +2423,9 @@ export function setupWeather(map, layers) {
           sk ? srcOf(sk) : null;
         const timeStatus = weatherView === "env" && params && path
           ? dataTimeStatus(loaded.get(path), params, t, allowPastAnalysis) : null;
-        return { key, label, on: !!wx[key], paths: params ? paths : [], path, timeStatus, hasData: params ? paths.length > 0 : loaded.size > 0 && !!LAYERS[wx.layer]?.contour };
+        const shown = loaded.size > 0 && wx.shading !== "off";
+        const hasData = params ? paths.length > 0 : key === "depthLines" ? shown && hasChart && !!LAYERS[wx.layer]?.ocean : loaded.size > 0 && !!LAYERS[wx.layer]?.contour;
+        return { key, label, on: !!wx[key], paths: params ? paths : [], path, timeStatus, hasData };
       }).filter((o) => o.hasData);
     },
     /** Shade `key` ("none" for no shading) from `path`. */
@@ -2003,6 +2441,7 @@ export function setupWeather(map, layers) {
       if (on != null) wx[key] = on;
       const sk = { arrows: "arrows", waveArrows: "waveArrows", currArrows: "current", currFlow: "current", isobars: "isobars", breaks: "breaks" }[key];
       if (path && sk) wx.src[sk] = path;
+      if (key === "depthLines") applyLayer();
       saveWx(); draw(); changed();
     },
     /** What is shown, as a preset: { layer, src, overlays, filter }. */

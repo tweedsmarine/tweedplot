@@ -86,9 +86,52 @@ export function dateLineParts(west, east) {
 }
 
 /**
+ * Relief shading of a grid as if its values were ground, lit from the north-west: a factor per grid
+ * point (1 = unchanged, below 1 darker on slopes facing away from the light, above 1 lighter on those
+ * facing it), NaN where the value isn't shown. Slopes are taken per km and scaled by a typical slope
+ * in the grid (the 85th percentile), so the effect is the same for a calm sea and a sharp front;
+ * `strength` 0–1. Null when there is nothing to light.
+ */
+export function reliefOf(grid, shown, strength) {
+  const { lat0, dlon, dlat, ni, nj, values } = grid;
+  if (!(strength > 0) || ni < 3 || nj < 3) return null;
+  const v = (i, j) => { const x = values[j * ni + i]; return shown(x) ? x : NaN; };
+  const dot = new Float32Array(ni * nj).fill(NaN);
+  const ns = Math.sign(dlat) || 1, kmy = 111.32 * Math.abs(dlat) * 2;
+  const mags = [];
+  for (let j = 0; j < nj; j++) {
+    const kmx = 111.32 * Math.max(0.05, Math.cos(((lat0 + j * dlat) * Math.PI) / 180)) * Math.abs(dlon) * 2;
+    for (let i = 0; i < ni; i++) {
+      const c = v(i, j);
+      if (c !== c) continue;
+      // one-sided at the edges and beside missing points
+      let e = i + 1 < ni ? v(i + 1, j) : NaN, w = i > 0 ? v(i - 1, j) : NaN;
+      let n = j + ns >= 0 && j + ns < nj ? v(i, j + ns) : NaN, sth = j - ns >= 0 && j - ns < nj ? v(i, j - ns) : NaN;
+      const gx = (e === e ? e : c) - (w === w ? w : c), gy = (n === n ? n : c) - (sth === sth ? sth : c);
+      const fx = (e === e) + (w === w) || 1, fy = (n === n) + (sth === sth) || 1;
+      // light from the NW: brighter where the value rises to the east or falls to the north
+      const d = ((gx / ((kmx * fx) / 2)) - (gy / ((kmy * fy) / 2))) / Math.SQRT2;
+      dot[j * ni + i] = d;
+      mags.push(Math.abs(d));
+    }
+  }
+  if (!mags.length) return null;
+  mags.sort((a, b) => a - b);
+  const scale = mags[Math.floor(mags.length * 0.85)];
+  if (!(scale > 0)) return null;
+  for (let k = 0; k < dot.length; k++) {
+    const d = dot[k];
+    if (d !== d) continue;
+    const s = Math.max(-2, Math.min(2, d / scale)) / 2; // -1…1
+    dot[k] = 1 + strength * (s < 0 ? 0.32 : 0.22) * s;
+  }
+  return dot;
+}
+
+/**
  * The pictures of a grid ({ lon0, lat0, dlon, dlat, ni, nj, values }, values row by row from lat0;
  * dlat either sign): one, or two where it crosses 180°. `style`: { colour(v), opacity(v), lo, hi
- * (values outside hidden, either may be null), min (below it hidden) }; `smooth`: interpolate between
+ * (values outside hidden, either may be null), min (below it hidden), relief (0–1, see reliefOf) }; `smooth`: interpolate between
  * rows; `rows`: the pictures' height (see shadeImage). Each: { width, height, data: Uint8ClampedArray RGBA, coordinates: [[w, n], [e, n], [e, s], [w, s]] }.
  */
 export function shadeImages(grid, style, smooth = false, rows = 0, cols = 0) {
@@ -127,11 +170,12 @@ export function shadeImage(grid, style, smooth = false, part = null, rows = 0, c
   const data = new Uint8ClampedArray(width * height * 4);
   const px = new Uint32Array(data.buffer); // a pixel as one number (RGBA in memory order)
   const yN = mercY(north), yS = mercY(south);
-  const { colour, opacity, lo = null, hi = null, min = -Infinity } = style;
+  const { colour, opacity, lo = null, hi = null, min = -Infinity, relief = 0 } = style;
   const shown = (v) => v != null && Number.isFinite(v) && v >= min && (lo == null || v >= lo) && (hi == null || v <= hi);
-  const pack = (v) => {
+  const lit = relief > 0 ? reliefOf(grid, shown, relief) : null;
+  const pack = (v, f = 1) => {
     const c = colour(v), a = Math.round(opacity(v) * c[3]);
-    data[0] = c[0]; data[1] = c[1]; data[2] = c[2]; data[3] = a; // packed through the first pixel (set last)
+    data[0] = c[0] * f; data[1] = c[1] * f; data[2] = c[2] * f; data[3] = a; // packed through the first pixel (set last)
     return px[0];
   };
   const clampI = (i) => Math.max(0, Math.min(ni - 1, i));
@@ -139,7 +183,7 @@ export function shadeImage(grid, style, smooth = false, part = null, rows = 0, c
   if (!smooth) {
     // each cell's colour once, then copied to its pixels
     const cell = new Uint32Array(ni * nj);
-    for (let k = 0; k < cell.length; k++) cell[k] = shown(values[k]) ? pack(values[k]) : 0;
+    for (let k = 0; k < cell.length; k++) cell[k] = shown(values[k]) ? pack(values[k], lit && lit[k] === lit[k] ? lit[k] : 1) : 0;
     const col = new Int32Array(width);
     for (let x = 0; x < width; x++) col[x] = clampI(Math.round(xf[x]));
     for (let r = 0; r < height; r++) {
@@ -161,6 +205,8 @@ export function shadeImage(grid, style, smooth = false, part = null, rows = 0, c
   const N = 4096, span = vMax - vMin || 1, lut = new Uint32Array(N + 1);
   for (let k = 0; k <= N; k++) lut[k] = pack(vMin + (k / N) * span);
   px[0] = 0;
+  // with relief: the table's colours one channel at a time, to be lit pixel by pixel
+  const lutC = lit ? new Uint8ClampedArray(lut.buffer.slice(0)) : null;
   // between two values f of the way: both there, the blend; by a gap (land, an edge, a hidden value)
   // the nearer one that is there
   const mix = (a, b, f) => {
@@ -176,7 +222,13 @@ export function shadeImage(grid, style, smooth = false, part = null, rows = 0, c
       const top = mix(vals[j0 * ni + i0], vals[j0 * ni + i1], fx);
       const bot = mix(vals[j1 * ni + i0], vals[j1 * ni + i1], fx);
       const v = mix(top, bot, fy);
-      px[o + x] = v === v ? lut[Math.round(((v - vMin) / span) * N)] : 0;
+      if (v !== v) { px[o + x] = 0; continue; }
+      const k = Math.round(((v - vMin) / span) * N);
+      if (!lit) { px[o + x] = lut[k]; continue; }
+      const l = (a, b, f) => (a === a ? (b === b ? a + (b - a) * f : a) : b === b ? b : 1);
+      const f = l(l(lit[j0 * ni + i0], lit[j0 * ni + i1], fx), l(lit[j1 * ni + i0], lit[j1 * ni + i1], fx), fy);
+      const q = (o + x) * 4, c = k * 4;
+      data[q] = lutC[c] * f; data[q + 1] = lutC[c + 1] * f; data[q + 2] = lutC[c + 2] * f; data[q + 3] = lutC[c + 3];
     }
   }
   return { width, height, data, coordinates: [[west, north], [east, north], [east, south], [west, south]] };
@@ -188,7 +240,7 @@ const CLEAR_AT = [[0, 1], [1, 1], [1, 0], [0, 0]];
 /**
  * The shading layer: two image sources and raster layers (`id`, and `id`-2 for the part beyond 180°),
  * added before `before`. show(grid | null) draws a grid with the style set by
- * setStyle({ colour, opacity, lo, hi, min }) (expressions as for a fill layer); setSmooth(on) blends
+ * setStyle({ colour, opacity, lo, hi, min, relief }) (expressions as for a fill layer); setSmooth(on) blends
  * between grid points; ids() the layers, for moving them.
  */
 export function createShadeLayer(map, id, before, { smooth = false, visible = true } = {}) {
@@ -244,7 +296,7 @@ export function createShadeLayer(map, id, before, { smooth = false, visible = tr
   }
   return {
     show(g2) { grid = g2; render(); },
-    setStyle(st) { style = { colour: compileColour(st.colour), opacity: compileOpacity(st.opacity), lo: st.lo ?? null, hi: st.hi ?? null, min: st.min ?? -Infinity }; if (grid) render(); },
+    setStyle(st) { style = { colour: compileColour(st.colour), opacity: compileOpacity(st.opacity), lo: st.lo ?? null, hi: st.hi ?? null, min: st.min ?? -Infinity, relief: st.relief ?? 0 }; if (grid) render(); },
     setSmooth(on) {
       blend = !!on;
       for (const pid of ids) map.setPaintProperty(pid, "raster-resampling", blend ? "linear" : "nearest");

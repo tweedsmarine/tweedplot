@@ -36,3 +36,9 @@ signing.key
 # the demo library and its data (tools/demo-library makes them again)
 /tools/demo-library/*.gpkg
 /tools/demo-library/*.json
+
+# SQLite scratch files, demo-library backups, Claude previews
+*.gpkg-shm
+*.gpkg-wal
+/tools/demo-library/backups/
+/Claude outputs/

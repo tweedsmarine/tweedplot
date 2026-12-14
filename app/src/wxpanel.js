@@ -245,6 +245,52 @@ export function setupWeatherPanel(map, weather, sidePanel, ui) {
       if (cur.paths.length > 1) row.append(sourceSelect(cur.paths, cur.path, (p) => weather.pickLayer(cur.key, p)));
       else { const one = document.createElement("span"); one.className = "wx-note"; one.textContent = short(weather.sources().find((x) => x.path === cur.paths[0])?.name ?? ""); row.append(one); }
       box.append(row);
+      // sea colours: each sea layer's own palette (in steps at the contour interval), Thermal for
+      // temperature, or the rainbow as before
+      if (weather.seaStyleApplies()) {
+        const r = document.createElement("label");
+        r.className = "wxp-row wxp-source";
+        const t = document.createElement("span");
+        t.textContent = "Colours";
+        const sel = document.createElement("select");
+        sel.id = "wxp-sea-style";
+        sel.title = "Each sea layer has colours of its own (warm for temperature, teal for salinity, greens for chlorophyll, blues deepening for depths, blue and red about zero for sea surface height). In steps: one flat colour between each pair of contours, so each zone reads at a glance. Thermal suits a wide range of temperatures. Rainbow: the colours as before. Each layer keeps its own choice";
+        for (const o of weather.seaStyles()) sel.append(new Option(o.label, o.key));
+        sel.value = weather.seaStyle();
+        sel.onchange = () => weather.setSeaStyle(sel.value);
+        r.append(t, sel);
+        box.append(r);
+      }
+      // relief: the layer's shape lit from the north-west, so eddies, fronts, highs and lows stand out
+      if (weather.reliefApplies()) {
+        const rr = document.createElement("label");
+        rr.className = "wxp-row wxp-source";
+        rr.title = "Shade the layer as if it were ground lit from the north-west: eddies and breaks stand out within each colour, highs and lows read as hills and hollows. Sea and weather layers keep their own strength. 0: off";
+        const rt = document.createElement("span");
+        rt.textContent = "Relief";
+        const rl = document.createElement("input");
+        rl.type = "range"; rl.min = "0"; rl.max = "1"; rl.step = "0.1"; rl.id = "wxp-relief";
+        rl.value = String(weather.relief());
+        const rv = document.createElement("span");
+        rv.className = "val";
+        rv.textContent = `${Math.round(weather.relief() * 100)} %`;
+        rl.oninput = () => { rv.textContent = `${Math.round(Number(rl.value) * 100)} %`; };
+        rl.onchange = () => weather.setRelief(rl.value);
+        rr.append(rt, rl, rv);
+        box.append(rr);
+      }
+      if (weather.seaEqualiseApplies()) {
+        const er = document.createElement("label");
+        er.className = "wxp-row";
+        er.title = "Place the colours so each covers about the same share of the water in view: brings out detail when most of the water is within a fraction of a degree. The colours then mean different values as you move the chart; the labels on the lines still give them";
+        const ec = document.createElement("input");
+        ec.type = "checkbox"; ec.id = "wxp-sea-equalise"; ec.checked = weather.seaEqualise();
+        ec.onchange = () => weather.setSeaEqualise(ec.checked);
+        const et = document.createElement("span");
+        et.textContent = "Spread colours over the water in view";
+        er.append(ec, et);
+        box.append(er);
+      }
     }
   }
   // ---------- Compare GRIBs ----------
@@ -327,6 +373,20 @@ export function setupWeatherPanel(map, weather, sidePanel, ui) {
         sel.onchange = () => weather.setContourStep(sel.value);
         const t = document.createElement("span");
         t.textContent = "Interval";
+        r.append(t, sel);
+        box.append(r);
+      }
+      // how sharp a change counts as a break
+      if (o.key === "breaks" && o.on) {
+        const r = document.createElement("label");
+        r.className = "wxp-row wxp-sub";
+        const sel = document.createElement("select");
+        sel.title = "How sharp a change in temperature counts as a break. Strong: only the clear fronts. Sensitive: gentle ones too (more lines, some of them noise)";
+        for (const [v, l] of [["strong", "Strong breaks only"], ["normal", "Normal"], ["sensitive", "Sensitive"]]) sel.append(new Option(l, v));
+        sel.value = weather.breakSens();
+        sel.onchange = () => weather.setBreakSens(sel.value);
+        const t = document.createElement("span");
+        t.textContent = "Sensitivity";
         r.append(t, sel);
         box.append(r);
       }
