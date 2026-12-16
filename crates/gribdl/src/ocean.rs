@@ -66,6 +66,9 @@ const CHL_DS: &str = "noaacwNPPN20VIIRSDINEOFDaily";
 /// cut by NCSS like Himawari. CoastWatch's ERDDAP stopped serving the daily copies
 /// (noaacwLEOACSPOSSTL3Snrt[C|K]Daily) around 21 Nov 2026.
 const ACSPO_THREDDS: &str = "gridLEODYNRTL3SWW00";
+/// ACSPO L3S-LEO daily (0.02°, near real time, °C) on CoastWatch's ERDDAP. CoastWatch's
+/// THREDDS server, where TweedPlot read the daily files before, answers 404 since December 2026.
+pub const ACSPO_ERDDAP: &str = "noaacwLEOACSPOSSTL3SnrtCDaily";
 /// Geo-Polar Blended, night-only foundation temperature, daily, with its error (the °C copy,
 /// noaacwBLENDEDCsstDaily, is no longer served; units are read from the file).
 const BLENDED_DS: &str = "noaacwBLENDEDsstDaily";
@@ -323,7 +326,10 @@ pub fn tiles_for(area: [f64; 4], deg: f64) -> Vec<[f64; 4]> {
     for ty in y0..y1 {
         for tx in x0..x1 {
             let a = (tx as f64 * deg + 180.0).rem_euclid(360.0) - 180.0;
-            out.push([a, (ty as f64 * deg).max(-90.0), a + deg, ((ty + 1) as f64 * deg).min(90.0)]);
+            // the sources' grids start just east of -180° (MUR -179.99, ACSPO -179.99, Blended
+            // -179.975), and ERDDAP refuses a range that starts outside its grid
+            let w = if a <= -180.0 { -179.995 } else { a };
+            out.push([w, (ty as f64 * deg).max(-90.0), a + deg, ((ty + 1) as f64 * deg).min(90.0)]);
         }
     }
     out
@@ -427,7 +433,7 @@ fn fetch_area_shared(
     let mut got = Vec::with_capacity(tiles.len());
     for t in &tiles {
         let key = format!("{tag}|{:.3},{:.3},{:.3},{:.3}", t[0], t[1], t[2], t[3]);
-        let fresh = if tag.starts_with("acspo|") || tag.starts_with("him|") { TILE_STALE } else { TILE_FRESH };
+        let fresh = if tag.starts_with("him|") { TILE_STALE } else { TILE_FRESH };
         let b = cache.through(&key, Some(fresh), TILE_STALE, || get(*t))?;
         got.push(parse(&b)?);
     }
@@ -831,52 +837,29 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
             Ok(path)
         }
         Model::AcspoSst => {
-            let days = (req.hours / 24).clamp(1, 14) as usize;
-            // the daily files on the server: they come out a day or two late, so look a few days further back
-            let mut files = Vec::new();
-            let mut day = now - now.rem_euclid(86_400);
-            for _ in 0..days + 5 {
-                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                    return Err(Error::Cancelled);
-                }
-                if let Ok(cat) = catalogue(&c, &acspo_catalog_url(day), cancel) {
-                    files.extend(acspo_files(&String::from_utf8_lossy(&cat)));
-                }
-                if files.len() >= days {
-                    break;
-                }
-                day -= 86_400;
-            }
-            files.sort();
-            files.dedup();
-            let files: Vec<(i64, String)> = files.into_iter().rev().take(days).rev().collect();
-            if files.is_empty() {
-                return Err(Error::Bad("no ACSPO daily files on CoastWatch's server for the last days".into()));
-            }
-            let k = stride_for(req.area, 0.02, files.len());
-            let total = files.len();
-            progress(0, total, 0);
-            let mut fields = Vec::new();
-            let mut bytes = 0u64;
-            for (i, (_, file)) in files.iter().enumerate() {
-                let got = fetch_area_shared(
-                    req.area,
-                    k,
-                    5.0,
-                    &format!("acspo|{file}"),
-                    |part| {
-                        let data = get_retry(&c, &acspo_url(file, part, k)?, cancel)?;
-                        bytes += data.len() as u64;
-                        Ok(data)
-                    },
-                    |b| fields_from_netcdf_ex(b, grib::write::CENTRE_NESDIS, None, true).map(as_sea_temp),
-                )?;
-                fields.extend(got);
-                progress(i + 1, total, bytes);
-            }
-            fields.retain(|f| !f.values.iter().all(|x| x.is_nan()) || f.param != Param::SeaTemp);
-            if !fields.iter().any(|f| f.param == Param::SeaTemp) {
-                return Err(Error::Bad(format!("cloud over the whole area on all {total} days: no clear-sky sea temperature")));
+            // the last days' daily fields from CoastWatch's ERDDAP (they come out a day or two late)
+            let days = (req.hours / 24).clamp(1, 14);
+            let k = stride_for(req.area, 0.02, days as usize);
+            let parts = area_parts(req.area)?.len();
+            let (mut done, mut bytes) = (0, 0u64);
+            progress(0, parts, 0);
+            let fields = fetch_area_shared(
+                req.area,
+                k,
+                5.0,
+                &format!("acspo-erddap|{days}"),
+                |part| {
+                    let data = get_retry(&c, &coastwatch_url(ACSPO_ERDDAP, &["sea_surface_temperature", "quality_level"], part, days, k, true)?, cancel)?;
+                    done += 1;
+                    bytes += data.len() as u64;
+                    progress(done, parts.max(done), bytes);
+                    Ok(data)
+                },
+                |b| fields_from_netcdf_ex(b, grib::write::CENTRE_NESDIS, None, true).map(as_sea_temp),
+            )?;
+            let mut fields: Vec<Field> = fields.into_iter().filter(|f| f.param == Param::SeaTemp).collect();
+            if !fields.iter().any(|f| f.values.iter().any(|v| !v.is_nan())) {
+                return Err(Error::Bad(format!("cloud over the whole area on all {days} days: no clear-sky sea temperature")));
             }
             fields.sort_by_key(|f| f.valid_time);
             let (t0, t1) = (fields.iter().map(|f| f.valid_time).min().unwrap(), fields.iter().map(|f| f.valid_time).max().unwrap());
@@ -924,15 +907,24 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
             let from = now - hours * 3600;
             // the days' catalogues: which hours are on the server
             let mut files = Vec::new();
+            let (mut asked, mut gone) = (0, 0);
             let mut day = from - from.rem_euclid(86_400);
             while day <= now {
                 if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                     return Err(Error::Cancelled);
                 }
-                if let Ok(cat) = catalogue(&c, &himawari_catalog_url(day), cancel) {
-                    files.extend(himawari_files(&String::from_utf8_lossy(&cat)));
+                asked += 1;
+                match catalogue(&c, &himawari_catalog_url(day), cancel) {
+                    Ok(cat) => files.extend(himawari_files(&String::from_utf8_lossy(&cat))),
+                    Err(Error::Http(e)) if e.starts_with("not on the server yet") => gone += 1,
+                    Err(_) => {}
                 }
                 day += 86_400;
+            }
+            if files.is_empty() && asked > 0 && gone == asked {
+                return Err(Error::Bad(
+                    "NOAA CoastWatch has taken Himawari's hourly files off the server TweedPlot reads them from (December 2026): Himawari isn't available until TweedPlot is updated for their new home. ACSPO (daily) and Geo-Polar Blended still work".into(),
+                ));
             }
             files.retain(|(t, _)| *t >= from && *t <= now && (t / 3600) % every == 0);
             if files.is_empty() {
@@ -1089,7 +1081,10 @@ mod tests {
         assert_eq!(t, vec![[170.0, -45.0, 175.0, -40.0], [175.0, -45.0, 180.0, -40.0]]);
         // across 180° (east given past 180): the east tiles in -180..180
         let t = tiles_for([178.0, -42.0, 183.0, -41.0], 5.0);
-        assert_eq!(t, vec![[175.0, -45.0, 180.0, -40.0], [-180.0, -45.0, -175.0, -40.0]]);
+        assert_eq!(t, vec![[175.0, -45.0, 180.0, -40.0], [-179.995, -45.0, -175.0, -40.0]], "starting inside the sources' grids");
+        // ACSPO from ERDDAP: north first, quality kept for the clear-sky mask
+        let u = coastwatch_url(ACSPO_ERDDAP, &["sea_surface_temperature", "quality_level"], [-179.995, -45.0, -175.0, -40.0], 2, 1, true).unwrap();
+        assert!(u.starts_with("https://coastwatch.noaa.gov/erddap/griddap/noaacwLEOACSPOSSTL3SnrtCDaily.nc?sea_surface_temperature%5Blast-1:1:last%5D%5B(-40.000):1:(-45.000)%5D%5B(-179.995):1:(-175.000)%5D,quality_level"), "{u}");
         // a tile edge on the area's edge isn't a tile more
         assert_eq!(tiles_for([170.0, -45.0, 175.0, -40.0], 5.0).len(), 1);
         assert!(tiles_for([-180.0, -10.0, 180.0, 10.0], 5.0).is_empty(), "whole world: not tiled");

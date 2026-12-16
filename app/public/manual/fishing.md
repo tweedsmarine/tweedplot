@@ -17,7 +17,7 @@ How to use TweedPlot's sea and weather tools to decide where to fish. The **Refe
 | You want to see | Download this | How old it is | Notes |
 | --- | --- | --- | --- |
 | Surface temperature, fine detail | **MUR sea temperature** | A day or two old, 1 km | The best picture of fronts and eddies. Fill gaps in cloud by itself |
-| Surface temperature, today | **Himawari-9 sea temperature** | A few hours old, 2 km, hourly | Only where the sky is clear. Fetch 12–24 hours to fill cloud gaps. Reads the skin of the sea, so afternoon sun in calm weather warms it a degree or more |
+| Surface temperature, today | **Himawari-9 sea temperature** (not available at present; use **ACSPO** meanwhile) | A few hours old, 2 km, hourly | Only where the sky is clear. Fetch 12–24 hours to fill cloud gaps. Reads the skin of the sea, so afternoon sun in calm weather warms it a degree or more |
 | Plankton, green water | **Chlorophyll-a** | About three days old, 9 km | Daily, gap-filled. Slow to change |
 | Plankton, fine detail | **Copernicus ocean colour 300 m** with **Chlorophyll-a** | About two days old, 300 m | Newest clear reading over the days you ask for; blank under cloud. Coastal water only: about 200 km (110 NM) out from the coast |
 | Clear and dirty water, plumes | **Copernicus ocean colour 300 m** with **Water clarity** and **True colour** | About two days old, 300 m | The same satellites, the same days: one picture from each spot's newest clear pass. Coastal water only, as above |
