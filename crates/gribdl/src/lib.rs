@@ -775,6 +775,16 @@ pub struct Downloaded {
 /// (GFS-Wave, ECMWF wave) for the same run, area and steps, and put both in one
 /// file ("…+waves.grb2"). If the waves fail, the wind file is kept and `note` says why.
 pub fn download_ex(req: &Request, run: &Run, dir: &Path, progress: Progress, cancel: &AtomicBool) -> Result<Downloaded> {
+    download_staged(req, run, dir, progress, &|_| {}, cancel)
+}
+
+/// Which part of a download is running, for the progress text: "weather" then "waves" when a
+/// wind model's waves come from its wave model in a second pass (each pass counts its steps
+/// from 0 again); nothing is reported for a single pass.
+pub type Stage<'a> = &'a (dyn Fn(&str) + Sync);
+
+/// [`download_ex`], also saying which pass is running.
+pub fn download_staged(req: &Request, run: &Run, dir: &Path, progress: Progress, stage: Stage, cancel: &AtomicBool) -> Result<Downloaded> {
     if req.model.is_ocean() {
         if req.model.is_cmems() {
             return cmems::download(req, run.t, dir, progress, cancel).map(|path| Downloaded { path, note: None });
@@ -791,7 +801,9 @@ pub fn download_ex(req: &Request, run: &Run, dir: &Path, progress: Progress, can
     if atm.params.is_empty() {
         return download_one(&wave, run, dir, progress, cancel);
     }
+    stage("weather");
     let wind = download_one(&atm, run, dir, progress, cancel)?;
+    stage("waves");
     match download_one(&wave, run, dir, progress, cancel) {
         Ok(wv) => {
             let out = grib::combine::combined_path(&wind.path);
