@@ -775,16 +775,6 @@ pub struct Downloaded {
 /// (GFS-Wave, ECMWF wave) for the same run, area and steps, and put both in one
 /// file ("…+waves.grb2"). If the waves fail, the wind file is kept and `note` says why.
 pub fn download_ex(req: &Request, run: &Run, dir: &Path, progress: Progress, cancel: &AtomicBool) -> Result<Downloaded> {
-    download_staged(req, run, dir, progress, &|_| {}, cancel)
-}
-
-/// Which part of a download is running, for the progress text: "weather" then "waves" when a
-/// wind model's waves come from its wave model in a second pass (each pass counts its steps
-/// from 0 again); nothing is reported for a single pass.
-pub type Stage<'a> = &'a (dyn Fn(&str) + Sync);
-
-/// [`download_ex`], also saying which pass is running.
-pub fn download_staged(req: &Request, run: &Run, dir: &Path, progress: Progress, stage: Stage, cancel: &AtomicBool) -> Result<Downloaded> {
     if req.model.is_ocean() {
         if req.model.is_cmems() {
             return cmems::download(req, run.t, dir, progress, cancel).map(|path| Downloaded { path, note: None });
@@ -801,6 +791,36 @@ pub fn download_staged(req: &Request, run: &Run, dir: &Path, progress: Progress,
     if atm.params.is_empty() {
         return download_one(&wave, run, dir, progress, cancel);
     }
+    let wind = download_one(&atm, run, dir, progress, cancel)?;
+    match download_one(&wave, run, dir, progress, cancel) {
+        Ok(wv) => {
+            let out = grib::combine::combined_path(&wind.path);
+            grib::combine::write(&wind.path, &wv.path, &out).map_err(|e| Error::Bad(e.to_string()))?;
+            let _ = std::fs::remove_file(&wind.path);
+            let _ = std::fs::remove_file(&wv.path);
+            Ok(Downloaded { path: out, note: merge_notes(wind.note, wv.note) })
+        }
+        Err(Error::Cancelled) => Err(Error::Cancelled),
+        Err(e) => Ok(Downloaded { path: wind.path, note: merge_notes(wind.note, Some(format!("Wind downloaded; the waves could not be: {e}"))) }),
+    }
+}
+
+/// Which part of a download is running, for the progress text: "weather" then "waves" when a
+/// wind model's waves come from its wave model in a second pass (each pass counts its steps
+/// from 0 again); nothing is reported for a single pass.
+pub type Stage<'a> = &'a (dyn Fn(&str) + Sync);
+
+/// [`download_ex`], also saying which pass is running.
+pub fn download_staged(req: &Request, run: &Run, dir: &Path, progress: Progress, stage: Stage, cancel: &AtomicBool) -> Result<Downloaded> {
+    let two_passes = !req.model.is_ocean() && req.model.wave_companion().is_some() && req.params.iter().any(|p| p == "waves") && req.params.iter().any(|p| p != "waves");
+    if !two_passes {
+        return download_ex(req, run, dir, progress, cancel);
+    }
+    // the same two passes as download_ex, each announced
+    let wm = req.model.wave_companion().unwrap_or(req.model);
+    let mut atm = req.clone();
+    atm.params.retain(|p| p != "waves");
+    let wave = Request { model: wm, params: vec!["waves".into(), "period".into()], ..req.clone() };
     stage("weather");
     let wind = download_one(&atm, run, dir, progress, cancel)?;
     stage("waves");
