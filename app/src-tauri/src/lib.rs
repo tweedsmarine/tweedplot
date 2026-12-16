@@ -1468,9 +1468,23 @@ async fn data_mpi(app: tauri::AppHandle) -> Result<gribdl::marine::MpiSummary, S
         );
         match mirror {
             Ok(m) => {
+                // a set the server's copy hasn't got (its source refused the server): fetched direct
+                let missing: Vec<&str> = gribdl::marine::mpi_set_names().into_iter().filter(|n| !dir.join("mpi").join(format!("{n}.json")).is_file()).collect();
+                let mut failed = Vec::new();
+                let mut notes = m.notes;
+                if !missing.is_empty() {
+                    match gribdl::marine::mpi_sets(&dir, &missing, &progress, &DATA_CANCEL) {
+                        Ok(s) => {
+                            failed = s.failed;
+                            notes.extend(s.notes);
+                        }
+                        Err(gribdl::Error::Cancelled) => return Err("cancelled".to_string()),
+                        Err(e) => failed.push(format!("{} (direct): {e}", missing.join(", "))),
+                    }
+                }
                 let files: Vec<String> =
                     std::fs::read_dir(dir.join("mpi")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).map(|p| p.to_string_lossy().into_owned()).collect();
-                Ok(gribdl::marine::MpiSummary { features: gribdl::marine::saved_features(&dir), files, failed: Vec::new(), notes: m.notes, via: Some("TweedsMarine data".into()) })
+                Ok(gribdl::marine::MpiSummary { features: gribdl::marine::saved_features(&dir), files, failed, notes, via: Some("TweedsMarine data".into()) })
             }
             Err(e) if e == "cancelled" => Err(e),
             Err(e) => {

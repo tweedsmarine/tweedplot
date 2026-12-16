@@ -552,11 +552,23 @@ pub fn saved_features(dir: &Path) -> usize {
 /// told the service and how many of its layers are done. A service that fails keeps its
 /// last download; it's an error only when nothing could be had.
 pub fn mpi(dir: &Path, progress: &(dyn Fn(&str, u64, u64) + Sync), cancel: &AtomicBool) -> Result<MpiSummary> {
+    mpi_sets(dir, &[], progress, cancel)
+}
+
+/// Every set's file name (`regs`, ..., `reserves`, `farms`: saved as `<name>.json`).
+pub fn mpi_set_names() -> Vec<&'static str> {
+    MPI_SERVICES.iter().map(|s| s.0).chain(EXTRA_LAYERS.iter().map(|e| e.0)).collect()
+}
+
+/// [`mpi`] for only the sets named in `only` (file names, see [`mpi_set_names`]; empty: all),
+/// e.g. those TweedsMarine data's copy lacked.
+pub fn mpi_sets(dir: &Path, only: &[&str], progress: &(dyn Fn(&str, u64, u64) + Sync), cancel: &AtomicBool) -> Result<MpiSummary> {
     let out_dir = dir.join("mpi");
     std::fs::create_dir_all(&out_dir)?;
     let c = client()?;
     let mut sum = MpiSummary::default();
-    for (file, key, service, wants, others) in MPI_SERVICES {
+    let wanted = |f: &str| only.is_empty() || only.contains(&f);
+    for (file, key, service, wants, others) in MPI_SERVICES.iter().filter(|s| wanted(s.0)) {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
@@ -573,7 +585,7 @@ pub fn mpi(dir: &Path, progress: &(dyn Fn(&str, u64, u64) + Sync), cancel: &Atom
             }
         }
     }
-    for (file, url, what) in EXTRA_LAYERS {
+    for (file, url, what) in EXTRA_LAYERS.iter().filter(|e| wanted(e.0)) {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }

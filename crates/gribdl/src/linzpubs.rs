@@ -177,15 +177,28 @@ fn get_pdf(c: &reqwest::blocking::Client, url: &str, to: &Path) -> Result<(), St
 pub fn fetch(d: &Path, almanac: bool) -> Result<Index, String> {
     std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     let c = client()?;
-    let notices = parse_notices(&get_text(&c, NOTICES_PAGE)?);
+    let page = get_text(&c, NOTICES_PAGE)?;
+    let notices = parse_notices(&page);
     if notices.is_empty() {
+        // LINZ's site answers a quick run of requests with an empty page (12 Dec 2026), which
+        // isn't the page having changed
+        if page.trim().len() < 2000 {
+            return Err(format!(
+                "LINZ sent an empty page for the Annual Notices to Mariners ({} bytes): it is refusing downloads for now; try again later",
+                page.trim().len()
+            ));
+        }
         return Err("LINZ's Annual Notices to Mariners page has changed: no notices found on it".into());
     }
     let edition = edition_of(&notices[0].url).unwrap_or_default();
     let fresh = d.join(".new");
     let _ = std::fs::remove_dir_all(&fresh);
     std::fs::create_dir_all(&fresh).map_err(|e| e.to_string())?;
+    // paced on the TweedsMarine data server (RACENAV_LINZ_PUBS_PAUSE_MS): LINZ's site turns away
+    // quick runs of downloads; a person downloading in TweedPlot doesn't wait
+    let pause = std::env::var("RACENAV_LINZ_PUBS_PAUSE_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
     for n in &notices {
+        std::thread::sleep(std::time::Duration::from_millis(pause));
         get_pdf(&c, &n.url, &fresh.join(&n.file))?;
     }
     let mut alm = None;
