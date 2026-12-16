@@ -366,6 +366,41 @@ pub const MPI_SERVICES: &[MpiService] = &[
     ("areas_stat", "areas", "StatisticalAreas", &[want("statistical areas", &["statistical"], 2, true)], false),
 ];
 
+/// Other area sets fetched with the fishing rules, one map layer each: file (and kind of
+/// data), the layer's address, what it is. Each address can be replaced through
+/// `RACENAV_<FILE>_URL` (tests, or a source that has moved).
+/// - DOC's marine reserves (Marine Reserves Act 1971): no fishing of any kind.
+/// - MPI's current marine farms: structures in the water, and no trawling or netting through them.
+pub const EXTRA_LAYERS: &[(&str, &str, &str)] = &[
+    ("reserves", "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Marine_Reserves/FeatureServer/0", "DOC marine reserves"),
+    ("farms", "https://maps.mpi.govt.nz/wss/service/arcgis1/guest/MARINE/MARINE_Aquaculture_Marine_Farms/MapServer/0", "MPI marine farms"),
+];
+
+fn extra_url(file: &str, default: &str) -> String {
+    std::env::var(format!("RACENAV_{}_URL", file.to_ascii_uppercase())).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string())
+}
+
+/// Fetch one of [`EXTRA_LAYERS`] and save it as a set like MPI's (one layer); an empty
+/// answer leaves the saved set as it was.
+fn extra_layer(c: &reqwest::blocking::Client, file: &str, url: &str, what: &str, out_dir: &Path, cancel: &AtomicBool) -> Result<(PathBuf, usize, Vec<String>)> {
+    let feats = layer_features(c, url, true, cancel)?;
+    if feats.is_empty() {
+        return Err(Error::Http(format!("{what} came back empty")));
+    }
+    let n = feats.len();
+    let path = out_dir.join(format!("{file}.json"));
+    let mut notes = Vec::new();
+    if let Some(was) = saved_areas(&path).filter(|&was| n * 2 < was) {
+        notes.push(format!("{n} areas, far fewer than the {was} last time"));
+    }
+    let doc = json!({"key": file, "service": url, "fetched": chrono::Utc::now().to_rfc3339(),
+        "layers": [{"id": 0, "name": what, "features": {"type": "FeatureCollection", "features": feats}}]});
+    let part = out_dir.join(format!("{file}.json.part"));
+    std::fs::write(&part, doc.to_string())?;
+    std::fs::rename(&part, &path)?;
+    Ok((path, n, notes))
+}
+
 /// Layers that are never the areas themselves.
 const NOT_AREAS: &[&str] = &["coordinat", "point", "label", "annotation", "rohe"];
 
@@ -504,6 +539,13 @@ pub struct MpiSummary {
     /// Things worth checking in what did come: a layer taken by its number because no
     /// name matched, far fewer areas than last time.
     pub notes: Vec<String>,
+    /// Where it came from, when not the sources themselves ("TweedsMarine data").
+    pub via: Option<String>,
+}
+
+/// Areas in every saved set in `dir/mpi`.
+pub fn saved_features(dir: &Path) -> usize {
+    std::fs::read_dir(dir.join("mpi")).into_iter().flatten().flatten().filter_map(|e| saved_areas(&e.path())).sum()
 }
 
 /// Download MPI's fishing rules into `dir/mpi`. `progress(stage, done, total)` is
@@ -530,6 +572,25 @@ pub fn mpi(dir: &Path, progress: &(dyn Fn(&str, u64, u64) + Sync), cancel: &Atom
                 sum.failed.push(format!("{service}: {e}{kept}"));
             }
         }
+    }
+    for (file, url, what) in EXTRA_LAYERS {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        progress(what, 0, 1);
+        match extra_layer(&c, file, &extra_url(file, url), what, &out_dir, cancel) {
+            Ok((path, n, notes)) => {
+                sum.files.push(path.to_string_lossy().into_owned());
+                sum.features += n;
+                sum.notes.extend(notes.into_iter().map(|m| format!("{what}: {m}")));
+            }
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(e) => {
+                let kept = if out_dir.join(format!("{file}.json")).is_file() { " (the earlier download is still used)" } else { "" };
+                sum.failed.push(format!("{what}: {e}{kept}"));
+            }
+        }
+        progress(what, 1, 1);
     }
     if sum.files.is_empty() {
         return Err(Error::Http(format!("no fishing rules downloaded ({})", sum.failed.join("; "))));
@@ -796,11 +857,23 @@ mod tests {
 
         let mut routes = regs_routes();
         routes.extend(cust_routes(false));
-        std::env::set_var("RACENAV_MPI_URL", serve(routes));
+        // DOC's marine reserves (GeoJSON); MPI's marine farms aren't on the fake server
+        let reserve = json!({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"OBJECTID": 11, "Name": "Tonga Island Marine Reserve"}, "geometry": square(173.0)}]});
+        routes.push(("DOC_Marine_Reserves/FeatureServer/0/query?where", json!({"objectIds": [11]}).to_string()));
+        routes.push(("DOC_Marine_Reserves/FeatureServer/0/query?objectIds=11", reserve.to_string()));
+        let base = serve(routes);
+        std::env::set_var("RACENAV_RESERVES_URL", format!("{base}/DOC_Marine_Reserves/FeatureServer/0"));
+        std::env::set_var("RACENAV_FARMS_URL", format!("{base}/Farms_Not_Here/MapServer/0"));
+        std::env::set_var("RACENAV_MPI_URL", base);
         let sum = mpi(&dir, &|_, _, _| {}, &AtomicBool::new(false)).unwrap();
-        assert_eq!(sum.files.len(), 2, "{sum:?}");
-        assert_eq!(sum.features, 5);
-        assert_eq!(sum.failed.len(), 3, "the services the fake server doesn't have");
+        assert_eq!(sum.files.len(), 3, "{sum:?}");
+        assert_eq!(sum.features, 6);
+        assert_eq!(sum.failed.len(), 4, "the services the fake server doesn't have, and the farms");
+        assert!(sum.failed.iter().any(|f| f.starts_with("MPI marine farms")), "{sum:?}");
+        let res: Value = serde_json::from_slice(&std::fs::read(dir.join("mpi/reserves.json")).unwrap()).unwrap();
+        assert_eq!(res["key"], "reserves");
+        assert_eq!(res["layers"][0]["features"]["features"][0]["properties"]["Name"], "Tonga Island Marine Reserve");
+        assert_eq!(saved_features(&dir), 6);
         assert!(sum.notes.is_empty(), "{sum:?}");
         let regs: Value = serde_json::from_slice(&std::fs::read(dir.join("mpi/regs.json")).unwrap()).unwrap();
         assert_eq!(regs["key"], "regs");
@@ -817,9 +890,15 @@ mod tests {
         let before = std::fs::read(dir.join("mpi/customary.json")).unwrap();
         let mut routes = regs_routes();
         routes.extend(cust_routes(true));
-        std::env::set_var("RACENAV_MPI_URL", serve(routes));
+        let base = serve(routes);
+        std::env::set_var("RACENAV_RESERVES_URL", format!("{base}/Not_Here/FeatureServer/0"));
+        std::env::set_var("RACENAV_FARMS_URL", format!("{base}/Not_Here/MapServer/0"));
+        std::env::set_var("RACENAV_MPI_URL", base);
         let sum = mpi(&dir, &|_, _, _| {}, &AtomicBool::new(false)).unwrap();
-        std::env::remove_var("RACENAV_MPI_URL");
+        for v in ["RACENAV_MPI_URL", "RACENAV_RESERVES_URL", "RACENAV_FARMS_URL"] {
+            std::env::remove_var(v);
+        }
+        assert!(dir.join("mpi/reserves.json").is_file(), "the reserves from last time are kept");
         let f = sum.failed.iter().find(|f| f.starts_with("Marine_Customary_Restrictions")).expect("customary failed");
         assert!(f.contains("taiapure") && f.contains("came back empty") && f.contains("earlier download is still used"), "{f}");
         assert_eq!(std::fs::read(dir.join("mpi/customary.json")).unwrap(), before);

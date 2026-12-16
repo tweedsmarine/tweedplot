@@ -64,7 +64,7 @@ export function setupData(map, { toast, reloadTiles } = {}) {
     // the newest download's day, and any set left from an earlier one (its update failed)
     const days = mpi.files.filter((f) => f.fetched).map((f) => ({ name: f.name, day: isoDay(new Date(f.fetched)) }));
     const newest = days.map((d) => d.day).sort().at(-1);
-    const setName = { regs: "regulations", customary: "customary", voluntary: "voluntary closures", areas_fma: "FMAs", areas_stat: "statistical areas" };
+    const setName = { regs: "regulations", customary: "customary", voluntary: "voluntary closures", areas_fma: "FMAs", areas_stat: "statistical areas", reserves: "marine reserves", farms: "marine farms" };
     const older = days.filter((d) => d.day !== newest).map((d) => `${setName[d.name] || d.name} ${d.day}`);
     const when = newest && `${newest}${older.length ? `; older: ${older.join(", ")}` : ""}`;
     dot("data-mpi-dot", mpi.pieces > 0 ? "ok" : mpi.files.length ? "part" : "");
@@ -247,7 +247,7 @@ export function setupData(map, { toast, reloadTiles } = {}) {
       const r = await invoke("data_boundaries");
       // name each missing file and why (the full addresses go to the console)
       const missing = r.failed.map((f) => f.replace(/ from \S+/g, "")).join("; ");
-      say(`Maritime boundaries up to date (${r.files} of ${r.files + r.failed.length} files${r.failed.length ? `; not available: ${missing}` : ""}).`, r.failed.length ? "warn" : "good");
+      say(`Maritime boundaries up to date (${r.files} of ${r.files + r.failed.length} files${r.via ? `, from ${r.via}` : ""}${r.failed.length ? `; not available: ${missing}` : ""}).`, r.failed.length ? "warn" : "good");
       if (r.failed.length) console.warn("maritime boundaries:", r.failed);
     } catch (e) {
       say(String(e) === "cancelled" ? "Download cancelled." : `Download failed: ${e}`, String(e) === "cancelled" ? "warn" : "bad");
@@ -261,8 +261,9 @@ export function setupData(map, { toast, reloadTiles } = {}) {
     try {
       const r = await invoke("data_mpi");
       const failed = r.failed.length ? `; not updated: ${r.failed.join("; ")}` : "";
-      const notes = r.notes?.length ? `; check: ${r.notes.join("; ")}` : "";
-      say(`Fishing rules downloaded: ${r.features} areas${failed}${notes}. Preparing them…`, r.failed.length || r.notes?.length ? "warn" : "good");
+      // from TweedsMarine data, its notes say what changed (e.g. new temporary closures)
+      const notes = r.notes?.length ? `; ${r.via ? "changes" : "check"}: ${r.notes.join("; ")}` : "";
+      say(`Fishing rules downloaded${r.via ? ` from ${r.via}` : ""}: ${r.features} areas${failed}${notes}. Preparing them…`, r.failed.length || r.notes?.length ? "warn" : "good");
       // the charts reopen with the rules built into them: say so when they're ready
       const ready = (e) => {
         if (e.detail?.ready === false) return;

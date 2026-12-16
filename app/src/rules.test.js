@@ -55,6 +55,18 @@ test("a restriction on a method isn't a closure", () => {
   assert.equal(closedFor({ bt: 1, prohib: 1 }, ["sn"]), false);
 });
 
+const MORE = [
+  { name: "doc reserve", src: 4, prohib: 1, allp: 1 },
+  { name: "mussel farm", src: 5 },
+];
+
+test("DOC marine reserves are closed to every boat; marine farms show whatever the gear", () => {
+  const n = (s) => MORE.filter((r) => applies(r, s, 14)).map((r) => r.name);
+  assert.deepEqual(n({ cust: true, vol: false, mine: true, gear: ["sn"] }), ["doc reserve", "mussel farm"]);
+  assert.deepEqual(n({ cust: true, vol: false, mine: false, gear: [], res: false }), ["mussel farm"]);
+  assert.deepEqual(n({ cust: true, vol: false, mine: false, gear: [], farms: false }), ["doc reserve"]);
+});
+
 test("the map filter agrees with applies() for every gear, length and source choice", () => {
   const lengths = [0, 12, 46, 50];
   for (const g of [[], ...GEAR.map(([k]) => [k]), ["bt", "sn"]])
@@ -62,10 +74,11 @@ test("the map filter agrees with applies() for every gear, length and source cho
       for (const cust of [true, false])
         for (const vol of [true, false])
           for (const mine of [true, false])
-          for (const restr of [true, false]) {
-            const s = { cust, vol, mine, gear: g, restr };
+          for (const restr of [true, false])
+          for (const [res, farms] of [[undefined, undefined], [false, true], [true, false]]) {
+            const s = { cust, vol, mine, gear: g, restr, res, farms };
             const f = ruleFilter(s, len);
-            for (const r of RULES) {
+            for (const r of [...RULES, ...MORE]) {
               // tiles carry only the non-zero flags
               assert.equal(evalExpr(f, r), applies(r, s, len), `${r.name} ${JSON.stringify(s)} ${len}`);
             }

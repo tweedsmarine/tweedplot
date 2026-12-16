@@ -25,7 +25,7 @@ const KINDS = {
   other: ["Maritime boundary", "#7b3fa0", [4, 4]],
 };
 
-const DEFAULTS = { bounds: true, rules: true, areas: false, cust: true, vol: false, mine: false, restr: false, gear: [], alarm: false, ahead: 10 };
+const DEFAULTS = { bounds: true, rules: true, areas: false, cust: true, vol: false, res: true, farms: true, mine: false, restr: false, gear: [], alarm: false, ahead: 10 };
 
 /** Where a boat gets to in `min` minutes at `sog` kn on `cog` °T (flat-earth, short range). */
 function ahead(pos, cog, sog, min) {
@@ -41,10 +41,10 @@ export function setupMarine(map, { getBoat = () => ({}), getLength = () => 0, al
 
   // ---------- layers ----------------------------------------------------------------
   const src = { source: "chart" };
-  // closed (to all, or the boat's methods) red, else by source: customary purple,
-  // voluntary grey, restriction orange
-  const colourFor = (gear) => ["case", closedExpr(gear), "#d62728", ["==", ["coalesce", ["get", "src"], 1], 2], "#8e44ad",
-    ["==", ["coalesce", ["get", "src"], 1], 3], "#6c7a89", "#e67e22"];
+  // marine farms teal; closed (to all, or the boat's methods) red, else by source:
+  // customary purple, voluntary grey, restriction orange
+  const colourFor = (gear) => ["case", ["==", ["coalesce", ["get", "src"], 1], 5], "#138d75", closedExpr(gear), "#d62728",
+    ["==", ["coalesce", ["get", "src"], 1], 2], "#8e44ad", ["==", ["coalesce", ["get", "src"], 1], 3], "#6c7a89", "#e67e22"];
   const ruleColour = colourFor([]);
   const below = map.getLayer("land-world") ? "land-world" : undefined; // under the land: MPI areas run inland
   const above = map.getLayer("soundg") ? "soundg" : undefined;
@@ -90,6 +90,8 @@ export function setupMarine(map, { getBoat = () => ({}), getLength = () => 0, al
     $("mar-fareas").checked = s.areas;
     $("mar-cust").checked = s.cust;
     $("mar-vol").checked = s.vol;
+    $("mar-res").checked = s.res !== false;
+    $("mar-farms").checked = s.farms !== false;
     $("mar-mine").checked = s.mine;
     $("mar-restr").checked = s.restr;
     $("mar-alarm").checked = s.alarm;
@@ -115,7 +117,7 @@ export function setupMarine(map, { getBoat = () => ({}), getLength = () => 0, al
     if (s.gear.length) s.mine = true;
     save(); apply(); check();
   };
-  for (const [id, key] of [["mar-bounds", "bounds"], ["mar-rules", "rules"], ["mar-fareas", "areas"], ["mar-cust", "cust"], ["mar-vol", "vol"], ["mar-mine", "mine"], ["mar-restr", "restr"], ["mar-alarm", "alarm"]]) {
+  for (const [id, key] of [["mar-bounds", "bounds"], ["mar-rules", "rules"], ["mar-fareas", "areas"], ["mar-cust", "cust"], ["mar-vol", "vol"], ["mar-res", "res"], ["mar-farms", "farms"], ["mar-mine", "mine"], ["mar-restr", "restr"], ["mar-alarm", "alarm"]]) {
     $(id).onchange = (e) => { s[key] = e.target.checked; save(); apply(); check(); };
   }
   $("mar-ahead").onchange = (e) => { s.ahead = +e.target.value || 10; save(); check(); };
@@ -142,10 +144,18 @@ export function setupMarine(map, { getBoat = () => ({}), getLength = () => 0, al
   function ruleHtml(hit, inf) {
     const f = flagsOf(hit), a = inf?.attrs || {};
     const shut = closedFor(f, s.mine ? s.gear : []);
-    const kind = f.src === 2 ? "Customary area" : f.src === 3 ? "Voluntary closure" : shut ? "Closed" : "Restriction";
+    const kind = f.src === 4 ? "Marine reserve" : f.src === 5 ? "Marine farm" : f.src === 2 ? "Customary area" : f.src === 3 ? "Voluntary closure" : shut ? "Closed" : "Restriction";
     const gear = f.allp ? "All commercial fishing prohibited" : [gearNames(f, 1).length ? `Prohibited: ${gearNames(f, 1).join(", ")}` : "", gearNames(f, 2).length ? `Restricted: ${gearNames(f, 2).join(", ")}` : ""].filter(Boolean).join(". ");
     const season = f.seas ? [field(a, "SeasonStart"), field(a, "SeasonEnd")].filter(Boolean).join(" to ") || "seasonal" : null;
-    const rows = [
+    // DOC's and MPI's farm layers have their own fields: shown as they come
+    const SKIP = /^(objectid|fid|globalid|shape|shape__|st_area|st_length|esri)/i;
+    const own = f.src === 4 || f.src === 5
+      ? Object.entries(a).filter(([k, v]) => v != null && v !== "" && !SKIP.test(k) && !/^name$/i.test(k)).slice(0, 10).map(([k, v]) => [k.replace(/_/g, " "), String(v)])
+      : [];
+    const rows = f.src === 4 || f.src === 5 ? [
+      ["What", f.src === 4 ? "No fishing or taking of any marine life (Marine Reserves Act 1971)" : "Marine farm structures: keep clear, no trawling, netting or anchoring through them"],
+      ...own,
+    ] : [
       ["What", field(a, "ShortDescription") || field(a, "Rule_")],
       ["Methods", gear || null],
       ["Species", field(a, "SpeciesCode")],
@@ -157,9 +167,10 @@ export function setupMarine(map, { getBoat = () => ({}), getLength = () => 0, al
       ["Responsible", field(a, "ResponsibleOrg")],
       ["Temporary", f.tmp ? "Yes (check it is still in force)" : null],
     ].filter(([, v]) => v);
+    if (f.src === 4 || f.src === 5) rows.push(["Source", f.src === 4 ? "Department of Conservation" : "Ministry for Primary Industries"]);
     const url = [field(a, "RegulationURL"), field(a, "SourceURL"), field(a, "MetadataURL")].find((u) => typeof u === "string" && /^https?:/.test(u.trim()));
     const legal = field(a, "LegalDescription");
-    return `<h4><span class="mar-tag ${shut ? "p" : f.src === 2 ? "c" : f.src === 3 ? "v" : "r"}">${kind}</span> ${esc(field(a, "Name") || field(a, "Location") || "Fishing rule")}</h4>
+    return `<h4><span class="mar-tag ${f.src === 5 ? "f" : shut ? "p" : f.src === 2 ? "c" : f.src === 3 ? "v" : "r"}">${kind}</span> ${esc(field(a, "Name") || field(a, "Location") || field(a, "Client_name") || (f.src === 5 ? "Marine farm" : "Fishing rule"))}</h4>
       <table>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("")}</table>
       ${legal ? `<details><summary>Legal description</summary><p>${esc(legal)}</p></details>` : ""}
       ${url ? `<button class="mar-link" data-url="${esc(url)}">Open the regulation</button>` : ""}`;

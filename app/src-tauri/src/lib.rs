@@ -1420,14 +1420,30 @@ async fn data_boundaries(app: tauri::AppHandle) -> Result<serde_json::Value, Str
                 serde_json::json!({ "stage": format!("Maritime boundaries (LINZ): file {} of {total}", (done + 1).min(total)), "done": 0, "total": 0 }),
             );
         };
-        gribdl::marine::boundaries(&dir, &progress, &DATA_CANCEL).map_err(|e| e.to_string())
+        // TweedsMarine data keeps a copy for everyone (LINZ's site refuses quick runs of
+        // downloads); LINZ itself when it can't be reached
+        let mirror = crate::tweeds_cmd::from_mirror(
+            "boundaries",
+            &dir.join("boundaries"),
+            &|n: &str| n.to_ascii_lowercase().ends_with(".zip"),
+            &|done, total| progress(done as u64, total as u64),
+            &DATA_CANCEL,
+        );
+        match mirror {
+            Ok(m) => Ok((m.fetched + m.kept, Vec::new(), Some("TweedsMarine data"))),
+            Err(e) if e == "cancelled" => Err(e),
+            Err(e) => {
+                eprintln!("boundaries: TweedsMarine data mirror: {e}; trying LINZ");
+                gribdl::marine::boundaries(&dir, &progress, &DATA_CANCEL).map(|(g, f)| (g, f, Some("LINZ"))).map_err(|e| e.to_string())
+            }
+        }
     })
     .await
     .map_err(|e| e.to_string());
     DATA_BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
-    let (got, failed) = r??;
+    let (got, failed, via) = r??;
     open_charts(app);
-    Ok(serde_json::json!({ "files": got, "failed": failed }))
+    Ok(serde_json::json!({ "files": got, "failed": failed, "via": via }))
 }
 
 /// Download MPI's fishing rules (commercial fishing regulations, customary areas,
@@ -1442,7 +1458,26 @@ async fn data_mpi(app: tauri::AppHandle) -> Result<gribdl::marine::MpiSummary, S
             let name = stage.trim_start_matches("MARINE_").replace('_', " ");
             let _ = h.emit("data-progress", serde_json::json!({ "stage": format!("Fishing rules (MPI): {name}, layer {} of {total}", (done + 1).min(total.max(1))), "done": 0, "total": 0 }));
         };
-        gribdl::marine::mpi(&dir, &progress, &DATA_CANCEL).map_err(|e| e.to_string())
+        // TweedsMarine data refreshes these daily for everyone; MPI and DOC direct when it can't be reached
+        let mirror = crate::tweeds_cmd::from_mirror(
+            "mpi",
+            &dir.join("mpi"),
+            &|n: &str| n.ends_with(".json"),
+            &|done, total| progress("TweedsMarine data", done as u64, total as u64),
+            &DATA_CANCEL,
+        );
+        match mirror {
+            Ok(m) => {
+                let files: Vec<String> =
+                    std::fs::read_dir(dir.join("mpi")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).map(|p| p.to_string_lossy().into_owned()).collect();
+                Ok(gribdl::marine::MpiSummary { features: gribdl::marine::saved_features(&dir), files, failed: Vec::new(), notes: m.notes, via: Some("TweedsMarine data".into()) })
+            }
+            Err(e) if e == "cancelled" => Err(e),
+            Err(e) => {
+                eprintln!("fishing rules: TweedsMarine data mirror: {e}; trying MPI and DOC");
+                gribdl::marine::mpi(&dir, &progress, &DATA_CANCEL).map_err(|e| e.to_string())
+            }
+        }
     })
     .await
     .map_err(|e| e.to_string());

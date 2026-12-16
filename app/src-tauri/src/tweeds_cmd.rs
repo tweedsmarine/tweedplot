@@ -22,7 +22,14 @@ pub(crate) fn client(app: &tauri::AppHandle) -> Result<tweedsdata::Client, Strin
 #[tauri::command]
 pub(crate) fn tweeds_subscription_models() -> serde_json::Value {
     let models: Vec<gribdl::Model> = gribdl::Model::all().into_iter().filter(|m| m.subscription()).collect();
-    serde_json::json!({ "models": models, "hycom_free_params": ["sst"], "server": tweedsdata::server_url() })
+    // the free models the server cuts for anyone (HYCOM: its surface temperature only)
+    let served_free: Vec<gribdl::Model> = gribdl::Model::all()
+        .into_iter()
+        .filter(|&m| {
+            gribdl::Request { model: m, area: [170.0, -45.0, 175.0, -40.0], params: vec!["sst".into()], hours: 24, every: 3, depth: 0.0 }.served_free()
+        })
+        .collect();
+    serde_json::json!({ "models": models, "served_free": served_free, "hycom_free_params": ["sst"], "server": tweedsdata::server_url() })
 }
 
 /// What's known without asking the server: activated or not, and its last answer.
@@ -127,4 +134,61 @@ pub(crate) fn download(app: &tauri::AppHandle, req: &gribdl::Request, dir: &std:
     };
     let got = c.download(req, dir, &progress, &grib_cmd::DL_CANCEL)?;
     Ok(serde_json::json!({ "path": got.path, "run": got.run, "name": got.name, "note": got.note, "via": "tweedsmarine" }))
+}
+
+/// A free download cut by TweedsMarine data (no account; see `gribdl::Request::served_free`).
+/// An error means the caller fetches it direct instead.
+pub(crate) fn download_free(app: &tauri::AppHandle, req: &gribdl::Request, dir: &std::path::Path) -> Result<serde_json::Value, String> {
+    let c = client(app)?;
+    let progress = |stage: &str, done: usize, total: usize, bytes: u64| {
+        let _ = app.emit("gribdl-progress", serde_json::json!({ "stage": stage, "done": done, "total": total, "bytes": bytes }));
+    };
+    let got = c.download_free(req, dir, &progress, &grib_cmd::DL_CANCEL)?;
+    Ok(serde_json::json!({ "path": got.path, "run": got.run, "name": got.name, "note": got.note, "via": "tweedsmarine" }))
+}
+
+/// One set of the server's NZ data into `local` (see `tweedsdata::Client::nz_sync`).
+pub(crate) fn from_mirror(
+    set: &str,
+    local: &std::path::Path,
+    want: &dyn Fn(&str) -> bool,
+    progress: &dyn Fn(usize, usize),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<tweedsdata::NzSync, String> {
+    // the key folder isn't needed for these (no account): any folder will do
+    let c = tweedsdata::Client::new(&std::env::temp_dir().join("tweedplot-nzdata"), env!("CARGO_PKG_VERSION"))?;
+    c.nz_sync(set, local, want, progress, cancel)
+}
+
+/// LINZ's publications from the server's mirror into `d` (the almanac only with `almanac`,
+/// else one already here of the same edition is kept). Its index.json comes last, so a
+/// broken download never leaves an index naming files that aren't there.
+pub(crate) fn from_mirror_publications(d: &std::path::Path, almanac: bool) -> Result<(), String> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let keep_almanac = gribdl::linzpubs::read_index(d).and_then(|i| i.almanac);
+    let fresh = d.join(".mirror");
+    let _ = std::fs::remove_dir_all(&fresh);
+    // what's here already (only the changed files come down)
+    std::fs::create_dir_all(&fresh).map_err(|e| e.to_string())?;
+    for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        if e.path().is_file() {
+            let _ = std::fs::copy(e.path(), fresh.join(e.file_name()));
+        }
+    }
+    let want = |n: &str| almanac || !n.contains("almanac") || keep_almanac.as_deref() == Some(n);
+    let r = from_mirror("publications", &fresh, &want, &|_, _| {}, &cancel);
+    if let Err(e) = r {
+        let _ = std::fs::remove_dir_all(&fresh);
+        return Err(e);
+    }
+    let idx = gribdl::linzpubs::read_index(&fresh).ok_or("the mirror's index.json is missing")?;
+    // without the almanac asked for, the index names it only if one of its edition is here
+    if let Some(a) = idx.almanac.as_deref() {
+        if !fresh.join(a).is_file() {
+            let mut idx = idx.clone();
+            idx.almanac = None;
+            std::fs::write(fresh.join("index.json"), serde_json::to_vec_pretty(&idx).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        }
+    }
+    gribdl::linzpubs::swap_in(&fresh, d)
 }

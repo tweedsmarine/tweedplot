@@ -293,6 +293,159 @@ fn fetch_area(area: [f64; 4], mut get: impl FnMut([f64; 4]) -> Result<Vec<u8>>, 
     Ok(fields)
 }
 
+// ---------------------------------------------------------------- shared tiles
+
+/// The tile cache (`RACENAV_OCEAN_TILES`, the TweedsMarine data server only). With it, an
+/// area is fetched as fixed tiles of a few degrees, each kept for 3 hours, so what one
+/// request fetched serves every later one that overlaps it, and a source that is down is
+/// covered by tiles up to two days old. TweedPlot itself fetches each area in one go.
+fn tile_cache() -> Option<crate::diskcache::Cache> {
+    crate::diskcache::Cache::from_env("RACENAV_OCEAN_TILES", 10.0)
+}
+
+const TILE_FRESH: std::time::Duration = std::time::Duration::from_secs(3 * 3600);
+const TILE_STALE: std::time::Duration = std::time::Duration::from_secs(2 * 86_400);
+/// More tiles than this and the area is fetched in one go instead.
+const MAX_TILES: usize = 64;
+
+/// The `deg`-degree tiles covering an area, as parts within -180..180 (whole tiles on a
+/// fixed grid, so that every request uses the same ones).
+pub fn tiles_for(area: [f64; 4], deg: f64) -> Vec<[f64; 4]> {
+    let [w, s, _, n] = area;
+    let wid = width(area);
+    if !(deg > 0.0) || wid >= 359.0 || !(n > s) {
+        return Vec::new();
+    }
+    let e = w + wid;
+    let (x0, x1) = ((w / deg + 1e-9).floor() as i64, (e / deg - 1e-9).ceil() as i64);
+    let (y0, y1) = ((s / deg + 1e-9).floor() as i64, (n / deg - 1e-9).ceil() as i64);
+    let mut out = Vec::new();
+    for ty in y0..y1 {
+        for tx in x0..x1 {
+            let a = (tx as f64 * deg + 180.0).rem_euclid(360.0) - 180.0;
+            out.push([a, (ty as f64 * deg).max(-90.0), a + deg, ((ty + 1) as f64 * deg).min(90.0)]);
+        }
+    }
+    out
+}
+
+/// The tiles' fields put together over `area`: one grid on the sources' own points, running
+/// on past 180° when the area crosses it. Only the times (and levels) every tile has are
+/// kept, so tiles fetched either side of a new day never give a part-filled field.
+pub fn mosaic(tiles: Vec<Vec<Field>>, area: [f64; 4]) -> Result<Vec<Field>> {
+    let tiles: Vec<Vec<Field>> = tiles.into_iter().filter(|t| !t.is_empty()).collect();
+    let proto = tiles.first().and_then(|t| t.first()).cloned().ok_or_else(|| Error::Bad("no fields in the tiles".into()))?;
+    let (dlon, dlat) = (proto.grid.dlon, proto.grid.dlat);
+    if !(dlon > 0.0 && dlat > 0.0) {
+        return Err(Error::Bad("a tile came back without a grid".into()));
+    }
+    for t in &tiles {
+        for f in t {
+            if (f.grid.dlon - dlon).abs() > dlon * 0.01 || (f.grid.dlat - dlat).abs() > dlat * 0.01 {
+                return Err(Error::Bad("the tiles came back on different grids".into()));
+            }
+        }
+    }
+    let [w, s, _, n] = area;
+    let e = w + width(area);
+    // a longitude on the area's side of the world: w - half a step .. +360
+    let tol = dlon * 0.5;
+    let un = |lon: f64| (w - tol) + (lon - (w - tol)).rem_euclid(360.0);
+    let x_ref = un(proto.grid.lon0);
+    let i0 = ((w - x_ref) / dlon - 1e-6).ceil();
+    let lon0 = x_ref + i0 * dlon;
+    let ni = ((e - lon0) / dlon + 1e-6).floor() as i64 + 1;
+    let j0 = ((s - proto.grid.lat0) / dlat - 1e-6).ceil();
+    let lat0 = proto.grid.lat0 + j0 * dlat;
+    let nj = ((n - lat0) / dlat + 1e-6).floor() as i64 + 1;
+    if ni <= 0 || nj <= 0 {
+        return Err(Error::Bad("the area holds no grid points".into()));
+    }
+    let (ni, nj) = (ni as usize, nj as usize);
+    let key = |f: &Field| (f.param, f.surface_value.to_bits(), f.valid_time, f.member);
+    // the fields every tile has
+    let mut keys: Vec<_> = tiles[0].iter().map(key).collect();
+    keys.sort();
+    keys.dedup();
+    keys.retain(|k| tiles.iter().all(|t| t.iter().any(|f| key(f) == *k)));
+    if keys.is_empty() {
+        return Err(Error::Bad("the tiles have no time in common".into()));
+    }
+    let grid = Grid::regular(ni, nj, lat0, nav_core::wrap_lon(lon0), dlat, dlon);
+    let mut out = Vec::with_capacity(keys.len());
+    for k in keys {
+        let mut values = vec![f32::NAN; ni * nj];
+        let mut first: Option<&Field> = None;
+        for f in tiles.iter().flat_map(|t| t.iter()).filter(|f| key(f) == k) {
+            first.get_or_insert(f);
+            let g = f.grid;
+            for j in 0..g.nj {
+                let oj = ((g.lat0 + j as f64 * g.dlat - lat0) / dlat).round();
+                if oj < 0.0 || oj >= nj as f64 {
+                    continue;
+                }
+                let row = oj as usize * ni;
+                for i in 0..g.ni {
+                    let oi = ((un(g.lon0 + i as f64 * g.dlon) - lon0) / dlon).round();
+                    if oi < 0.0 || oi >= ni as f64 {
+                        continue;
+                    }
+                    let v = f.values[j * g.ni + i];
+                    let o = &mut values[row + oi as usize];
+                    if !v.is_nan() || o.is_nan() {
+                        *o = v;
+                    }
+                }
+            }
+        }
+        if let Some(f) = first {
+            out.push(Field { grid, values, ..f.clone() });
+        }
+    }
+    out.sort_by_key(|f| (f.param, f.valid_time));
+    Ok(out)
+}
+
+/// [`fetch_area`], through the shared tile cache when there is one and the source is read at
+/// full resolution (`k` 1). `tag` names everything in the request besides its area (dataset,
+/// days, variables, file), so equal requests share tiles; `deg` is the tile size. A tag that
+/// names one file (ACSPO, Himawari) never changes, so its tiles stay fresh for two days; the
+/// others ("the last N days") for three hours.
+fn fetch_area_shared(
+    area: [f64; 4],
+    k: usize,
+    deg: f64,
+    tag: &str,
+    mut get: impl FnMut([f64; 4]) -> Result<Vec<u8>>,
+    parse: impl Fn(&[u8]) -> Result<Vec<Field>>,
+) -> Result<Vec<Field>> {
+    let tiles = tiles_for(area, deg);
+    let cache = match tile_cache() {
+        Some(c) if k == 1 && !tiles.is_empty() && tiles.len() <= MAX_TILES => c,
+        _ => return fetch_area(area, get, parse),
+    };
+    let mut got = Vec::with_capacity(tiles.len());
+    for t in &tiles {
+        let key = format!("{tag}|{:.3},{:.3},{:.3},{:.3}", t[0], t[1], t[2], t[3]);
+        let fresh = if tag.starts_with("acspo|") || tag.starts_with("him|") { TILE_STALE } else { TILE_FRESH };
+        let b = cache.through(&key, Some(fresh), TILE_STALE, || get(*t))?;
+        got.push(parse(&b)?);
+    }
+    let fields: Vec<Field> = mosaic(got, area)?.into_iter().filter(|f| f.values.iter().any(|v| !v.is_nan())).collect();
+    if fields.is_empty() {
+        return Err(Error::Bad("no sea values in the area (all land, or all cloud?)".into()));
+    }
+    Ok(fields)
+}
+
+/// A catalogue page through the tile cache (fresh for an hour), else fetched.
+fn catalogue(c: &reqwest::blocking::Client, url: &str, cancel: &AtomicBool) -> Result<Vec<u8>> {
+    match tile_cache() {
+        Some(cache) => cache.through(url, Some(std::time::Duration::from_secs(3600)), TILE_STALE, || get_retry(c, url, cancel)),
+        None => get_retry(c, url, cancel),
+    }
+}
+
 /// Join fields from east of the date line onto the matching fields west of it
 /// (same parameter, level and time): one grid that runs on past 180°. Columns
 /// missing at the join (at most a few) are left empty; a field found in only
@@ -567,8 +720,11 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
             let parts = area_parts(req.area)?.len();
             let (mut done, mut bytes) = (0, 0u64);
             progress(0, parts, 0);
-            let fields = fetch_area(
+            let fields = fetch_area_shared(
                 req.area,
+                k,
+                5.0,
+                &format!("mur|{days}"),
                 |part| {
                     let data = get_retry(&c, &mur_url(part, days, k)?, cancel)?;
                     done += 1;
@@ -621,8 +777,11 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
                 }
                 // the day's last step only (the next day's request starts on the next one)
                 let span = if *len >= 24 { 24 - every.max(&if *ds == "ice" || *ds == "ssh" { 1 } else { 3 }) } else { *len };
-                let got = fetch_area(
+                let got = fetch_area_shared(
                     req.area,
+                    1,
+                    10.0,
+                    &format!("hycom|{ds}|{}|{start}|{span}|{every}|{dep:?}", vars.join(",")),
                     |part| {
                         let data = get_retry(&slow, &hycom_url(ds, vars, part, *start, span, *every, *dep)?, cancel)?;
                         bytes += data.len() as u64;
@@ -652,8 +811,11 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
             let parts = area_parts(req.area)?.len();
             let (mut done, mut bytes) = (0, 0u64);
             progress(0, parts, 0);
-            let fields = fetch_area(
+            let fields = fetch_area_shared(
                 req.area,
+                1,
+                10.0,
+                &format!("chl|{days}"),
                 |part| {
                     let data = get_retry(&c, &chl_url(part, days)?, cancel)?;
                     done += 1;
@@ -677,7 +839,7 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
                 if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                     return Err(Error::Cancelled);
                 }
-                if let Ok(cat) = get_retry(&c, &acspo_catalog_url(day), cancel) {
+                if let Ok(cat) = catalogue(&c, &acspo_catalog_url(day), cancel) {
                     files.extend(acspo_files(&String::from_utf8_lossy(&cat)));
                 }
                 if files.len() >= days {
@@ -697,8 +859,11 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
             let mut fields = Vec::new();
             let mut bytes = 0u64;
             for (i, (_, file)) in files.iter().enumerate() {
-                let got = fetch_area(
+                let got = fetch_area_shared(
                     req.area,
+                    k,
+                    5.0,
+                    &format!("acspo|{file}"),
                     |part| {
                         let data = get_retry(&c, &acspo_url(file, part, k)?, cancel)?;
                         bytes += data.len() as u64;
@@ -728,8 +893,11 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
             // the latitude order isn't published: south to north first, and if the server
             // refuses the range, north to south (then that order for the rest)
             let mut north_first = false;
-            let fields = fetch_area(
+            let fields = fetch_area_shared(
                 req.area,
+                k,
+                10.0,
+                &format!("blended|{days}"),
                 |part| {
                     let data = match get_retry(&c, &blended_url(part, days, k, north_first)?, cancel) {
                         Err(Error::Http(first)) => {
@@ -761,7 +929,7 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
                 if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                     return Err(Error::Cancelled);
                 }
-                if let Ok(cat) = get_retry(&c, &himawari_catalog_url(day), cancel) {
+                if let Ok(cat) = catalogue(&c, &himawari_catalog_url(day), cancel) {
                     files.extend(himawari_files(&String::from_utf8_lossy(&cat)));
                 }
                 day += 86_400;
@@ -780,8 +948,11 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
                 if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                     return Err(Error::Cancelled);
                 }
-                let got = fetch_area(
+                let got = fetch_area_shared(
                     req.area,
+                    stride,
+                    5.0,
+                    &format!("him|{file}"),
                     |part| {
                         let data = get_retry(&c, &himawari_url(file, part, stride)?, cancel)?;
                         bytes += data.len() as u64;
@@ -828,8 +999,11 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
                 // the latitude order isn't the same everywhere: south to north first, and if the
                 // server refuses the range, north to south
                 let mut north_first = false;
-                let got = fetch_area(
+                let got = fetch_area_shared(
                     req.area,
+                    k,
+                    10.0,
+                    &format!("crw|{}|{days}", which.1),
                     |part| {
                         let data = match get_retry(&c, &crw_url(which, part, days, k, north_first)?, cancel) {
                             Err(Error::Http(first)) => {
@@ -882,6 +1056,67 @@ mod tests {
         let d = hycom_url("ts3z", &["water_temp"], [172.0, -42.0, 175.0, -40.0], 0, 24, 6, Some(50.0)).unwrap();
         assert!(d.contains("timeStride=2&vertCoord=50&accept=netcdf"), "{d}");
         assert!(area_ok([170.0, -45.0, 190.0, -30.0]).is_err());
+    }
+
+    fn tile_field(lon0: f64, lat0: f64, n: usize, d: f64, t: i64, f: impl Fn(f64, f64) -> f32) -> Field {
+        let grid = Grid::regular(n, n, lat0, lon0, d, d);
+        let mut values = Vec::new();
+        for j in 0..n {
+            for i in 0..n {
+                values.push(f(nav_core::wrap_lon(lon0 + i as f64 * d), lat0 + j as f64 * d));
+            }
+        }
+        Field {
+            param: Param::SeaTemp,
+            discipline: 10,
+            category: 3,
+            number: 0,
+            surface_type: 1,
+            surface_value: 0.0,
+            centre: 7,
+            ref_time: t,
+            valid_time: t,
+            member: None,
+            grid,
+            values,
+            local: None,
+        }
+    }
+
+    #[test]
+    fn tiles_on_a_fixed_grid() {
+        let t = tiles_for([172.3, -42.4, 178.0, -40.1], 5.0);
+        assert_eq!(t, vec![[170.0, -45.0, 175.0, -40.0], [175.0, -45.0, 180.0, -40.0]]);
+        // across 180° (east given past 180): the east tiles in -180..180
+        let t = tiles_for([178.0, -42.0, 183.0, -41.0], 5.0);
+        assert_eq!(t, vec![[175.0, -45.0, 180.0, -40.0], [-180.0, -45.0, -175.0, -40.0]]);
+        // a tile edge on the area's edge isn't a tile more
+        assert_eq!(tiles_for([170.0, -45.0, 175.0, -40.0], 5.0).len(), 1);
+        assert!(tiles_for([-180.0, -10.0, 180.0, 10.0], 5.0).is_empty(), "whole world: not tiled");
+    }
+
+    #[test]
+    fn tiles_put_together() {
+        // two 5° tiles at 0.5° (11 points each way, sharing the 180° column), across 180°
+        let sst = |lon: f64, lat: f64| (lon.rem_euclid(360.0) + lat) as f32;
+        let west = tile_field(175.0, -45.0, 11, 0.5, 100, sst);
+        let east = tile_field(-180.0, -45.0, 11, 0.5, 100, sst);
+        let east_new_day = tile_field(-180.0, -45.0, 11, 0.5, 200, sst);
+        let out = mosaic(vec![vec![west.clone()], vec![east, east_new_day]], [178.0, -43.0, 182.0, -41.0]).unwrap();
+        assert_eq!(out.len(), 1, "only the time both tiles have");
+        let g = out[0].grid;
+        assert_eq!((g.ni, g.nj), (9, 5));
+        assert!((g.lon0 - 178.0).abs() < 1e-9 && (g.lat0 + 43.0).abs() < 1e-9);
+        // values in place on both sides of 180°
+        for (i, lon) in [(0usize, 178.0f64), (4, 180.0), (8, 182.0)] {
+            assert_eq!(out[0].values[2 * 9 + i], sst(lon, -42.0), "lon {lon}");
+        }
+        // NaN in one tile, a value in the other: the value wins
+        let mut west2 = west.clone();
+        west2.values.iter_mut().for_each(|v| *v = f32::NAN);
+        let full = tile_field(170.0, -45.0, 11, 0.5, 100, |_, _| 1.0);
+        let out = mosaic(vec![vec![west2], vec![full]], [175.0, -45.0, 175.0 + 1e-9, -44.0]).unwrap();
+        assert_eq!(out[0].values[0], 1.0);
     }
 
     #[test]

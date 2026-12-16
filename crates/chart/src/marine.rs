@@ -311,7 +311,9 @@ pub fn rule_cols() -> &'static [&'static str] {
 }
 
 /// Where a rule came from: the `src` column.
-pub const SOURCES: &[(&str, u8)] = &[("regs", 1), ("customary", 2), ("voluntary", 3)];
+/// 4: DOC marine reserves (closed to all fishing); 5: MPI marine farms (structures; drawn
+/// apart, not as closures).
+pub const SOURCES: &[(&str, u8)] = &[("regs", 1), ("customary", 2), ("voluntary", 3), ("reserves", 4), ("farms", 5)];
 
 fn truthy(v: Option<&Value>) -> bool {
     match v {
@@ -524,8 +526,10 @@ fn build_rules(jsons: &[PathBuf], out: &Path) -> Result<(), ChartError> {
                         let props = f["properties"].as_object().cloned().unwrap_or_default();
                         // commercial fishing isn't allowed in a mātaitai
                         let mataitai = src == 2 && (lname.to_lowercase().contains("taitai") || text(&props, "Name").to_lowercase().contains("taitai"));
+                        // no fishing of any kind in a marine reserve
+                        let closed = mataitai || src == 4;
                         rules.push(Rule {
-                            flags: rule_flags(src, &props, mataitai, false),
+                            flags: rule_flags(src, &props, closed, false),
                             polys: geojson_polygons(&f["geometry"]),
                             lines: geojson_lines(&f["geometry"]),
                             attrs: props,
@@ -845,6 +849,14 @@ mod tests {
             {"type": "Feature", "geometry": square(173.2, -41.2, 0.05), "properties": {"Name": "Delaware Bay mātaitai"}}
         ]}}]});
         std::fs::write(dir.join("mpi/customary.json"), cust.to_string()).unwrap();
+        let res = json!({"key": "reserves", "layers": [{"id": 0, "name": "DOC marine reserves", "features": {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": square(173.0, -40.9, 0.05), "properties": {"Name": "Tonga Island Marine Reserve", "Legislation": "Marine Reserves Act 1971"}}
+        ]}}]});
+        std::fs::write(dir.join("mpi/reserves.json"), res.to_string()).unwrap();
+        let farms = json!({"key": "farms", "layers": [{"id": 0, "name": "MPI marine farms", "features": {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": square(173.9, -41.1, 0.01), "properties": {"Client_name": "Sounds Mussels Ltd"}}
+        ]}}]});
+        std::fs::write(dir.join("mpi/farms.json"), farms.to_string()).unwrap();
         let out = dir.join(".unzipped");
         let built = ensure_gpkgs(&dir, &out).unwrap();
         assert_eq!(built, vec![out.join(RULES_FILE)]);
@@ -855,6 +867,15 @@ mod tests {
             })
             .unwrap();
         assert_eq!(row, (1, 1, 1, 1, 0));
+        // a marine reserve is closed to everything; a farm is drawn as its own kind, not a closure
+        let q = |like: &str| -> (i64, i64, i64) {
+            c.query_row(&format!("SELECT src, allp, prohib FROM mpi_rules r JOIN mpi_rules_attr a ON a.rid = r.rid WHERE a.attrs LIKE '%{like}%'"), [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap()
+        };
+        assert_eq!(q("Tonga Island"), (4, 1, 1));
+        assert_eq!(q("Sounds Mussels"), (5, 0, 0));
         let layers: String = c.query_row("SELECT layers FROM mpi_rules_attr WHERE attrs LIKE '%Hauraki%'", [], |r| r.get(0)).unwrap();
         assert!(layers.contains("Trawl prohibitions for vessels over 46m"), "{layers}");
         // the Chathams rule east of 180° is stored at 183.5°E
@@ -875,7 +896,7 @@ mod tests {
         assert_eq!((src, prohib), (2, 1));
         // the outlines are there, and a second call doesn't rebuild
         let n: i64 = c.query_row("SELECT count(*) FROM mpi_rules_ln", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 3);
+        assert_eq!(n, 5, "three rules, a reserve and a farm");
         drop(c);
         let t0 = std::fs::metadata(&built[0]).unwrap().modified().unwrap();
         ensure_gpkgs(&dir, &out).unwrap();

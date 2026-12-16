@@ -49,16 +49,37 @@ pub(crate) async fn gribdl_start(app: tauri::AppHandle, req: gribdl::Request) ->
         if req.needs_subscription() && !direct {
             return crate::tweeds_cmd::download(&app, &req, &dir);
         }
+        // free models that would come down as whole global fields: cut to the area by
+        // TweedsMarine data (anyone, a daily limit), else fetched direct as before
+        let mut fallback = None;
+        if req.served_free() && !direct {
+            match crate::tweeds_cmd::download_free(&app, &req, &dir) {
+                Ok(v) => return Ok(v),
+                Err(e) if e == "cancelled" => return Err(e),
+                Err(e) => {
+                    eprintln!("TweedsMarine data free download: {e}; fetching direct");
+                    fallback = Some(format!("TweedsMarine data couldn't cut this one ({e}), so it came direct from the source"));
+                }
+            }
+        }
         let last = *req.model.hours(req.hours, req.every).last().unwrap_or(&0);
         let _ = app.emit("gribdl-progress", serde_json::json!({ "stage": "Finding the latest run", "done": 0, "total": 0, "bytes": 0 }));
         let run = gribdl::latest_run(req.model, last, chrono_now()).map_err(|e| e.to_string())?;
         let label = format!("{} run {}", req.model.info().name, grib::fmt_run(run.t));
-        let progress = |done: usize, total: usize, bytes: u64| {
-            let _ = app.emit("gribdl-progress", serde_json::json!({ "stage": label, "done": done, "total": total, "bytes": bytes }));
+        // the weather and wave passes named, as for TweedsMarine data's downloads
+        let pass: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+        let staged = |done: usize, total: usize, bytes: u64| {
+            let p = pass.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let stage = if p.is_empty() { label.clone() } else { format!("{label} · {p}") };
+            let _ = app.emit("gribdl-progress", serde_json::json!({ "stage": stage, "done": done, "total": total, "bytes": bytes }));
         };
-        let d = gribdl::download_ex(&req, &run, &dir, &progress, &DL_CANCEL).map_err(|e| e.to_string())?;
+        let stage = |p: &str| {
+            *pass.lock().unwrap_or_else(|e| e.into_inner()) = p.to_string();
+            staged(0, 0, 0);
+        };
+        let d = gribdl::download_staged(&req, &run, &dir, &staged, &stage, &DL_CANCEL).map_err(|e| e.to_string())?;
         let via = if direct && req.needs_subscription() { Some("direct (developer)") } else { None };
-        Ok::<_, String>(serde_json::json!({ "path": d.path, "run": run, "name": label, "note": d.note, "via": via }))
+        Ok::<_, String>(serde_json::json!({ "path": d.path, "run": run, "name": label, "note": d.note, "via": via, "fallback": fallback }))
     })
     .await
     .map_err(|e| e.to_string());

@@ -70,6 +70,17 @@ fn global_cache_limit() -> u64 {
 fn global_cache_dir(dir: &Path) -> PathBuf {
     std::env::var_os("RACENAV_ECMWF_CACHE").map(PathBuf::from).unwrap_or_else(|| dir.join(".ecmwf-cache"))
 }
+/// The cache a download uses: the 0.1° models always (beside the downloads unless
+/// `RACENAV_ECMWF_CACHE` is set); the 0.25° models (IFS, AIFS, waves) only when
+/// `RACENAV_ECMWF_CACHE` is set, as on the TweedsMarine data server, which serves them to
+/// everyone cut to their area.
+fn cache_for(model: Model, dir: &Path) -> Option<PathBuf> {
+    if matches!(model, Model::EcmwfIfs0p1 | Model::EcmwfWave0p1) {
+        return Some(global_cache_dir(dir));
+    }
+    std::env::var_os("RACENAV_ECMWF_CACHE").filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
 static CACHE_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -508,14 +519,14 @@ pub struct Warmed {
     pub bytes: u64,
 }
 
-/// Fill the 0.1° global-field cache (`RACENAV_ECMWF_CACHE`) with a run's fields, so later
+/// Fill the global-field cache (`RACENAV_ECMWF_CACHE`) with a run's fields, so later
 /// requests for any area are cut from it in seconds. Fetches only what isn't cached yet;
 /// nothing is decoded. `params` are TweedPlot parameter ids (`wind`, `gust`, `mslp`, `rain`,
 /// `temp`, `current`; `waves`, `period` for the wave model). Steps past the run's length or not
 /// published are skipped; it stops at the first step that fails otherwise.
 pub fn warm(model: Model, run: &Run, params: &[&str], hours: &[u32], progress: Progress, cancel: &AtomicBool) -> Result<Warmed> {
-    if !matches!(model, Model::EcmwfIfs0p1 | Model::EcmwfWave0p1) {
-        return Err(Error::Bad("only the ECMWF 0.1° models are cached".into()));
+    if !model.is_ecmwf() {
+        return Err(Error::Bad("only the ECMWF models are cached".into()));
     }
     let Some(cache_dir) = std::env::var_os("RACENAV_ECMWF_CACHE").map(PathBuf::from) else {
         return Err(Error::Bad("RACENAV_ECMWF_CACHE is not set".into()));
@@ -605,7 +616,7 @@ pub fn download(req: &Request, run: &Run, dir: &Path, progress: Progress, cancel
     let path = dir.join(crate::file_name(req, run, *hours.last().unwrap()));
     let c = client()?;
     let process = process(req.model);
-    let cache_dir = matches!(req.model, Model::EcmwfIfs0p1 | Model::EcmwfWave0p1).then(|| global_cache_dir(dir));
+    let cache_dir = cache_for(req.model, dir);
     let source = AtomicUsize::new(0);
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);

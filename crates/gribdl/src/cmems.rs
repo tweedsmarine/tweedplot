@@ -124,9 +124,39 @@ pub fn resolve(c: &reqwest::blocking::Client, product: &str, dataset: &str, now:
 
 // ---------------------------------------------------------------- HTTP
 
+/// The shared chunk cache (`RACENAV_CMEMS_CACHE`, the TweedsMarine data server only): chunks
+/// fetched for one request serve every later one that touches them. The stores are rewritten
+/// as each day's analysis and forecast come in, so chunks count as fresh for 3 hours and the
+/// catalogue and metadata for 1; older ones are used only when Copernicus can't be reached.
+fn chunk_cache() -> Option<crate::diskcache::Cache> {
+    crate::diskcache::Cache::from_env("RACENAV_CMEMS_CACHE", 20.0)
+}
+
 /// GET with retries: `None` when the object isn't there (403 or 404: the
-/// store keeps no chunk where all is land or empty, and lists nothing).
+/// store keeps no chunk where all is land or empty, and lists nothing). Through the shared
+/// chunk cache when there is one (an absent chunk is kept as a single `N` byte).
 fn get(c: &reqwest::blocking::Client, url: &str, cancel: &AtomicBool) -> Result<Option<Vec<u8>>> {
+    let Some(cache) = chunk_cache() else {
+        return get_direct(c, url, cancel);
+    };
+    let meta = url.ends_with(".json") || url.ends_with(".zmetadata");
+    let fresh = Duration::from_secs(if meta { 3600 } else { 3 * 3600 });
+    let b = cache.through(url, Some(fresh), Duration::from_secs(3 * 86_400), || {
+        get_direct(c, url, cancel).map(|v| match v {
+            Some(mut b) => {
+                b.insert(0, b'D');
+                b
+            }
+            None => vec![b'N'],
+        })
+    })?;
+    Ok(match b.split_first() {
+        Some((b'D', rest)) => Some(rest.to_vec()),
+        _ => None,
+    })
+}
+
+fn get_direct(c: &reqwest::blocking::Client, url: &str, cancel: &AtomicBool) -> Result<Option<Vec<u8>>> {
     let mut wait = 1;
     for attempt in 0..5 {
         if cancel.load(Ordering::Relaxed) {

@@ -9,6 +9,12 @@
 //!   goes to the server instead of the data's source: the server runs the same downloader for
 //!   the area and keeps one small file, which comes down here (resuming after a dropped link)
 //!   into the GRIB folder like any other download.
+//! - **Free downloads cut by the server.** The free models whose direct download is whole
+//!   global fields ([`gribdl::Request::served_free`]) can come from the server too, with no
+//!   account: [`Client::download_free`]. When the server can't (down, or the day's limit
+//!   reached), TweedPlot fetches them direct as before.
+//! - **NZ data.** Maritime boundaries, fishing rules (with marine reserves and farms) and
+//!   LINZ's publications are kept up to date on the server for everyone: [`Client::nz_sync`].
 //! - **No internet unasked.** Nothing here runs except when the user presses a button: the
 //!   account's last answer is kept in `account.json` and shown from there.
 
@@ -48,6 +54,15 @@ pub struct Got {
     pub run: gribdl::Run,
     pub name: String,
     pub note: Option<String>,
+}
+
+/// How a request is made: signed with this PC's key (activating), signed and naming this PC
+/// (the account and its downloads), or open (free downloads and the NZ data).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Auth {
+    Key,
+    Device,
+    Open,
 }
 
 pub struct Client {
@@ -160,21 +175,25 @@ impl Client {
         Ok(base64::engine::general_purpose::STANDARD.encode(self.key()?.verifying_key().to_bytes()))
     }
 
-    /// A signed request. `device`: send this PC's id (not when activating).
-    fn request(&self, method: &str, path: &str, body: Option<&Value>, device: bool, range_from: u64) -> Result<reqwest::blocking::Response, String> {
-        let key = self.key()?;
+    /// A request: signed with this PC's key unless `auth` is [`Auth::Open`] (the free downloads
+    /// and the NZ data, which need no account). [`Auth::Device`] also sends this PC's id.
+    fn request(&self, method: &str, path: &str, body: Option<&Value>, auth: Auth, range_from: u64) -> Result<reqwest::blocking::Response, String> {
         let b = body.map(|v| serde_json::to_vec(v).unwrap_or_default()).unwrap_or_default();
-        let t = now();
-        let nonce = hex(&random(12)?);
-        let sig = base64::engine::general_purpose::STANDARD.encode(key.sign(&message(method, path, t, &nonce, &b)).to_bytes());
         let url = format!("{}{path}", self.base);
         let mut r = match method {
             "GET" => self.http.get(&url),
             "DELETE" => self.http.delete(&url),
             _ => self.http.post(&url),
         };
-        r = r.header("x-tp-time", t.to_string()).header("x-tp-nonce", nonce).header("x-tp-sig", sig).header("x-tp-app", &self.app_version);
-        if device {
+        r = r.header("x-tp-app", &self.app_version);
+        if auth != Auth::Open {
+            let key = self.key()?;
+            let t = now();
+            let nonce = hex(&random(12)?);
+            let sig = base64::engine::general_purpose::STANDARD.encode(key.sign(&message(method, path, t, &nonce, &b)).to_bytes());
+            r = r.header("x-tp-time", t.to_string()).header("x-tp-nonce", nonce).header("x-tp-sig", sig);
+        }
+        if auth == Auth::Device {
             let id = self.saved().device_id.ok_or("This PC isn't activated for TweedsMarine data: Settings › Account.")?;
             r = r.header("x-tp-device", id);
         }
@@ -188,7 +207,11 @@ impl Client {
     }
 
     fn call(&self, method: &str, path: &str, body: Option<&Value>, device: bool) -> Result<Value, String> {
-        let r = self.request(method, path, body, device, 0)?;
+        self.call_as(method, path, body, if device { Auth::Device } else { Auth::Key })
+    }
+
+    fn call_as(&self, method: &str, path: &str, body: Option<&Value>, auth: Auth) -> Result<Value, String> {
+        let r = self.request(method, path, body, auth, 0)?;
         let status = r.status().as_u16();
         let text = r.text().map_err(|e| net_error(&e))?;
         if !(200..300).contains(&status) {
@@ -249,19 +272,35 @@ impl Client {
     /// Run a subscription download on the server and bring its file into `dir`.
     /// `progress(stage, done, total, bytes)`.
     pub fn download(&self, req: &gribdl::Request, dir: &Path, progress: &dyn Fn(&str, usize, usize, u64), cancel: &AtomicBool) -> Result<Got, String> {
+        self.run_job(req, dir, progress, cancel, false)
+    }
+
+    /// A free download ([`gribdl::Request::served_free`]) cut by the server: no account, no
+    /// key, a daily limit per connection. An error means "fetch it direct instead".
+    pub fn download_free(&self, req: &gribdl::Request, dir: &Path, progress: &dyn Fn(&str, usize, usize, u64), cancel: &AtomicBool) -> Result<Got, String> {
+        if !req.served_free() {
+            return Err("TweedsMarine data doesn't serve this download free".into());
+        }
+        self.run_job(req, dir, progress, cancel, true)
+    }
+
+    fn run_job(&self, req: &gribdl::Request, dir: &Path, progress: &dyn Fn(&str, usize, usize, u64), cancel: &AtomicBool, free: bool) -> Result<Got, String> {
+        let (jobs, auth) = if free { ("/v1/free/jobs", Auth::Open) } else { ("/v1/jobs", Auth::Device) };
         let body = serde_json::to_value(req).map_err(|e| e.to_string())?;
         progress("Asking TweedsMarine data", 0, 0, 0);
-        let job = self.call("POST", "/v1/jobs", Some(&body), true)?;
+        let job = self.call_as("POST", jobs, Some(&body), auth)?;
         let id = job["id"].as_str().ok_or("TweedsMarine data sent no job id")?.to_string();
         // wait for the server to fetch and cut the data
         let mut failures = 0;
+        // a free download that waits its turn too long is fetched direct instead
+        let asked = std::time::Instant::now();
         let done = loop {
             if cancel.load(Ordering::Relaxed) {
-                let _ = self.call("DELETE", &format!("/v1/jobs/{id}"), None, true);
+                let _ = self.call_as("DELETE", &format!("{jobs}/{id}"), None, auth);
                 return Err("cancelled".into());
             }
             std::thread::sleep(Duration::from_millis(1500));
-            let v = match self.call("GET", &format!("/v1/jobs/{id}"), None, true) {
+            let v = match self.call_as("GET", &format!("{jobs}/{id}"), None, auth) {
                 Ok(v) => {
                     failures = 0;
                     v
@@ -274,6 +313,10 @@ impl Client {
             };
             let st = &v["status"];
             match st["state"].as_str().unwrap_or("") {
+                "queued" if free && asked.elapsed() > Duration::from_secs(120) => {
+                    let _ = self.call_as("DELETE", &format!("{jobs}/{id}"), None, auth);
+                    return Err("TweedsMarine data is busy with other downloads".into());
+                }
                 "queued" => progress("Waiting its turn on TweedsMarine data", 0, 0, 0),
                 "running" => progress(
                     &format!("TweedsMarine data is preparing {}", st["stage"].as_str().unwrap_or("your file")),
@@ -309,7 +352,7 @@ impl Client {
                 break;
             }
             progress("Downloading from TweedsMarine data", have as usize, size as usize, have);
-            match self.fetch_into(&id, &part, have, size, progress, cancel) {
+            match self.fetch_into(&format!("{jobs}/{id}/file"), auth, &part, have, size, progress, cancel) {
                 Ok(()) => {
                     if size == 0 || std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0) >= size {
                         break;
@@ -332,8 +375,18 @@ impl Client {
         Ok(Got { path: out, run, name, note })
     }
 
-    fn fetch_into(&self, id: &str, part: &Path, from: u64, size: u64, progress: &dyn Fn(&str, usize, usize, u64), cancel: &AtomicBool) -> Result<(), String> {
-        let mut r = self.request("GET", &format!("/v1/jobs/{id}/file"), None, true, from)?;
+    #[allow(clippy::too_many_arguments)]
+    fn fetch_into(
+        &self,
+        path: &str,
+        auth: Auth,
+        part: &Path,
+        from: u64,
+        size: u64,
+        progress: &dyn Fn(&str, usize, usize, u64),
+        cancel: &AtomicBool,
+    ) -> Result<(), String> {
+        let mut r = self.request("GET", path, None, auth, from)?;
         let status = r.status().as_u16();
         if !(200..300).contains(&status) {
             let text = r.text().unwrap_or_default();
@@ -356,6 +409,84 @@ impl Client {
             have += n as u64;
             progress("Downloading from TweedsMarine data", have as usize, size as usize, have);
         }
+    }
+}
+
+/// What [`Client::nz_sync`] did.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct NzSync {
+    /// When the server last refreshed the set (unix seconds).
+    pub updated: i64,
+    /// Files brought down, and files already the same here.
+    pub fetched: usize,
+    pub kept: usize,
+    /// The server's notes on its last refresh (e.g. new temporary closures).
+    pub notes: Vec<String>,
+}
+
+fn sha256_file(p: &Path) -> Option<String> {
+    let b = std::fs::read(p).ok()?;
+    Some(hex(&Sha256::digest(&b)))
+}
+
+impl Client {
+    /// The NZ data the server keeps for everyone (no account): its sets and their files.
+    pub fn nz_index(&self) -> Result<Value, String> {
+        self.call_as("GET", "/v1/nz/index.json", None, Auth::Open)
+    }
+
+    /// Bring one set of the server's NZ data ("boundaries", "mpi", "publications") into
+    /// `local`: only the files that differ (size and SHA-256), each checked whole before it
+    /// replaces the one here. `want(name)` picks the files (e.g. not the 9 MB almanac).
+    pub fn nz_sync(
+        &self,
+        set: &str,
+        local: &Path,
+        want: &dyn Fn(&str) -> bool,
+        progress: &dyn Fn(usize, usize),
+        cancel: &AtomicBool,
+    ) -> Result<NzSync, String> {
+        let idx = self.nz_index()?;
+        let s = &idx["sets"][set];
+        let files: Vec<&Value> = s["files"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+        if files.is_empty() {
+            return Err(format!("TweedsMarine data has no {set} yet"));
+        }
+        std::fs::create_dir_all(local).map_err(|e| e.to_string())?;
+        let mut out = NzSync {
+            updated: s["updated"].as_i64().unwrap_or(0),
+            notes: s["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(str::to_string)).collect(),
+            ..Default::default()
+        };
+        let picked: Vec<&Value> = files.into_iter().filter(|f| f["name"].as_str().is_some_and(want)).collect();
+        for (i, f) in picked.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("cancelled".into());
+            }
+            progress(i, picked.len());
+            let name = f["name"].as_str().unwrap_or("");
+            if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+                continue;
+            }
+            let size = f["size"].as_u64().unwrap_or(0);
+            let sha = f["sha256"].as_str().unwrap_or("");
+            let here = local.join(name);
+            if std::fs::metadata(&here).map(|m| m.len()).ok() == Some(size) && sha256_file(&here).as_deref() == Some(sha) {
+                out.kept += 1;
+                continue;
+            }
+            let part = local.join(format!("{name}.part"));
+            let _ = std::fs::remove_file(&part);
+            self.fetch_into(&format!("/v1/nz/files/{set}/{name}"), Auth::Open, &part, 0, size, &|_, _, _, _| {}, cancel)?;
+            if !sha.is_empty() && sha256_file(&part).as_deref() != Some(sha) {
+                let _ = std::fs::remove_file(&part);
+                return Err(format!("TweedsMarine data: {name} came down damaged; try again"));
+            }
+            std::fs::rename(&part, &here).map_err(|e| e.to_string())?;
+            out.fetched += 1;
+        }
+        progress(picked.len(), picked.len());
+        Ok(out)
     }
 }
 

@@ -108,6 +108,85 @@ fn get(c: &reqwest::blocking::Client, url: &str, range: Option<(u64, Option<u64>
     unreachable!()
 }
 
+/// The shared field cache (`RACENAV_AIGFS_CACHE`, the TweedsMarine data server only): a
+/// step's index and fields, by address and byte range. A run's files never change once
+/// published, so entries stay until the cache is full.
+fn cache() -> Option<crate::diskcache::Cache> {
+    crate::diskcache::Cache::from_env("RACENAV_AIGFS_CACHE", 5.0)
+}
+
+fn range_key(url: &str, range: Option<(u64, Option<u64>)>) -> String {
+    match range {
+        Some((o, Some(n))) => format!("{url}#{o}+{n}"),
+        Some((o, None)) => format!("{url}#{o}-"),
+        None => url.to_string(),
+    }
+}
+
+/// [`get`] through the shared cache when there is one. Returns the bytes and whether they
+/// came from the cache.
+fn get_cached(c: &reqwest::blocking::Client, url: &str, range: Option<(u64, Option<u64>)>, cancel: &AtomicBool) -> Result<(Vec<u8>, bool)> {
+    let Some(cache) = cache() else {
+        return get(c, url, range, cancel).map(|b| (b, false));
+    };
+    let key = range_key(url, range);
+    if let Some(b) = cache.get(&key, None) {
+        return Ok((b, true));
+    }
+    let mut b = get(c, url, range, cancel)?;
+    if let Some((o, Some(n))) = range {
+        if b.len() as u64 > n && b.len() as u64 >= o + n {
+            b = b[o as usize..(o + n) as usize].to_vec(); // the server sent the whole file
+        }
+    }
+    let _ = cache.put(&key, &b);
+    Ok((b, false))
+}
+
+/// What a cache fill did: steps done, fields already there, fields fetched, bytes fetched.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Warmed {
+    pub steps: usize,
+    pub had: usize,
+    pub fetched: usize,
+    pub bytes: u64,
+}
+
+/// Fill the shared cache (`RACENAV_AIGFS_CACHE`) with a run's fields for `params` at `hours`,
+/// so later requests for any area are cut from it. Steps not published yet are skipped (a
+/// later round picks them up).
+pub fn warm(run: &Run, params: &[String], hours: &[u32], progress: Progress, cancel: &AtomicBool) -> Result<Warmed> {
+    if cache().is_none() {
+        return Err(Error::Bad("RACENAV_AIGFS_CACHE is not set".into()));
+    }
+    let c = client()?;
+    let mut w = Warmed::default();
+    progress(0, hours.len(), 0);
+    for &f in hours {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        // a step not out yet is skipped (a later round comes back for it)
+        let index = match get_cached(&c, &url(run, f, true), None, cancel) {
+            Ok((b, _)) => String::from_utf8_lossy(&b).to_string(),
+            Err(Error::Http(e)) if e.starts_with("not on the server yet") => continue,
+            Err(e) => return Err(e),
+        };
+        for r in ranges(&index, params) {
+            let (b, hit) = get_cached(&c, &url(run, f, false), Some(r), cancel)?;
+            if hit {
+                w.had += 1;
+            } else {
+                w.fetched += 1;
+                w.bytes += b.len() as u64;
+            }
+        }
+        w.steps += 1;
+        progress(w.steps, hours.len(), w.bytes);
+    }
+    Ok(w)
+}
+
 /// The newest run whose last wanted step is published.
 pub fn latest_run(last_hour: u32, now: i64) -> Result<Run> {
     let c = client()?;
@@ -126,7 +205,7 @@ pub fn latest_run(last_hour: u32, now: i64) -> Result<Run> {
 
 /// One step: the wanted fields, cut to the area and re-encoded.
 fn step(c: &reqwest::blocking::Client, req: &Request, run: &Run, f: u32, cancel: &AtomicBool) -> Result<(Vec<u8>, u64)> {
-    let index = String::from_utf8_lossy(&get(c, &url(run, f, true), None, cancel)?).to_string();
+    let index = String::from_utf8_lossy(&get_cached(c, &url(run, f, true), None, cancel)?.0).to_string();
     let rs = ranges(&index, &req.params);
     if rs.is_empty() {
         return Err(Error::Bad(format!("step {f} h has none of the fields asked for")));
@@ -134,7 +213,7 @@ fn step(c: &reqwest::blocking::Client, req: &Request, run: &Run, f: u32, cancel:
     let mut out = Vec::new();
     let mut got = 0;
     for r in rs {
-        let mut data = get(c, &url(run, f, false), Some(r), cancel)?;
+        let mut data = get_cached(c, &url(run, f, false), Some(r), cancel)?.0;
         if let Some(n) = r.1 {
             if data.len() as u64 > n && data.len() as u64 >= r.0 + n {
                 data = data[r.0 as usize..(r.0 + n) as usize].to_vec(); // the server sent the whole file

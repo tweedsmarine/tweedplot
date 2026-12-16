@@ -19,10 +19,12 @@ pub mod blosc;
 pub mod cmems;
 pub mod coastal;
 pub mod data;
+pub mod diskcache;
 pub mod ecmwf;
 pub mod eddies;
 pub mod fronts;
 pub mod ice;
+pub mod linzpubs;
 pub mod marine;
 pub mod ocean;
 
@@ -587,6 +589,16 @@ impl Request {
     /// HYCOM with anything beyond its surface temperature.
     pub fn needs_subscription(&self) -> bool {
         self.model.subscription() || (self.model == Model::HycomEspc && self.params.iter().any(|p| p != "sst"))
+    }
+
+    /// Whether the TweedsMarine data server cuts this free download for anyone, with no
+    /// account and a daily limit (decided 17 Dec 2026): the models whose direct download is
+    /// whole global fields (ECMWF IFS 0.25°, AIFS, ECMWF waves 0.25°, AIGFS), and HYCOM's
+    /// surface temperature and Coral Reef Watch (slow servers far from New Zealand). GFS,
+    /// GFS-Wave and sea ice are cut by their own servers and stay direct.
+    pub fn served_free(&self) -> bool {
+        !self.needs_subscription()
+            && matches!(self.model, Model::EcmwfIfs0p25 | Model::EcmwfAifs0p25 | Model::EcmwfWave0p25 | Model::Aigfs0p25 | Model::HycomEspc | Model::CrwMhw)
     }
 }
 

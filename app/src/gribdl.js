@@ -26,6 +26,9 @@ export function setupGribDownload(map, { weather, course, account }) {
   // TweedsMarine data: which downloads come with the subscription (through data.tweedsmarine.nz)
   let SUB = new Set();
   const needsSub = (req) => SUB.has(req.model) || (req.model === "hycom_espc" && req.params.some((p) => p !== "sst"));
+  // free downloads TweedsMarine data cuts for anyone (no account), else fetched direct
+  let FREE = new Set();
+  const servedFree = (req) => FREE.has(req.model) && !needsSub(req);
   const goAccount = () => {
     document.querySelector('#rail button[data-pane="settings"], button[data-pane="settings"]')?.click();
     requestAnimationFrame(() => document.querySelector('.pane[data-pane="settings"] .tabs button[data-tab="account"]')?.click());
@@ -219,6 +222,11 @@ export function setupGribDownload(map, { weather, course, account }) {
           (mur ? ` · the latest ${Number($("dl-days").value)} daily map${Number($("dl-days").value) > 1 ? "s" : ""}` : ` · ${r.steps} times to +${r.last} h`) + res;
         return;
       }
+      if (servedFree(request()) && !him) {
+        $("dl-size").textContent = `File about ${size(r.bytes)}, cut to the area by TweedsMarine data (free, no account)` +
+          (r.download > r.bytes * 2 ? `; if its server can't, about ${size(r.download)} comes direct` : "") + ` · ${r.steps} times to +${r.last} h`;
+        return;
+      }
       $("dl-size").textContent = cm
         ? `File about ${size(r.bytes)}; downloads about ${size(r.download)} · ` + (mur ? `the latest ${Number($("dl-days").value)} daily map${Number($("dl-days").value) > 1 ? "s" : ""}` : `${r.steps} times to +${r.last} h`) +
           (r.download > 100e6 ? " · a big download: a smaller area, a longer step or fewer days cuts it" : "")
@@ -303,6 +311,7 @@ export function setupGribDownload(map, { weather, course, account }) {
       await weather.load(r.path);
       const file = r.path.split(/[\\/]/).pop();
       if (r.via === "direct (developer)") r.note = `Developer switch: fetched direct from the source, not through TweedsMarine data.${r.note ? ` ${r.note}` : ""}`;
+      if (r.fallback) r.note = `${r.fallback}.${r.note ? ` ${r.note}` : ""}`;
       if (r.note) status(`${r.name}: downloaded and loaded (${file}). ${r.note}`, "warn");
       else status(`${r.name}: downloaded and loaded (${file}).`, "good");
       job.done(`${r.name}: downloaded in ${((performance.now() - t0) / 1000).toFixed(0)} s and loaded.`, { details: [r.path, ...(r.note ? [r.note] : [])], keep: !!r.note });
@@ -519,7 +528,9 @@ export function setupGribDownload(map, { weather, course, account }) {
   });
   (async () => {
     models = (await invoke("gribdl_models").catch(() => [])) || [];
-    SUB = new Set((await invoke("tweeds_subscription_models").catch(() => null))?.models ?? []);
+    const tm = await invoke("tweeds_subscription_models").catch(() => null);
+    SUB = new Set(tm?.models ?? []);
+    FREE = new Set(tm?.served_free ?? []);
     const sel = $("dl-model");
     for (const m of models) sel.append(new Option(SUB.has(m.id) ? `${m.name} · subscription` : m.name, m.id));
     if (!models.some((m) => m.id === prefs.model)) prefs.model = models[0]?.id ?? "gfs0p25";

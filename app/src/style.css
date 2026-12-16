@@ -1220,6 +1220,7 @@ html.no-map #zoom-btns { display: none; }
 .mar-tag.p { background: var(--alert-alarm-color); }
 .mar-tag.c { background: var(--base-purple-400); }
 .mar-tag.v { background: var(--normal-hover-background-color); }
+.mar-tag.f { background: #138d75; color: #fff; }
 .mar-link { margin: 0 0 8px; }
 
 /* ---------- floating info boxes (infobox.js) ---------- */
