@@ -132,7 +132,8 @@ pub fn latest_run(model: Model, last_hour: u32, now: i64) -> Result<Run> {
         for s in 0..sources().len() {
             match c.head(url(model, &run, last_hour, "index", s)).send() {
                 Ok(r) if r.status().is_success() => return Ok(run),
-                Ok(_) => break, // not there yet: same answer from the mirror
+                // not there (yet): the other source may have it (the mirror can lag, or lack a resolution)
+                Ok(_) => continue,
                 Err(e) => last_err = Some(e.to_string()),
             }
         }
@@ -459,8 +460,9 @@ fn step(
         match attempt {
             Ok((bytes, total, missing_currents)) => return Ok((bytes, total, missing_currents)),
             Err(Error::Cancelled) => return Err(Error::Cancelled),
-            Err(e @ Error::Http(_)) if !e.to_string().starts_with("not published") => {
-                // try the mirror for this and later steps
+            Err(e @ Error::Http(_)) => {
+                // try the other source for this and later steps (it answers when one is busy,
+                // and a mirror may lag behind or lack a resolution)
                 let _ = source.compare_exchange(s, (s + 1) % n_src, Ordering::Relaxed, Ordering::Relaxed);
                 last = Some(e);
             }
@@ -553,7 +555,7 @@ pub fn warm(model: Model, run: &Run, params: &[&str], hours: &[u32], progress: P
                         Ok((hit, picks.len() - hit, got))
                     })();
                     match attempt {
-                        Err(e @ Error::Http(_)) if !e.to_string().starts_with("not published") => {
+                        Err(e @ Error::Http(_)) => {
                             let _ = source.compare_exchange(s, (s + 1) % n_src, Ordering::Relaxed, Ordering::Relaxed);
                             result = Err(e);
                         }
