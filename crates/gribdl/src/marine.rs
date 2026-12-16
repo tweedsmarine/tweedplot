@@ -373,7 +373,9 @@ pub const MPI_SERVICES: &[MpiService] = &[
 /// - MPI's current marine farms: structures in the water, and no trawling or netting through them.
 pub const EXTRA_LAYERS: &[(&str, &str, &str)] = &[
     ("reserves", "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Marine_Reserves/FeatureServer/0", "DOC marine reserves"),
-    ("farms", "https://maps.mpi.govt.nz/wss/service/arcgis1/guest/MARINE/MARINE_Aquaculture_Marine_Farms/MapServer/0", "MPI marine farms"),
+    // MPI's geospatial portal (maps.mpi.govt.nz no longer answers, 17 Dec 2026); layer 0 is
+    // "Current Marine Farms" (1–2 applications, 3–4 settlement areas)
+    ("farms", "https://geospatial.mpi.govt.nz/portal/rest/services/MARINE/Aquaculture_Marine_Farms/FeatureServer/0", "MPI marine farms"),
 ];
 
 fn extra_url(file: &str, default: &str) -> String {
