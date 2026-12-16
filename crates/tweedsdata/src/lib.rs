@@ -273,7 +273,7 @@ impl Client {
             let st = &v["status"];
             match st["state"].as_str().unwrap_or("") {
                 "queued" => progress("Waiting its turn on TweedsMarine data", 0, 0, 0),
-                "running" => progress(&format!("TweedsMarine data is fetching {}", st["stage"].as_str().unwrap_or("")), st["done"].as_u64().unwrap_or(0) as usize, st["total"].as_u64().unwrap_or(0) as usize, 0),
+                "running" => progress(&format!("TweedsMarine data is preparing {}", st["stage"].as_str().unwrap_or("your file")), st["done"].as_u64().unwrap_or(0) as usize, st["total"].as_u64().unwrap_or(0) as usize, 0),
                 "done" => break st.clone(),
                 "failed" => return Err(format!("TweedsMarine data couldn't get it: {}", st["error"].as_str().unwrap_or("unknown problem"))),
                 "cancelled" => return Err("cancelled".into()),

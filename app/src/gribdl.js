@@ -259,11 +259,15 @@ export function setupGribDownload(map, { weather, course, account }) {
   const prog = $("dl-progress");
   let job = null; // the download's activity card
   listen("gribdl-progress", ({ payload: p }) => {
-    job?.progress(p.stage, p.done, p.total, p.total ? `${p.stage}: ${p.done} of ${p.total} · ${(p.bytes / 1e6).toFixed(1)} MB` : "");
+    // MB only once there is something to count (a server preparing a file reports none)
+    const mb = p.bytes > 0 ? ` · ${(p.bytes / 1e6).toFixed(1)} MB` : "";
+    job?.progress(p.stage, p.done, p.total, p.total ? `${p.stage}: ${p.done} of ${p.total}${mb}` : "");
     prog.hidden = false;
     const pc = p.total ? Math.round((100 * p.done) / p.total) : 2;
     prog.querySelector(".bar").style.width = `${pc}%`;
-    prog.querySelector("span").textContent = p.total ? `${p.stage} · ${p.done}/${p.total} · ${(p.bytes / 1e6).toFixed(1)} MB` : `${p.stage}…`;
+    const line = p.total ? `${p.stage} · ${p.done}/${p.total}${mb}` : `${p.stage}…`;
+    prog.querySelector("span").textContent = line;
+    prog.title = line;
   }).catch(() => {});
   // the request each downloaded file came from, so the same one can be asked for again when a newer run is out
   const REQ_KEY = "racenav.gribdl.requests";
