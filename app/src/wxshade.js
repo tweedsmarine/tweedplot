@@ -9,6 +9,24 @@
 
 const MAX_LAT = 85.0511;
 
+/** True colour: each channel of a packed value (see grib_cmd.rs `true_colour`) is 255·√(π·Rrs / 0.15).
+ *  The display colour from it: π·Rrs over a white point set by `bright` (0–1): white at 17 % of daylight
+ *  (dark, for a bright bloom or silt) down to 2.75 % (light, for faint plumes and clear water), 6.8 % in
+ *  the middle (what the first real scenes, Tasman Bay in December 2026, read best at); lifted by power 0.6
+ *  so dark open ocean still shows its blue. The same on all three channels, so the hue is the water's.
+ *  A table from the packed channel (0–255) to the display one. */
+export function trueColourLut(bright = 0.5) {
+  const b = Number.isFinite(Number(bright)) ? Math.max(0, Math.min(1, Number(bright))) : 0.5;
+  const white = trueColourWhite(b);
+  const lut = new Uint8ClampedArray(256);
+  for (let c = 0; c < 256; c++) lut[c] = Math.round(255 * Math.min(1, (((c / 255) ** 2 * 0.15) / white) ** 0.6));
+  return lut;
+}
+/** The white point (π·Rrs shown as full brightness) for a brightness 0–1. */
+export const trueColourWhite = (b) => 0.167 * 0.165 ** b;
+/** A reflectance (Rrs, sr-1) as a packed channel, as grib_cmd.rs packs it. */
+export const encodeRrs = (x) => Math.round(Math.sqrt(Math.max(0, Math.min(1, (Math.PI * x) / 0.15))) * 255);
+
 /** "#rgb", "#rrggbb", "#rrggbbaa", "rgb(…)", "rgba(…)" → [r, g, b, a 0–255]. */
 export function parseColour(c) {
   if (Array.isArray(c)) return c;
@@ -131,7 +149,8 @@ export function reliefOf(grid, shown, strength) {
 /**
  * The pictures of a grid ({ lon0, lat0, dlon, dlat, ni, nj, values }, values row by row from lat0;
  * dlat either sign): one, or two where it crosses 180°. `style`: { colour(v), opacity(v), lo, hi
- * (values outside hidden, either may be null), min (below it hidden), relief (0–1, see reliefOf) }; `smooth`: interpolate between
+ * (values outside hidden, either may be null), min (below it hidden), relief (0–1, see reliefOf), rgb (each value is a colour,
+ * red·65536 + green·256 + blue: blended channel by channel) }; `smooth`: interpolate between
  * rows; `rows`: the pictures' height (see shadeImage). Each: { width, height, data: Uint8ClampedArray RGBA, coordinates: [[w, n], [e, n], [e, s], [w, s]] }.
  */
 export function shadeImages(grid, style, smooth = false, rows = 0, cols = 0) {
@@ -193,6 +212,7 @@ export function shadeImage(grid, style, smooth = false, part = null, rows = 0, c
     }
     return { width, height, data, coordinates: [[west, north], [east, north], [east, south], [west, south]] };
   }
+  if (style.rgb) return blendRgb(grid, style, shown, width, height, xf, rowOf, clampI, [[west, north], [east, north], [east, south], [west, south]]);
   // blended: every pixel its own value, coloured from a table across the values shown (4096 steps:
   // a band edge lands within 1/4096 of the range of where the expression puts it)
   let vMin = Infinity, vMax = -Infinity;
@@ -232,6 +252,44 @@ export function shadeImage(grid, style, smooth = false, part = null, rows = 0, c
     }
   }
   return { width, height, data, coordinates: [[west, north], [east, north], [east, south], [west, south]] };
+}
+
+/** A true colour grid blended: each colour channel interpolated on its own between grid points (the
+ *  values are packed colours, which can't be interpolated as numbers); by a gap, the nearer cell. */
+function blendRgb(grid, style, shown, width, height, xf, rowOf, clampI, coordinates) {
+  const { ni, nj, values } = grid;
+  const ch = [0, 1, 2].map(() => new Float32Array(values.length).fill(NaN));
+  for (let k = 0; k < values.length; k++) {
+    const v = values[k];
+    if (!shown(v)) continue;
+    const n = Math.round(v);
+    ch[0][k] = Math.floor(n / 65536) % 256; ch[1][k] = Math.floor(n / 256) % 256; ch[2][k] = n % 256;
+  }
+  const alpha = Math.round(Math.max(0, Math.min(1, style.opacity(0))) * 255);
+  const lut = style.rgbLut ?? null; // packed channel → display
+  const data = new Uint8ClampedArray(width * height * 4);
+  const mix = (a, b, f) => {
+    const okA = a === a, okB = b === b;
+    return okA && okB ? a + (b - a) * f : okA && (f < 0.5 || !okB) ? a : b;
+  };
+  for (let r = 0; r < height; r++) {
+    const jf = rowOf(r);
+    const j0 = Math.max(0, Math.min(nj - 1, Math.floor(jf))), j1 = Math.min(nj - 1, j0 + 1);
+    const fy = Math.max(0, Math.min(1, jf - j0));
+    if (jf < -0.5 || jf > nj - 0.5) continue;
+    for (let x = 0; x < width; x++) {
+      const i0 = clampI(Math.floor(xf[x])), i1 = clampI(i0 + 1), fx = Math.max(0, Math.min(1, xf[x] - i0));
+      const q = (r * width + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const a = ch[c];
+        const v = mix(mix(a[j0 * ni + i0], a[j0 * ni + i1], fx), mix(a[j1 * ni + i0], a[j1 * ni + i1], fx), fy);
+        if (v !== v) { data[q + 3] = 0; break; }
+        data[q + c] = lut ? lut[Math.round(v)] : v;
+        if (c === 2) data[q + 3] = alpha;
+      }
+    }
+  }
+  return { width, height, data, coordinates };
 }
 
 const CLEAR = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -296,7 +354,13 @@ export function createShadeLayer(map, id, before, { smooth = false, visible = tr
   }
   return {
     show(g2) { grid = g2; render(); },
-    setStyle(st) { style = { colour: compileColour(st.colour), opacity: compileOpacity(st.opacity), lo: st.lo ?? null, hi: st.hi ?? null, min: st.min ?? -Infinity, relief: st.relief ?? 0 }; if (grid) render(); },
+    setStyle(st) {
+      // true colour: the value is the colour, through the brightness table (see trueColourLut)
+      const lut = st.rgb ? trueColourLut(st.bright) : null;
+      const colour = st.rgb ? (v) => { const n = Math.round(v); return [lut[Math.floor(n / 65536) % 256], lut[Math.floor(n / 256) % 256], lut[n % 256], 255]; } : compileColour(st.colour);
+      style = { colour, opacity: compileOpacity(st.opacity), lo: st.lo ?? null, hi: st.hi ?? null, min: st.min ?? -Infinity, relief: st.relief ?? 0, rgb: !!st.rgb, rgbLut: lut };
+      if (grid) render();
+    },
     setSmooth(on) {
       blend = !!on;
       for (const pid of ids) map.setPaintProperty(pid, "raster-resampling", blend ? "linear" : "nearest");

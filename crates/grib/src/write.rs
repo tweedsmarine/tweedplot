@@ -74,6 +74,12 @@ fn decimals(f: &Field) -> i32 {
         Param::Oxygen => 1,
         Param::PrimaryProduction => 2,
         Param::Ph => 3,
+        Param::Kd490 => 4,
+        // reflectance: about 0.0005–0.05 sr-1
+        Param::RrsRed | Param::RrsGreen | Param::RrsBlue => 6,
+        // whole numbers: categories and eddy numbers
+        Param::Heatwave | Param::Eddy => 0,
+        Param::SeabedTemp | Param::SstAnomaly => 2,
         _ => 3,
     }
 }
@@ -127,6 +133,10 @@ pub const PROCESS_CMEMS_BGC: u8 = 212;
 pub const PROCESS_CMEMS_OC: u8 = 213;
 /// NOAA AIGFS, cut from NOMADS' global files (see gribdl::aigfs).
 pub const PROCESS_NOAA_AIGFS: u8 = 214;
+/// Copernicus Marine ocean colour L3, Sentinel-3 OLCI 300 m (newest clear reading composite).
+pub const PROCESS_CMEMS_OC300: u8 = 215;
+/// NOAA Coral Reef Watch 5 km daily: sea temperature anomaly and marine heatwave category.
+pub const PROCESS_CRW: u8 = 216;
 /// GRIB2 originating centres used with them: NASA, US Navy FNMOC, NOAA NESDIS.
 pub const CENTRE_NASA: u16 = 173;
 pub const CENTRE_FNMOC: u16 = 58;
@@ -150,6 +160,8 @@ pub fn process_name(centre: u16, process: u8) -> Option<&'static str> {
         (CENTRE_LOCAL, PROCESS_CMEMS_PHY) => Some("Copernicus ocean 1/12°"),
         (CENTRE_LOCAL, PROCESS_CMEMS_BGC) => Some("Copernicus biology 1/4°"),
         (CENTRE_LOCAL, PROCESS_CMEMS_OC) => Some("Copernicus chlorophyll 4 km"),
+        (CENTRE_LOCAL, PROCESS_CMEMS_OC300) => Some("Copernicus ocean colour 300 m"),
+        (CENTRE_NESDIS, PROCESS_CRW) => Some("Coral Reef Watch 5 km"),
         (7, PROCESS_NOAA_AIGFS) => Some("NOAA AIGFS"),
         _ => None,
     }

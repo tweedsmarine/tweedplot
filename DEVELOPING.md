@@ -182,6 +182,10 @@ The Weather panel lists GRIB files found in `RACENAV_GRIB_DIR`, `C:\dev\racenav-
 cargo run -p grib --example grib_info -- path\to\file.grb2 -36.0 174.8
 ```
 
+### Subscription data without the server (developer switch)
+
+Subscription sources normally come through data.tweedsmarine.nz. To test a new source before the server has it, Settings › Account › **Developer** has a switch, **Download subscription data direct from the sources (testing only)**: subscription requests are then fetched and worked out on this PC with the same `gribdl` code the server runs, no account needed, and the Get data line says "Developer switch: fetched direct". The switch is only shown in developer mode: a debug build (`npm run tauri dev`), the environment variable `TWEEDS_DEV=1` (PowerShell: `setx TWEEDS_DEV 1`, then restart TweedPlot), or a developer data folder (`C:\dev\tweedplot-data`). Its state is the file `dev-direct` in the account folder (`<data>\tweedsdata`). Turn it off to test the real subscription path. The server needs rebuilding against the new `gribdl` before a new source works through it.
+
 ### GRIB agreement
 
 With two or more GRIBs loaded (different models, or several runs of one), **Show > Agreement of the loaded GRIBs** shades the chart by how much they disagree at the slider time — the displays of the earlier stand-alone agreement viewer:

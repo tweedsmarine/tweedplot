@@ -132,7 +132,7 @@ export function setupWeatherPanel(map, weather, sidePanel, ui) {
   }
   // Weather, Ocean and Seabed are modes: each keeps its own layer, sources, overlays and filter, put back when
   // you return to it. The first time, a mode starts from sensible defaults for what is loaded.
-  const MODE_LAYERS = { weather: ["wind", "gust", "mslp", "rain", "cape", "temp", "waves", "swell", "period"], ocean: ["sst", "skin", "chl", "sss", "subt", "subs", "subcur", "thermo_depth", "thermo_str", "shear_depth", "shear_str", "current", "ssh", "ice", "mld", "phyc", "nppv", "o2", "ph"] };
+  const MODE_LAYERS = { weather: ["wind", "gust", "mslp", "rain", "cape", "temp", "waves", "swell", "period"], ocean: ["sst", "skin", "chl", "clarity", "colour", "sss", "subt", "subs", "subcur", "thermo_depth", "thermo_str", "shear_depth", "shear_str", "current", "ssh", "ice", "mld", "phyc", "nppv", "o2", "ph", "zooc", "bottomt", "ssta", "mhw", "fronts"] };
   const modeOf = (key) => Object.keys(MODE_LAYERS).find((m) => MODE_LAYERS[m].includes(key)) ?? null;
   st.modes ??= {};
   function setMode(key) {
@@ -194,10 +194,11 @@ export function setupWeatherPanel(map, weather, sidePanel, ui) {
   // The layer chooser: a chip per layer that a loaded GRIB has, in groups, with the source of the chosen layer
   // under it. In Environment the groups follow the mode; elsewhere all are offered.
   const GROUPS = [["Weather", ["wind", "gust", "mslp", "rain", "cape", "temp"]], ["Sea state", ["waves", "swell", "period"]],
-    ["Ocean", ["sst", "sst_err", "skin", "chl", "sss", "current", "ssh", "ice", "mld", "phyc", "nppv", "o2", "ph"]],
-    ["Below the surface", ["subt", "subs", "subcur", "thermo_depth", "thermo_str", "shear_depth", "shear_str"]]];
+    ["Ocean", ["sst", "ssta", "mhw", "fronts", "sst_err", "skin", "chl", "clarity", "colour", "sss", "current", "ssh", "ice", "mld", "phyc", "zooc", "nppv", "o2", "ph"]],
+    ["Below the surface", ["subt", "subs", "subcur", "thermo_depth", "thermo_str", "shear_depth", "shear_str", "bottomt"]]];
   const CHIP = { wind: "Wind", gust: "Gusts", mslp: "Pressure", rain: "Rain", cape: "CAPE", temp: "Air temp", waves: "Waves", swell: "Swell", period: "Period",
-    sst: "Sea temp", sst_err: "SST error", skin: "Sea temp (sat)", chl: "Chlorophyll", sss: "Salinity", subt: "Temp at depth", subs: "Salinity at depth", current: "Current", ssh: "Sea height", ice: "Sea ice", mld: "Mixed layer", phyc: "Phytoplankton", nppv: "Production", o2: "Oxygen", ph: "pH",
+    sst: "Sea temp", sst_err: "SST error", skin: "Sea temp (sat)", chl: "Chlorophyll", clarity: "Clarity", colour: "True colour", sss: "Salinity", subt: "Temp at depth", subs: "Salinity at depth", current: "Current", ssh: "Sea height", ice: "Sea ice", mld: "Mixed layer", phyc: "Phytoplankton", nppv: "Production", o2: "Oxygen", ph: "pH",
+    zooc: "Zooplankton", bottomt: "Seabed temp", ssta: "Anomaly", mhw: "Heatwave", fronts: "Front lines",
     subcur: "Current at depth", thermo_depth: "Thermocline", thermo_str: "Thermocline strength", shear_depth: "Shear depth", shear_str: "Shear strength" };
   function buildShow(box) {
     const info = weather.layerInfo();
@@ -278,6 +279,24 @@ export function setupWeatherPanel(map, weather, sidePanel, ui) {
         rl.onchange = () => weather.setRelief(rl.value);
         rr.append(rt, rl, rv);
         box.append(rr);
+      }
+      // true colour: how bright it is drawn (the best setting changes with the sun and the water)
+      if (weather.brightnessApplies?.()) {
+        const br = document.createElement("label");
+        br.className = "wxp-row wxp-source";
+        br.title = "How bright the sea's true colour is drawn. Lighter brings out faint plumes and the colour of clear water; darker tames a bright bloom or silt so its detail shows. The colours keep their hue either way";
+        const bt = document.createElement("span");
+        bt.textContent = "Brightness";
+        const bl = document.createElement("input");
+        bl.type = "range"; bl.min = "0"; bl.max = "1"; bl.step = "0.05"; bl.id = "wxp-tc-bright";
+        bl.value = String(weather.brightness());
+        const pc = (v) => `${Math.round(Number(v) * 100)} %`;
+        const bv = document.createElement("span");
+        bv.className = "val";
+        bv.textContent = pc(weather.brightness());
+        bl.oninput = () => { bv.textContent = pc(bl.value); weather.setBrightness(bl.value); };
+        br.append(bt, bl, bv);
+        box.append(br);
       }
       if (weather.seaEqualiseApplies()) {
         const er = document.createElement("label");
@@ -377,11 +396,11 @@ export function setupWeatherPanel(map, weather, sidePanel, ui) {
         box.append(r);
       }
       // how sharp a change counts as a break
-      if (o.key === "breaks" && o.on) {
+      if ((o.key === "breaks" || o.key === "ridges") && o.on && !(o.key === "ridges" && weather.overlayOptions().some((x) => x.key === "breaks" && x.on))) {
         const r = document.createElement("label");
         r.className = "wxp-row wxp-sub";
         const sel = document.createElement("select");
-        sel.title = "How sharp a change in temperature counts as a break. Strong: only the clear fronts. Sensitive: gentle ones too (more lines, some of them noise)";
+        sel.title = "How sharp a change in temperature counts as a break, and how strong a front line from the currents must be to be drawn (one setting for both). Strong: only the clear fronts. Sensitive: gentle ones too (more lines, some of them noise)";
         for (const [v, l] of [["strong", "Strong breaks only"], ["normal", "Normal"], ["sensitive", "Sensitive"]]) sel.append(new Option(l, v));
         sel.value = weather.breakSens();
         sel.onchange = () => weather.setBreakSens(sel.value);
@@ -528,7 +547,7 @@ export function setupWeatherPanel(map, weather, sidePanel, ui) {
     const over = hi != null && now > hi;
     const outside = hi != null && (cur.t > hi || cur.t < lo);
     // satellite products are analyses of the past, not forecast runs
-    const analysis = /VIIRS|MUR SST|Himawari|sea ice/i.test(s.model ?? s.name ?? "");
+    const analysis = /VIIRS|MUR SST|Himawari|sea ice|Copernicus chlorophyll|Copernicus ocean colour/i.test(s.model ?? s.name ?? "");
     const age = (h) => (h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} d`);
     if (analysis) {
       run.textContent = `${s.name} · analysis, ${fmt(lo)} to ${fmt(hi)}`;

@@ -59,6 +59,47 @@ pub(crate) fn tweeds_forget(app: tauri::AppHandle) -> Result<(), String> {
     client(&app)?.forget()
 }
 
+/// Developer mode: a debug build, the `TWEEDS_DEV` environment variable set to 1, or a
+/// developer's data folder (`C:\dev\tweedplot-data`, see `dev_root`). Only then does
+/// Settings › Account show the developer switch below.
+pub(crate) fn dev_mode() -> bool {
+    cfg!(debug_assertions) || std::env::var("TWEEDS_DEV").is_ok_and(|v| v.trim() == "1") || dev_root().is_dir()
+}
+
+/// The developer switch is on when this file exists beside the PC's key.
+fn dev_flag(app: &tauri::AppHandle) -> PathBuf {
+    account_dir(app).join("dev-direct")
+}
+
+/// Developer switch on (and developer mode): subscription downloads are fetched straight from
+/// the public sources on this PC, as the server would fetch them, instead of through
+/// data.tweedsmarine.nz. For testing new sources before the server has them.
+pub(crate) fn dev_direct(app: &tauri::AppHandle) -> bool {
+    dev_mode() && dev_flag(app).exists()
+}
+
+#[tauri::command]
+pub(crate) fn tweeds_dev(app: tauri::AppHandle) -> serde_json::Value {
+    serde_json::json!({ "available": dev_mode(), "direct": dev_direct(&app) })
+}
+
+#[tauri::command]
+pub(crate) fn tweeds_set_dev_direct(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
+    if !dev_mode() {
+        return Err("Developer mode is off on this PC.".into());
+    }
+    let f = dev_flag(&app);
+    if on {
+        if let Some(d) = f.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&f, b"subscription downloads go direct to the sources (developer testing)\n").map_err(|e| e.to_string())?;
+    } else if f.exists() {
+        std::fs::remove_file(&f).map_err(|e| e.to_string())?;
+    }
+    Ok(dev_direct(&app))
+}
+
 /// A subscription download (called from `gribdl_start` on its blocking thread).
 pub(crate) fn download(app: &tauri::AppHandle, req: &gribdl::Request, dir: &std::path::Path) -> Result<serde_json::Value, String> {
     let c = client(app)?;

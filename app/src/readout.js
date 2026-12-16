@@ -5,7 +5,7 @@
 // beside the cursor. Pinned (Shift+Q, or right-click › Keep GRIB values for this place) it stays on one place
 // as the chart time moves. A reading can also be compared across every loaded GRIB.
 import { invoke } from "@tauri-apps/api/core";
-import { fmt } from "./weather.js";
+import { fmt, mhwText } from "./weather.js";
 import { floatDrag } from "./floatdrag.js";
 
 const DIRS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
@@ -32,11 +32,17 @@ export const READINGS = [
   { key: "cur", label: "Current", params: ["CurrentU"], value: (r) => r.cur && `${r.cur.kn.toFixed(1)} kn set ${deg3(r.cur.set)}° ${compass(r.cur.set)}` },
   { key: "subcur", label: "Current at depth", params: ["SubCurrentU"], value: (r) => r.subcur != null && `${r.subcur.kn.toFixed(1)} kn set ${deg3(r.subcur.set)}°${at(r)}` },
   { key: "mld", label: "Mixed layer", params: ["MixedLayer"], value: (r) => r.mld != null && `${Math.round(r.mld)} m` },
-  { key: "chl", label: "Chlorophyll", params: ["Chlorophyll"], value: (r) => r.chl != null && `${r.chl.toFixed(2)} mg/m³` },
+  { key: "chl", label: "Chlorophyll", params: ["Chlorophyll"], value: (r) => r.chl != null && `${r.chl.toFixed(2)} mg/m³${r.chl_when != null ? ` (seen ${new Date(r.chl_when * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })})` : ""}` },
+  { key: "clarity", label: "Water clarity", params: ["Kd490"], value: (r) => r.clarity != null && `${r.clarity < 10 ? r.clarity.toFixed(1) : Math.round(r.clarity)} m light depth${r.colour_when != null ? ` (seen ${new Date(r.colour_when * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })})` : ""}` },
   { key: "phyc", label: "Phytoplankton", params: ["Phytoplankton"], value: (r) => r.phyc != null && `${r.phyc.toFixed(2)} mmol/m³` },
   { key: "nppv", label: "Primary production", params: ["PrimaryProduction"], value: (r) => r.nppv != null && `${r.nppv.toFixed(1)} mg C/m³/d` },
   { key: "o2", label: "Oxygen", params: ["Oxygen"], value: (r) => r.o2 != null && `${Math.round(r.o2)} mmol/m³` },
   { key: "ph", label: "pH", params: ["Ph"], value: (r) => r.ph != null && r.ph.toFixed(3) },
+  { key: "zooc", label: "Zooplankton", params: ["Zooplankton"], value: (r) => r.zooc != null && `${r.zooc.toFixed(2)} mmol C/m³` },
+  { key: "bottomt", label: "Seabed temp", params: ["SeabedTemp"], value: (r) => r.bottomt != null && `${r.bottomt.toFixed(1)} °C` },
+  { key: "ssta", label: "Sea temp anomaly", params: ["SstAnomaly"], value: (r) => r.ssta != null && `${r.ssta >= 0 ? "+" : ""}${r.ssta.toFixed(1)} °C on normal` },
+  { key: "fronts", label: "Front line (currents)", params: ["Ftle"], value: (r) => r.fronts != null && `${r.fronts.toFixed(2)} /day` },
+  { key: "mhw", label: "Marine heatwave", params: ["Heatwave"], value: (r) => r.mhw != null && mhwText(r.mhw) },
   { key: "ssh", label: "Sea surface height", params: ["SeaLevel"], value: (r) => r.ssh != null && `${r.ssh >= 0 ? "+" : ""}${r.ssh.toFixed(2)} m` },
   { key: "ice", label: "Sea ice", params: ["SeaIce"], value: (r) => r.ice != null && `${Math.round(r.ice)} %` },
 ];

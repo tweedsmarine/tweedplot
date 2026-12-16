@@ -28,18 +28,22 @@ test("the user's figures replace a built-in species' and say what the default wa
   assert.deepEqual(speciesConfig(y).filter, { lo: 13, hi: 28, tg: 19, blo: 17.5, bhi: 24, set: true });
 });
 
-test("the user's own species follow the built-in ones; bad or clashing ones are left out", () => {
+test("the user's own species follow the built-in ones; bad ones are left out, clashing ones kept as (own)", () => {
   const own = [
     { name: "Kingfish", layer: "sst", depth: null, blo: 17, bhi: 22, tg: 19, note: "" },
-    { name: "Swordfish", layer: "subt", depth: 400, blo: 8, bhi: 14, tg: 11, note: "" },
-    { name: "Yellowfin", layer: "sst", depth: null, blo: 1, bhi: 30, tg: 10, note: "" },
+    { name: "Hapuku", layer: "subt", depth: 400, blo: 8, bhi: 14, tg: 11, note: "" },
+    // made before Swordfish was built in: kept beside it
+    { name: "Swordfish", layer: "subt", depth: 300, blo: 10, bhi: 16, tg: 13, note: "" },
     { name: "Broken", layer: "sst", depth: null, blo: 22, bhi: 18, tg: 20, note: "" },
   ];
   const list = speciesList({}, own);
-  assert.equal(list.length, SPECIES.length + 2);
-  const k = list.at(-2), sw = list.at(-1);
+  assert.equal(list.length, SPECIES.length + 3);
+  const k = list.at(-3), sw = list.at(-2), mine = list.at(-1);
   assert.equal(k.name, "Kingfish");
   assert.ok(k.own);
+  assert.equal(mine.name, "Swordfish (own)");
+  assert.ok(mine.own && mine.depth === 300);
+  assert.ok(!list.find((r) => r.name === "Swordfish").own);
   assert.deepEqual(speciesConfig(sw), { layer: "subt", depth: 400, overlays: speciesConfig(k).overlays, filter: { lo: 4, hi: 18, tg: 11, blo: 8, bhi: 14, set: true } });
   assert.equal(speciesConfig(k).depth, undefined);
 });

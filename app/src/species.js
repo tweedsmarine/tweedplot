@@ -8,11 +8,12 @@
 // following the defaults as they are updated; species the user adds are kept in full.
 //   [name, layer, depth (m, for a layer at depth), band low, band high, target, note]
 export const SPECIES = [
-  ["Albacore", "sst", null, 15, 20, 17, "Juvenile albacore, the fish NZ trollers catch, in about 15–21 °C surface water, often along fronts; poor NZ seasons follow cold summers"],
-  ["Southern bluefin", "sst", null, 14, 18, 16, "Large fish tagged in NZ waters in winter were in 13.6–18.3 °C surface water"],
-  ["Yellowfin", "sst", null, 18, 25, 20, "Arrive in NZ as offshore water reaches about 18–20 °C (NZ anglers' and commercial fishers' reports); preferred about 20–25 °C"],
-  ["Bigeye (at 250 m)", "subt", 250, 10, 14, 12, "By day at 200–400 m in 8–14 °C water; longline catches best at 12–14 °C around 250 m. Needs a file with temperature at depth (Copernicus or HYCOM)"],
-  ["Skipjack", "sst", null, 18, 26, 20, "In NZ they need water of at least about 18–19 °C; the main fisheries elsewhere are in 19–23 °C"],
+  ["Albacore", "sst", null, 15, 20, 17, "Juvenile albacore, the fish NZ trollers catch, in about 15–21 °C surface water, seldom above 20 °C, often along fronts (river run-off edges too). West coasts, Nov/Dec–Apr, best Jan–Mar, the fleet moving south as the season goes on; poor seasons follow cold summers, better in La Niña years"],
+  ["Southern bluefin", "sst", null, 13.5, 18, 15.5, "NZ longliners targeting them set in water averaging about 15–16 °C; large fish tagged in NZ waters in winter were in 13.6–18.3 °C. From Feb/Mar off the south and west of the South Island, moving north into winter"],
+  ["Yellowfin", "sst", null, 18, 25, 20, "Arrive in NZ as offshore water reaches about 18–20 °C (NZ anglers' and commercial fishers' reports); preferred about 20–25 °C. Bay of Plenty Nov/Dec–Apr, Northland Dec–May; off Gisborne and Hawke Bay the season ends about late February, with the water temperature"],
+  ["Bigeye (at 250 m)", "subt", 250, 10, 14, 12, "By day at 200–400 m in 8–14 °C water; longline catches best at 12–14 °C around 250 m. NZ sets are made where the surface is about 17–19 °C, from September in the north, reaching 37–38° S by summer. Needs a file with temperature at depth (Copernicus or HYCOM)"],
+  ["Skipjack", "sst", null, 18, 26, 20, "In NZ they need water of at least about 18–19 °C; their range ends about at the 20 °C isotherm. Jan–Mar (into Apr–May in good years): East Northland and Bay of Plenty first, west coast North Island from mid-February; fewer in El Niño years"],
+  ["Swordfish", "sst", null, 17, 21, 19, "NZ longliners targeting them set in about 18–20 °C surface water, over water deeper than 1000 m (often about 1600 m), near seamounts; night sets, better with a bright moon. North of 40° S off Gisborne, the Bay of Plenty and Hokitika, best Jan–Jun. Turn on Depth contours"],
   ["Striped marlin", "sst", null, 18, 24, 21, "Marlin tagged off northern NZ spent about three quarters of their time in 20–24 °C water; caught down to about 18.5 °C"],
   ["Mahi-mahi", "sst", null, 21, 28, 23, "NZ catches come in about 21–23 °C water, when the north is warm; overseas, catch rates are highest at 24–29 °C"],
 ];
@@ -35,8 +36,12 @@ export function speciesList(edits = {}, own = []) {
   });
   for (const o of Array.isArray(own) ? own : []) {
     if (!o || typeof o.name !== "string" || checkSpecies(o)) continue;
-    if (out.some((x) => x.name === o.name)) continue;
-    out.push({ ...o, depth: o.layer === "subt" ? o.depth : null, own: true });
+    // one of your own with the name of a built-in species added since (Swordfish, December 2026):
+    // kept beside it as "… (own)", not dropped
+    let name = o.name;
+    if (out.some((x) => x.name === name)) name = `${o.name} (own)`;
+    if (out.some((x) => x.name === name)) continue;
+    out.push({ ...o, name, depth: o.layer === "subt" ? o.depth : null, own: true });
   }
   return out;
 }

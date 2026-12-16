@@ -211,6 +211,22 @@ pub fn blended_url(part: [f64; 4], days: u32, k: usize, north_first: bool) -> Re
     coastwatch_url(BLENDED_DS, &["analysed_sst", "analysis_error"], part, days, k, north_first)
 }
 
+/// NOAA Coral Reef Watch on the ERDDAPs: the sea temperature anomaly (CoralTemp, NOAA's ERDDAP at
+/// CoastWatch West Coast) and the marine heatwave category (on PacIOOS's ERDDAP, which keeps it
+/// up to date). Both 0.05°, global, -180..180.
+pub const CRW_SSTA: (&str, &str, &str) = (ERDDAP, "NOAA_DHW", "CRW_SSTANOMALY");
+pub const CRW_MHW: (&str, &str, &str) = ("https://pae-paha.pacioos.hawaii.edu/erddap/griddap", "mhw_5km", "heatwave_category");
+
+/// One Coral Reef Watch field (`which` is `CRW_SSTA` or `CRW_MHW`) for the last `days` days over one
+/// part of an area, every `k`th point. `north_first` as in [`coastwatch_url`]: tried both ways.
+pub fn crw_url(which: (&str, &str, &str), part: [f64; 4], days: u32, k: usize, north_first: bool) -> Result<String> {
+    let [w, s, e, n] = area_ok(part)?;
+    let days = days.clamp(1, 14);
+    let lat = if north_first { format!("({n:.3}):{k}:({s:.3})") } else { format!("({s:.3}):{k}:({n:.3})") };
+    let (base, ds, var) = which;
+    Ok(format!("{base}/{ds}.nc?{var}%5Blast-{}:1:last%5D%5B{lat}%5D%5B({w:.3}):{k}:({e:.3})%5D", days - 1))
+}
+
 /// The THREDDS catalogue of one day's Himawari files.
 pub fn himawari_catalog_url(t: i64) -> String {
     let d = chrono::DateTime::from_timestamp(t, 0).unwrap_or_default();
@@ -411,6 +427,9 @@ fn kind_of(var: &str, depth: Option<f64>) -> Option<Kind> {
         "surf_el" => Kind { param: Param::SeaLevel, category: 3, number: 1, surface_type: 1, kelvin: false },
         // an error (standard deviation) in K is the same in °C: no offset
         "analysis_error" => Kind { param: Param::SeaTempError, category: 3, number: 193, surface_type: 1, kelvin: false },
+        // a difference: no offset
+        "CRW_SSTANOMALY" => Kind { param: Param::SstAnomaly, category: 3, number: 195, surface_type: 1, kelvin: false },
+        "heatwave_category" => Kind { param: Param::Heatwave, category: 3, number: 196, surface_type: 1, kelvin: false },
         _ => return None,
     })
 }
@@ -473,6 +492,8 @@ pub fn fields_from_netcdf_ex(bytes: &[u8], centre: u16, depth: Option<f64>, keep
                         Some(q) if v.name == "sea_surface_temperature" => q.get(base + src_row * ni + i).is_some_and(|&q| q >= HIM_MIN_QUALITY),
                         _ => true,
                     };
+                    // heatwave categories are 0–5; anything else is a fill (land, ice)
+                    let good = good && (v.name != "heatwave_category" || (0.0..=5.0).contains(&x));
                     if x.is_finite() && good {
                         values[j * ni + i] = (if to_k { x + 273.15 } else { x }) as f32;
                     }
@@ -791,6 +812,47 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
             Ok(path)
         }
         Model::IceAsi => crate::ice::download(req, now, dir, progress, cancel),
+        Model::CrwMhw => {
+            let days = (req.hours / 24).clamp(1, 14);
+            let want: Vec<(&str, &str, &str)> =
+                [("mhw", CRW_MHW), ("ssta", CRW_SSTA)].into_iter().filter(|(p, _)| req.params.iter().any(|x| x == p)).map(|(_, w)| w).collect();
+            if want.is_empty() {
+                return Err(Error::Bad("choose the heatwave category, the anomaly or both".into()));
+            }
+            let k = stride_for(req.area, 0.05, want.len() * days as usize);
+            let parts = area_parts(req.area)?.len() * want.len();
+            let (mut done, mut bytes) = (0, 0u64);
+            progress(0, parts, 0);
+            let mut fields = Vec::new();
+            for which in want {
+                // the latitude order isn't the same everywhere: south to north first, and if the
+                // server refuses the range, north to south
+                let mut north_first = false;
+                let got = fetch_area(
+                    req.area,
+                    |part| {
+                        let data = match get_retry(&c, &crw_url(which, part, days, k, north_first)?, cancel) {
+                            Err(Error::Http(first)) => {
+                                north_first = !north_first;
+                                get_retry(&c, &crw_url(which, part, days, k, north_first)?, cancel).map_err(|_| Error::Http(first))?
+                            }
+                            r => r?,
+                        };
+                        done += 1;
+                        bytes += data.len() as u64;
+                        progress(done, parts, bytes);
+                        Ok(data)
+                    },
+                    |b| fields_from_netcdf_ex(b, grib::write::CENTRE_NESDIS, None, true),
+                )?;
+                fields.extend(got);
+            }
+            fields.sort_by_key(|f| f.valid_time);
+            let (t0, t1) = (fields.iter().map(|f| f.valid_time).min().unwrap(), fields.iter().map(|f| f.valid_time).max().unwrap());
+            let path = dir.join(name("CRW_MHW", &format!("{}-{}", ymd(t0), ymd(t1)), req.area));
+            write(&fields, grib::write::PROCESS_CRW, &path)?;
+            Ok(path)
+        }
         _ => Err(Error::Bad("not an ocean model".into())),
     }
 }
@@ -820,6 +882,14 @@ mod tests {
         let d = hycom_url("ts3z", &["water_temp"], [172.0, -42.0, 175.0, -40.0], 0, 24, 6, Some(50.0)).unwrap();
         assert!(d.contains("timeStride=2&vertCoord=50&accept=netcdf"), "{d}");
         assert!(area_ok([170.0, -45.0, 190.0, -30.0]).is_err());
+    }
+
+    #[test]
+    fn coral_reef_watch_requests() {
+        let a = crw_url(CRW_MHW, [172.0, -42.0, 175.0, -40.0], 3, 2, false).unwrap();
+        assert_eq!(a, "https://pae-paha.pacioos.hawaii.edu/erddap/griddap/mhw_5km.nc?heatwave_category%5Blast-2:1:last%5D%5B(-42.000):2:(-40.000)%5D%5B(172.000):2:(175.000)%5D");
+        let b = crw_url(CRW_SSTA, [172.0, -42.0, 175.0, -40.0], 1, 1, true).unwrap();
+        assert_eq!(b, "https://coastwatch.pfeg.noaa.gov/erddap/griddap/NOAA_DHW.nc?CRW_SSTANOMALY%5Blast-0:1:last%5D%5B(-40.000):1:(-42.000)%5D%5B(172.000):1:(175.000)%5D");
     }
 
     #[test]

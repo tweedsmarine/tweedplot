@@ -47,6 +47,8 @@ pub const STAC_ROOT: &str = "https://s3.waw3-1.cloudferro.com/mdl-metadata/metad
 pub const PHY: &str = "GLOBAL_ANALYSISFORECAST_PHY_001_024";
 pub const BGC: &str = "GLOBAL_ANALYSISFORECAST_BGC_001_028";
 pub const OC: &str = "OCEANCOLOUR_GLO_BGC_L4_NRT_009_102";
+/// Copernicus-GlobColour L3 (daily, not gap-filled), which has Sentinel-3 OLCI at 300 m.
+pub const OC_L3: &str = "OCEANCOLOUR_GLO_BGC_L3_NRT_009_101";
 
 fn bad(why: impl Into<String>) -> Error {
     Error::Bad(why.into())
@@ -494,10 +496,19 @@ pub const PHY_S: &str = "cmems_mod_glo_phy-so_anfc_0.083deg_PT6H-i";
 pub const PHY_UV: &str = "cmems_mod_glo_phy-cur_anfc_0.083deg_PT6H-i";
 pub const PHY_DAY: &str = "cmems_mod_glo_phy_anfc_0.083deg_P1D-m";
 pub const PHY_TOTAL: &str = "cmems_mod_glo_phy_anfc_merged-uv_PT1H-i";
+/// Daily mean currents: what the front lines are worked out from.
+pub const PHY_UV_DAY: &str = "cmems_mod_glo_phy-cur_anfc_0.083deg_P1D-m";
 pub const BGC_PFT: &str = "cmems_mod_glo_bgc-pft_anfc_0.25deg_P1D-m";
 pub const BGC_BIO: &str = "cmems_mod_glo_bgc-bio_anfc_0.25deg_P1D-m";
 pub const BGC_CAR: &str = "cmems_mod_glo_bgc-car_anfc_0.25deg_P1D-m";
 pub const OC_CHL: &str = "cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D";
+/// Sentinel-3 OLCI chlorophyll at 300 m, one map a day from that day's clear passes.
+pub const OC_CHL300: &str = "cmems_obs-oc_glo_bgc-plankton_nrt_l3-olci-300m_P1D";
+/// Its grid spacing, roughly (the download reads the real one from the store).
+pub const OC300_RES: f64 = 1.0 / 360.0;
+/// The same satellites' reflectance at 300 m (the water's own colour, band by band), on the same days
+/// and grid: the water clarity and the true colour picture are worked out from it.
+pub const OC_RRS300: &str = "cmems_obs-oc_glo_bgc-reflectance_nrt_l3-olci-300m_P1D";
 
 /// The variables behind a model's parameter ids.
 pub fn vars_for(model: Model, params: &[String]) -> Vec<Var> {
@@ -525,6 +536,10 @@ pub fn vars_for(model: Model, params: &[String]) -> Vec<Var> {
             if has("ssh") {
                 out.push(v(PHY_DAY, "zos", Param::SeaLevel, 3, 1, false, false));
             }
+            // the daily file's sea-floor temperature (a 2D field: no depth axis to choose from)
+            if has("bottom") {
+                out.push(v(PHY_DAY, "tob", Param::SeabedTemp, 3, 194, true, false));
+            }
             if has("stack") {
                 out.push(stack(PHY_T, "thetao", Param::SubTemp, 3, 0, true));
                 out.push(stack(PHY_S, "so", Param::SubSalinity, 4, 21, false));
@@ -544,6 +559,10 @@ pub fn vars_for(model: Model, params: &[String]) -> Vec<Var> {
             if has("phyc") {
                 out.push(v(BGC_PFT, "phyc", Param::Phytoplankton, 4, 194, false, false));
             }
+            // zooplankton carbon, beside the phytoplankton in the plankton (PFT) dataset
+            if has("zooc") {
+                out.push(v(BGC_PFT, "zooc", Param::Zooplankton, 4, 204, false, false));
+            }
             if has("nppv") {
                 out.push(v(BGC_BIO, "nppv", Param::PrimaryProduction, 4, 195, false, false));
             }
@@ -555,6 +574,25 @@ pub fn vars_for(model: Model, params: &[String]) -> Vec<Var> {
             }
         }
         Model::CmemsChl if has("chl") => out.push(v(OC_CHL, "CHL", Param::Chlorophyll, 4, 192, false, false)),
+        Model::CmemsChl300 => {
+            if has("chl") {
+                out.push(v(OC_CHL300, "CHL", Param::Chlorophyll, 4, 192, false, false));
+            }
+            // the reflectance bands behind the clarity (490 and 560 nm) and the true colour (443, 560, 665)
+            let (clarity, colour) = (has("clarity"), has("colour"));
+            if colour {
+                out.push(v(OC_RRS300, "RRS443", Param::RrsBlue, 4, 202, false, false));
+            }
+            if clarity {
+                out.push(v(OC_RRS300, "RRS490", Param::Kd490, 4, 199, false, false));
+            }
+            if clarity || colour {
+                out.push(v(OC_RRS300, "RRS560", Param::RrsGreen, 4, 201, false, false));
+            }
+            if colour {
+                out.push(v(OC_RRS300, "RRS665", Param::RrsRed, 4, 200, false, false));
+            }
+        }
         _ => {}
     }
     out
@@ -563,6 +601,8 @@ pub fn vars_for(model: Model, params: &[String]) -> Vec<Var> {
 pub fn product_of(dataset: &str) -> &'static str {
     if dataset.starts_with("cmems_mod_glo_bgc") {
         BGC
+    } else if dataset.starts_with("cmems_obs-oc") && dataset.contains("_l3-") {
+        OC_L3
     } else if dataset.starts_with("cmems_obs-oc") {
         OC
     } else {
@@ -574,6 +614,7 @@ fn process_of(model: Model) -> u8 {
     match model {
         Model::CmemsBgc => grib::write::PROCESS_CMEMS_BGC,
         Model::CmemsChl => grib::write::PROCESS_CMEMS_OC,
+        Model::CmemsChl300 => grib::write::PROCESS_CMEMS_OC300,
         _ => grib::write::PROCESS_CMEMS_PHY,
     }
 }
@@ -583,6 +624,7 @@ pub fn res_of(model: Model) -> f64 {
     match model {
         Model::CmemsBgc => 0.25,
         Model::CmemsChl => 1.0 / 24.0,
+        Model::CmemsChl300 => OC300_RES,
         _ => 1.0 / 12.0,
     }
 }
@@ -642,8 +684,8 @@ fn times_for(model: Model, req: &Request, times: &[i64], now: i64) -> Vec<usize>
     let day = 86_400;
     match model {
         // observations: the latest days
-        Model::CmemsChl => {
-            let days = (req.hours / 24).clamp(1, 14) as usize;
+        Model::CmemsChl | Model::CmemsChl300 => {
+            let days = (req.hours / 24).clamp(1, if model == Model::CmemsChl300 { 10 } else { 14 }) as usize;
             let n = times.len();
             (n.saturating_sub(days)..n).collect()
         }
@@ -664,18 +706,21 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
     std::fs::create_dir_all(dir)?;
     let c = client()?;
     let vars = vars_for(req.model, &req.params);
-    if vars.is_empty() {
+    let want_fronts = req.model == Model::CmemsPhy && req.params.iter().any(|p| p == "fronts");
+    let want_eddies = req.model == Model::CmemsPhy && req.params.iter().any(|p| p == "eddies");
+    if vars.is_empty() && !want_fronts && !want_eddies {
         return Err(bad("choose at least one parameter"));
     }
     let mut datasets: Vec<&str> = vars.iter().map(|v| v.dataset).collect();
     datasets.dedup();
     datasets.sort();
     datasets.dedup();
-    let mut total = vars.len();
+    let mut total = vars.len() + if want_fronts { 3 } else { 0 } + if want_eddies { 2 } else { 0 };
     let mut bytes = 0u64;
     progress(0, total, 0);
     let mut fields: Vec<Field> = Vec::new();
     let mut done = 0;
+    let mut first_day: Option<i64> = None; // the oldest day a composite was built from
     for ds in datasets {
         let o = open(&c, ds, now, cancel)?;
         let tix = times_for(req.model, req, &o.times, now);
@@ -703,6 +748,7 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
         let flat_win = window(k_flat)?;
         let stack_win = window(k_stack)?;
         let surface = nearest_level(&o.elev, 0.0);
+        let mut bands: HashMap<&str, Vec<Vec<f32>>> = HashMap::new(); // the reflectance, band by band
         let deep = nearest_level(&o.elev, if req.depth > 0.0 { req.depth } else { 50.0 });
         let jobs: Vec<(&Var, Option<usize>)> = ds_vars
             .iter()
@@ -735,6 +781,25 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
                 progress(done, total, bytes);
             })?;
             let depth = level.and_then(|l| o.elev.get(l)).map(|e| e.abs()).unwrap_or(0.0);
+            if var.dataset == OC_RRS300 {
+                // put together once all its bands are in (below)
+                bands.insert(var.name, grids);
+                done += 1;
+                progress(done, total, bytes);
+                continue;
+            }
+            if req.model == Model::CmemsChl300 {
+                // one picture: each cell's newest clear reading, and how old it is
+                let days: Vec<i64> = tix.iter().map(|&i| o.times[i]).collect();
+                if let Some((chl, age, newest)) = newest_clear(&grids, &days) {
+                    fields.push(composite_field(Param::Chlorophyll, 192, grid, newest, chl));
+                    fields.push(composite_field(grib::CHL_AGE, 198, grid, newest, age));
+                    first_day = first_day.into_iter().chain(days.first().copied()).min();
+                }
+                done += 1;
+                progress(done, total, bytes);
+                continue;
+            }
             for (gi, &ti) in tix.iter().enumerate() {
                 let mut values = grids[gi].clone();
                 if values.iter().all(|x| x.is_nan()) {
@@ -762,6 +827,29 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
             done += 1;
             progress(done, total, bytes);
         }
+        if !bands.is_empty() {
+            let days: Vec<i64> = tix.iter().map(|&i| o.times[i]).collect();
+            if let Some((out, newest)) = colour_composite(&bands, &days) {
+                fields.extend(out.into_iter().map(|(param, number, values)| composite_field(param, number, flat_win.3, newest, values)));
+                first_day = first_day.into_iter().chain(days.first().copied()).min();
+            }
+        }
+    }
+    if want_fronts {
+        let got = front_fields(&c, req, now, cancel, &mut |n, step| {
+            bytes += n as u64;
+            done += step;
+            progress(done, total, bytes);
+        })?;
+        fields.extend(got);
+    }
+    if want_eddies {
+        let got = eddy_fields(&c, req, now, cancel, &mut |n, step| {
+            bytes += n as u64;
+            done += step;
+            progress(done, total, bytes);
+        })?;
+        fields.extend(got);
     }
     if fields.is_empty() {
         return Err(bad("no sea values in the area (all land?)"));
@@ -776,7 +864,12 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
     }
     let last = fields.iter().map(|f| f.valid_time).max().unwrap_or(r);
     let when = chrono::DateTime::from_timestamp(r, 0).unwrap_or_default();
+    let day = |t: i64| chrono::DateTime::from_timestamp(t, 0).unwrap_or_default().format("%Y%m%d").to_string();
     let (prefix, span) = match req.model {
+        // chlorophyll in it, or only the clarity and colour
+        Model::CmemsChl300 => {
+            (if req.params.iter().any(|p| p == "chl") { "CMEMS_CHL300" } else { "CMEMS_OC300" }, format!("{}-{}", day(first_day.unwrap_or(r)), day(last)))
+        }
         Model::CmemsChl => {
             ("CMEMS_CHL", format!("{}-{}", when.format("%Y%m%d"), chrono::DateTime::from_timestamp(last, 0).unwrap_or_default().format("%Y%m%d")))
         }
@@ -786,6 +879,268 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
     let path = dir.join(name(prefix, &span, req.area));
     write(&fields, process_of(req.model), &path)?;
     Ok(path)
+}
+
+/// The front lines (backward FTLE, `fronts`) for the analysis day and each forecast day asked:
+/// the daily currents from `fronts::DAYS_BACK` days before the first of them, over the area and a
+/// margin round it (water comes in from outside), then each day's lines on a grid twice as fine as
+/// the model's. `got(bytes, steps done)`: three steps (east current, north current, the working).
+fn front_fields(c: &reqwest::blocking::Client, req: &Request, now: i64, cancel: &AtomicBool, got: &mut dyn FnMut(usize, usize)) -> Result<Vec<Field>> {
+    let o = open(c, PHY_UV_DAY, now, cancel)?;
+    let day = 86_400;
+    let start = o.times.iter().copied().filter(|&t| t <= now).max().unwrap_or(now);
+    let out_days: Vec<i64> = o.times.iter().copied().filter(|&t| t >= start && t <= now + req.hours as i64 * 3600).collect();
+    let (Some(&first), Some(&last)) = (out_days.first(), out_days.last()) else {
+        return Err(bad("Copernicus Marine: no daily currents for the front lines"));
+    };
+    let back = (crate::fronts::DAYS_BACK * day as f64) as i64;
+    let tix: Vec<usize> = (0..o.times.len()).filter(|&i| o.times[i] >= first - back - day && o.times[i] <= last).collect();
+    // the area and a margin round it
+    let (s, n) = (req.area[1].min(req.area[3]), req.area[1].max(req.area[3]));
+    let pad = crate::fronts::PAD_DEG;
+    let pad_lon = pad / ((s + n) / 2.0).to_radians().cos().max(0.2);
+    let wide = width(req.area) + 2.0 * pad_lon >= 359.0;
+    let area = if wide {
+        [-180.0, (s - pad).max(-80.0), 180.0, (n + pad).min(89.0)]
+    } else {
+        [req.area[0] - pad_lon, (s - pad).max(-80.0), req.area[0] + width(req.area) + pad_lon, (n + pad).min(89.0)]
+    };
+    let res = (o.lons[o.lons.len() - 1] - o.lons[0]) / (o.lons.len() - 1) as f64;
+    let k = stride_for(area, res, tix.len() * 2);
+    let rows = lat_rows(&o.lats, area[1], area[3], k);
+    if rows.len() < 3 {
+        return Err(bad("the area is too small for the currents' grid"));
+    }
+    let (col0, ncols, lon0, dlon) = lon_window(&o.lons, area, k)?;
+    let dlat = (o.lats[rows[1]] - o.lats[rows[0]]).abs();
+    let level = nearest_level(&o.elev, 0.0);
+    let w = Window { times: &tix, level, rows: &rows, col0, ncols, k, nlon: o.lons.len() };
+    let mut read = |var: &str| -> Result<Vec<Vec<f32>>> {
+        let a_t = o.time.array(var)?;
+        let z = match &o.geo {
+            Some(g) if g.array(var).is_ok_and(|a_g| a_g.dims == a_t.dims && window_cost(a_g, &w) < window_cost(a_t, &w)) => g,
+            _ => &o.time,
+        };
+        let r = read_window(c, z, var, &w, cancel, &mut |b| got(b, 0))?;
+        got(0, 1);
+        Ok(r)
+    };
+    let u = read("uo")?;
+    let v = read("vo")?;
+    let flow =
+        crate::fronts::Flow { lon0, lat0: o.lats[rows[0]], dlon, dlat, ni: ncols, nj: rows.len(), times: tix.iter().map(|&i| o.times[i]).collect(), u, v };
+    // the lines on a grid twice as fine as the model's, kept to about 200 000 points a day
+    let wid = width(req.area);
+    let ht = n - s;
+    let sp = (res * k as f64 / 2.0).max((wid * ht / 200_000.0).sqrt());
+    let out = crate::fronts::Out { lon0: req.area[0], lat0: s, dlon: sp, dlat: sp, ni: (wid / sp).floor() as usize + 1, nj: (ht / sp).floor() as usize + 1 };
+    let grid = Grid::regular(out.ni, out.nj, out.lat0, out.lon0, out.dlat, out.dlon);
+    let mut fields = Vec::new();
+    for &t in &out_days {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        let values = crate::fronts::ftle(&flow, &out, t, crate::fronts::DAYS_BACK);
+        if values.iter().all(|x| x.is_nan()) {
+            continue;
+        }
+        fields.push(Field {
+            param: Param::Ftle,
+            discipline: 10,
+            category: 4,
+            number: 205,
+            surface_type: 1,
+            surface_value: 0.0,
+            centre: grib::write::CENTRE_LOCAL,
+            ref_time: first,
+            valid_time: t,
+            member: None,
+            grid,
+            values,
+            local: None,
+        });
+    }
+    got(0, 1);
+    Ok(fields)
+}
+
+/// The eddies (`eddies`): the daily sea surface height over the area and a margin round it, from
+/// `eddies::DAYS_HISTORY` days before the analysis to the last day asked; each day's eddies, numbered
+/// into tracks, as one grid a day on the model's grid (the margin cut off again). `got(bytes, steps
+/// done)`: two steps (the height, the working).
+fn eddy_fields(c: &reqwest::blocking::Client, req: &Request, now: i64, cancel: &AtomicBool, got: &mut dyn FnMut(usize, usize)) -> Result<Vec<Field>> {
+    use crate::eddies;
+    let o = open(c, PHY_DAY, now, cancel)?;
+    let day = 86_400;
+    let start = o.times.iter().copied().filter(|&t| t <= now).max().unwrap_or(now);
+    let last = now + req.hours as i64 * 3600;
+    let tix: Vec<usize> = (0..o.times.len()).filter(|&i| o.times[i] >= start - eddies::DAYS_HISTORY * day && o.times[i] <= last).collect();
+    if tix.is_empty() {
+        return Err(bad("Copernicus Marine: no daily sea surface height for the eddies"));
+    }
+    let (s, n) = (req.area[1].min(req.area[3]), req.area[1].max(req.area[3]));
+    let pad = eddies::PAD_DEG;
+    let pad_lon = pad / ((s + n) / 2.0).to_radians().cos().max(0.2);
+    let wide = width(req.area) + 2.0 * pad_lon >= 359.0;
+    let area = if wide {
+        [-180.0, (s - pad).max(-80.0), 180.0, (n + pad).min(89.0)]
+    } else {
+        [req.area[0] - pad_lon, (s - pad).max(-80.0), req.area[0] + width(req.area) + pad_lon, (n + pad).min(89.0)]
+    };
+    let res = (o.lons[o.lons.len() - 1] - o.lons[0]) / (o.lons.len() - 1) as f64;
+    let k = stride_for(area, res, tix.len());
+    let rows = lat_rows(&o.lats, area[1], area[3], k);
+    if rows.len() < 5 {
+        return Err(bad("the area is too small for the eddies"));
+    }
+    let (col0, ncols, lon0, dlon) = lon_window(&o.lons, area, k)?;
+    let dlat = (o.lats[rows[1]] - o.lats[rows[0]]).abs();
+    let w = Window { times: &tix, level: None, rows: &rows, col0, ncols, k, nlon: o.lons.len() };
+    let a_t = o.time.array("zos")?;
+    let z = match &o.geo {
+        Some(g) if g.array("zos").is_ok_and(|a_g| a_g.dims == a_t.dims && window_cost(a_g, &w) < window_cost(a_t, &w)) => g,
+        _ => &o.time,
+    };
+    let h = read_window(c, z, "zos", &w, cancel, &mut |b| got(b, 0))?;
+    got(0, 1);
+    let lat0 = o.lats[rows[0]];
+    let nrows = rows.len();
+    fn ssh_of(g: &[f32], lon0: f64, lat0: f64, dlon: f64, dlat: f64, ni: usize, nj: usize) -> crate::eddies::Ssh<'_> {
+        crate::eddies::Ssh { lon0, lat0, dlon, dlat, ni, nj, h: g }
+    }
+    let found: Vec<Vec<eddies::Eddy>> = h.iter().map(|g| eddies::detect(&ssh_of(g, lon0, lat0, dlon, dlat, ncols, nrows))).collect();
+    let ids = eddies::track(&found);
+    // back to the area asked: the columns and rows inside it
+    let i0 = (((req.area[0] - lon0) / dlon).round().max(0.0) as usize).min(ncols - 1);
+    let i1 = ((((req.area[0] + width(req.area)) - lon0) / dlon).round().max(0.0) as usize).min(ncols - 1);
+    let j0 = rows.iter().position(|&r| o.lats[r] >= s - 1e-9).unwrap_or(0);
+    let j1 = rows.iter().rposition(|&r| o.lats[r] <= n + 1e-9).unwrap_or(rows.len() - 1);
+    let (ni, nj) = (i1 - i0 + 1, j1 - j0 + 1);
+    let grid = Grid::regular(ni, nj, o.lats[rows[j0]], lon0 + i0 as f64 * dlon, dlat, dlon);
+    let mut fields = Vec::new();
+    for (d, &ti) in tix.iter().enumerate() {
+        let full = eddies::grid(&ssh_of(&h[d], lon0, lat0, dlon, dlat, ncols, nrows), &found[d], &ids[d]);
+        if full.iter().all(|x| x.is_nan()) {
+            continue;
+        }
+        let mut values = Vec::with_capacity(ni * nj);
+        for j in j0..=j1 {
+            values.extend_from_slice(&full[j * ncols + i0..=j * ncols + i1]);
+        }
+        fields.push(Field {
+            param: Param::Eddy,
+            discipline: 10,
+            category: 4,
+            number: 206,
+            surface_type: 1,
+            surface_value: 0.0,
+            centre: grib::write::CENTRE_LOCAL,
+            ref_time: o.times[tix[0]],
+            valid_time: o.times[ti],
+            member: None,
+            grid,
+            values,
+            local: None,
+        });
+    }
+    got(0, 1);
+    Ok(fields)
+}
+
+/// The newest clear reading in each cell of daily maps (`grids[i]` the map of day `days[i]`,
+/// oldest first), and its age in hours at the newest day that has any reading. None when no day
+/// has a reading. Readings of 0 or less are not readings.
+pub fn newest_clear(grids: &[Vec<f32>], days: &[i64]) -> Option<(Vec<f32>, Vec<f32>, i64)> {
+    let ok = |x: f32| x.is_finite() && x > 0.0;
+    let newest = grids.iter().zip(days).filter(|(g, _)| g.iter().any(|&x| ok(x))).map(|(_, &t)| t).max()?;
+    let n = grids.first().map(|g| g.len()).unwrap_or(0);
+    let mut chl = vec![f32::NAN; n];
+    let mut age = vec![f32::NAN; n];
+    // newest day first: the first reading found in a cell is its newest
+    let mut order: Vec<usize> = (0..grids.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(days[i]));
+    for i in order {
+        let a = ((newest - days[i]) as f32 / 3600.0).max(0.0);
+        for (k, &x) in grids[i].iter().enumerate() {
+            if chl[k].is_nan() && ok(x) {
+                chl[k] = x;
+                age[k] = a;
+            }
+        }
+    }
+    Some((chl, age, newest))
+}
+
+/// A field of a "newest clear reading" composite, valid at its newest day.
+fn composite_field(param: Param, number: u8, grid: Grid, newest: i64, values: Vec<f32>) -> Field {
+    Field {
+        param,
+        discipline: 10,
+        category: 4,
+        number,
+        surface_type: 1,
+        surface_value: 0.0,
+        centre: grib::write::CENTRE_LOCAL,
+        ref_time: newest,
+        valid_time: newest,
+        member: None,
+        grid,
+        values,
+        local: None,
+    }
+}
+
+/// NASA's KD2 coefficients for MERIS (the same 490 and 560 nm bands as OLCI), from NOMAD v2.
+const KD2_OLCI: [f64; 5] = [-0.8641, -1.6549, 2.0112, -2.5174, -1.1035];
+
+/// The diffuse attenuation at 490 nm (m-1) from reflectance at 490 and 560 nm (KD2):
+/// log10(Kd − 0.0166) a 4th-order polynomial in log10(Rrs490 / Rrs560), capped at 6.4 as NASA caps it.
+/// None where either is not a positive reading.
+pub fn kd490(r490: f32, r560: f32) -> Option<f32> {
+    if !(r490 > 0.0 && r560 > 0.0) {
+        return None;
+    }
+    let x = (r490 as f64 / r560 as f64).log10();
+    let p = KD2_OLCI.iter().rev().fold(0.0, |acc, a| acc * x + a);
+    Some((0.0166 + 10f64.powf(p)).min(6.4) as f32)
+}
+
+/// The clarity and true colour composite from daily reflectance maps (`bands` by variable name, each
+/// a map per day of `days`, oldest first): each cell takes the newest day on which every band read is
+/// there (and green and, for the clarity, blue-green are positive), so its colour and clarity come from
+/// one pass. Fields: Kd490 (with RRS490), red, green and blue reflectance (with RRS665, RRS560, RRS443)
+/// and the age (h) at the newest day; with that day. None when no day has a reading.
+pub fn colour_composite(bands: &HashMap<&str, Vec<Vec<f32>>>, days: &[i64]) -> Option<(Vec<(Param, u8, Vec<f32>)>, i64)> {
+    let get = |name: &str| bands.get(name).filter(|g| g.len() == days.len());
+    let (b443, b490, b560, b665) = (get("RRS443"), get("RRS490"), get("RRS560"), get("RRS665"));
+    let b560 = b560?;
+    let n = b560.first()?.len();
+    let ok = |d: usize, k: usize| b560[d][k] > 0.0 && b490.is_none_or(|g| g[d][k] > 0.0) && [b443, b665].iter().all(|b| b.is_none_or(|g| g[d][k].is_finite()));
+    let mut order: Vec<usize> = (0..days.len()).collect();
+    order.sort_by_key(|&d| std::cmp::Reverse(days[d]));
+    let newest = order.iter().copied().find(|&d| (0..n).any(|k| ok(d, k))).map(|d| days[d])?;
+    let mut pick: Vec<Option<usize>> = vec![None; n];
+    for &d in &order {
+        for (k, p) in pick.iter_mut().enumerate() {
+            if p.is_none() && ok(d, k) {
+                *p = Some(d);
+            }
+        }
+    }
+    let take = |g: &Vec<Vec<f32>>| pick.iter().enumerate().map(|(k, p)| p.map_or(f32::NAN, |d| g[d][k])).collect::<Vec<f32>>();
+    let mut out = Vec::new();
+    if let Some(b490) = b490 {
+        let kd = pick.iter().enumerate().map(|(k, p)| p.and_then(|d| kd490(b490[d][k], b560[d][k])).unwrap_or(f32::NAN)).collect();
+        out.push((Param::Kd490, 199, kd));
+    }
+    if let (Some(b443), Some(b665)) = (b443, b665) {
+        out.push((Param::RrsRed, 200, take(b665)));
+        out.push((Param::RrsGreen, 201, take(b560)));
+        out.push((Param::RrsBlue, 202, take(b443)));
+    }
+    let age = pick.iter().map(|p| p.map_or(f32::NAN, |d| ((newest - days[d]) as f32 / 3600.0).max(0.0))).collect();
+    out.push((grib::COLOUR_AGE, 203, age));
+    Some((out, newest))
 }
 
 /// How many chunks of `c` points cover indices `a..=b` on an axis of `n` (wrapping past the end).
@@ -808,7 +1163,7 @@ const COMPRESSED: f64 = 0.3;
 pub fn download_estimate(req: &Request) -> u64 {
     let res = res_of(req.model);
     // index ranges: latitude from the south edge of the grid, longitude from 180°W
-    let lat0 = if req.model == Model::CmemsChl { -90.0 } else { -80.0 };
+    let lat0 = if matches!(req.model, Model::CmemsChl | Model::CmemsChl300) { -90.0 } else { -80.0 };
     let (s, n) = (req.area[1].min(req.area[3]).max(lat0), req.area[1].max(req.area[3]));
     let (j0, j1) = (((s - lat0) / res).floor() as i64, ((n - lat0) / res).floor() as i64);
     let nlon = (360.0 / res).round() as i64;
@@ -822,10 +1177,17 @@ pub fn download_estimate(req: &Request) -> u64 {
             PHY_DAY => ((512.0, 2048.0), None, 24.0),
             BGC_PFT | BGC_BIO | BGC_CAR => ((681.0, 1440.0), Some((155.0, 32.0, 64.0)), 24.0),
             OC_CHL => ((512.0, 1024.0), Some((5.0, 256.0, 256.0)), 24.0),
+            // not yet seen: guessed like the 4 km map's
+            OC_CHL300 => ((1024.0, 2048.0), Some((5.0, 512.0, 512.0)), 24.0),
+            // as published in December 2026
+            OC_RRS300 => ((512.0, 1024.0), Some((4.0, 256.0, 256.0)), 24.0),
             _ => ((512.0, 2048.0), Some((526.0, 32.0, 32.0)), 6.0),
         };
-        let nt =
-            if req.model == Model::CmemsChl { (req.hours / 24).clamp(1, 14) as f64 } else { (req.hours as f64 / (req.every as f64).max(step)).floor() + 1.0 };
+        let nt = if matches!(req.model, Model::CmemsChl | Model::CmemsChl300) {
+            (req.hours / 24).clamp(1, 14) as f64
+        } else {
+            (req.hours as f64 / (req.every as f64).max(step)).floor() + 1.0
+        };
         let tiles = |cy: f64, cx: f64| chunk_span(j0, j1, cy, i64::MAX) * chunk_span(i0, i1.min(i0 + nlon - 1), cx, nlon);
         let by_time = nt * tiles(tc.0, tc.1) * tc.0 * tc.1 * 4.0;
         // the times asked span one time chunk, or two where they straddle a boundary
@@ -834,6 +1196,31 @@ pub fn download_estimate(req: &Request) -> u64 {
             .unwrap_or(f64::MAX);
         let levels = if var.stack { 31.0 } else { 1.0 };
         total += by_time.min(by_geo) * COMPRESSED * levels;
+    }
+    // the front lines: the daily currents (east and north) over the area and its margin, for the
+    // days asked and the days before them they are worked out from (read a day at a time)
+    if req.model == Model::CmemsPhy && req.params.iter().any(|p| p == "fronts") {
+        let pad = crate::fronts::PAD_DEG;
+        let (s2, n2) = ((s - pad).max(-80.0), (n + pad).min(89.0));
+        let pad_lon = pad / ((s + n) / 2.0).to_radians().cos().max(0.2);
+        let (j0, j1) = (((s2 + 80.0) / res).floor() as i64, ((n2 + 80.0) / res).floor() as i64);
+        let i0 = ((nav_core::wrap_lon(req.area[0] - pad_lon) + 180.0) / res).floor() as i64;
+        let i1 = i0 + ((width(req.area) + 2.0 * pad_lon).min(360.0) / res).ceil() as i64;
+        let days = (req.hours / 24) as f64 + 2.0 + crate::fronts::DAYS_BACK;
+        let tiles = chunk_span(j0, j1, 512.0, i64::MAX) * chunk_span(i0, i1.min(i0 + nlon - 1), 2048.0, nlon);
+        total += 2.0 * days * tiles * 512.0 * 2048.0 * 4.0 * COMPRESSED;
+    }
+    // the eddies: the daily sea surface height over the area and its margin, ten days back to the last day asked
+    if req.model == Model::CmemsPhy && req.params.iter().any(|p| p == "eddies") {
+        let pad = crate::eddies::PAD_DEG;
+        let (s2, n2) = ((s - pad).max(-80.0), (n + pad).min(89.0));
+        let pad_lon = pad / ((s + n) / 2.0).to_radians().cos().max(0.2);
+        let (j0, j1) = (((s2 + 80.0) / res).floor() as i64, ((n2 + 80.0) / res).floor() as i64);
+        let i0 = ((nav_core::wrap_lon(req.area[0] - pad_lon) + 180.0) / res).floor() as i64;
+        let i1 = i0 + ((width(req.area) + 2.0 * pad_lon).min(360.0) / res).ceil() as i64;
+        let days = (req.hours / 24) as f64 + 1.0 + crate::eddies::DAYS_HISTORY as f64;
+        let tiles = chunk_span(j0, j1, 512.0, i64::MAX) * chunk_span(i0, i1.min(i0 + nlon - 1), 2048.0, nlon);
+        total += days * tiles * 512.0 * 2048.0 * 4.0 * COMPRESSED;
     }
     total as u64
 }
@@ -1002,6 +1389,224 @@ mod tests {
         // one day of chlorophyll at 4 km: a chunk or two
         let c = download_estimate(&req(Model::CmemsChl, &["chl"], 24, 24));
         assert!(c > 100_000 && c < 10_000_000, "{c}");
+    }
+
+    #[test]
+    fn newest_clear_reading() {
+        let day = 86_400;
+        let nan = f32::NAN;
+        // three days, four cells: cell 0 clear every day, 1 only the first day, 2 never, 3 the middle day (and 0 the last)
+        let grids = vec![vec![0.1, 0.5, nan, nan], vec![0.2, nan, nan, 0.7], vec![0.3, nan, nan, 0.0]];
+        let days = [10 * day, 11 * day, 12 * day];
+        let (chl, age, newest) = newest_clear(&grids, &days).unwrap();
+        assert_eq!(newest, 12 * day);
+        assert_eq!(chl[0], 0.3);
+        assert_eq!(age[0], 0.0);
+        assert_eq!(chl[1], 0.5);
+        assert_eq!(age[1], 48.0);
+        assert!(chl[2].is_nan() && age[2].is_nan());
+        assert_eq!(chl[3], 0.7, "0 is no reading");
+        assert_eq!(age[3], 24.0);
+        // the newest day has nothing: ages count from the newest day that has
+        let grids = vec![vec![0.1, nan], vec![nan, 0.4], vec![nan, nan]];
+        let (_, age, newest) = newest_clear(&grids, &days).unwrap();
+        assert_eq!(newest, 11 * day);
+        assert_eq!(age, vec![24.0, 0.0]);
+        assert!(newest_clear(&[vec![nan, nan]], &[day]).is_none());
+    }
+
+    /// The composite's two fields written as GRIB and read back: the age is there, keeps its
+    /// whole hours, and stands as long as the chlorophyll.
+    #[test]
+    fn new_ocean_fields_round_trip() {
+        // eddy numbers stay whole, front lines and heatwave categories keep their values
+        let t = 20_000 * 86_400;
+        let grid = Grid::regular(3, 2, -41.0, 172.0, 0.1, 0.1);
+        let field = |param: Param, category: u8, number: u8, values: Vec<f32>| Field {
+            param,
+            discipline: 10,
+            category,
+            number,
+            surface_type: 1,
+            surface_value: 0.0,
+            centre: grib::write::CENTRE_LOCAL,
+            ref_time: t,
+            valid_time: t,
+            member: None,
+            grid,
+            values,
+            local: None,
+        };
+        let dir = std::env::temp_dir().join(format!("newocean_rt_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.grb2");
+        let eddy = vec![0.0, 1234.0, -1234.0, -7.0, f32::NAN, 0.0];
+        let ftle = vec![0.0, 0.123, 0.456, 0.789, f32::NAN, 0.05];
+        let cats = vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
+        let bottom = vec![283.15, 284.27, 281.0, 280.5, f32::NAN, 279.99];
+        write(
+            &[
+                field(Param::Eddy, 4, 206, eddy.clone()),
+                field(Param::Ftle, 4, 205, ftle.clone()),
+                field(Param::Heatwave, 3, 196, cats.clone()),
+                field(Param::SeabedTemp, 3, 194, bottom.clone()),
+            ],
+            grib::write::PROCESS_CMEMS_PHY,
+            &path,
+        )
+        .unwrap();
+        let f = grib::GribFile::open(&path).unwrap();
+        let close = |p: Param, want: &[f32], tol: f32| {
+            let (_, got) = f.grid_at(p, t).unwrap_or_else(|| panic!("{p:?}"));
+            for (a, b) in got.iter().zip(want) {
+                assert!((a.is_nan() && b.is_nan()) || (a - b).abs() <= tol, "{p:?}: {got:?} vs {want:?}");
+            }
+        };
+        close(Param::Eddy, &eddy, 0.0);
+        close(Param::Ftle, &ftle, 0.001);
+        close(Param::Heatwave, &cats, 0.0);
+        close(Param::SeabedTemp, &bottom, 0.006);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn composite_file_round_trip() {
+        let day = 86_400;
+        let nan = f32::NAN;
+        let grids = vec![vec![0.12, 0.5, nan, 2.0], vec![0.2, nan, nan, nan], vec![nan, nan, nan, 0.33]];
+        let days = [20_000 * day, 20_001 * day, 20_002 * day];
+        let (chl, age, newest) = newest_clear(&grids, &days).unwrap();
+        let grid = Grid::regular(2, 2, -37.0, 177.0, 0.01, 0.01);
+        let field = |param: Param, number: u8, values: Vec<f32>| Field {
+            param,
+            discipline: 10,
+            category: 4,
+            number,
+            surface_type: 1,
+            surface_value: 0.0,
+            centre: grib::write::CENTRE_LOCAL,
+            ref_time: newest,
+            valid_time: newest,
+            member: None,
+            grid,
+            values,
+            local: None,
+        };
+        let dir = std::env::temp_dir().join(format!("chl300_rt_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.grb2");
+        write(&[field(Param::Chlorophyll, 192, chl), field(grib::CHL_AGE, 198, age)], grib::write::PROCESS_CMEMS_OC300, &path).unwrap();
+        let f = grib::GribFile::open(&path).unwrap();
+        // two days after the newest day: both still stand
+        let t = newest + 2 * day;
+        let (_, a) = f.grid_at(grib::CHL_AGE, t).expect("age field");
+        let (_, c) = f.grid_at(Param::Chlorophyll, t).expect("chlorophyll");
+        assert!((c[0] - 0.2).abs() < 1e-3 && (c[3] - 0.33).abs() < 1e-3, "{c:?}");
+        assert!((a[0] - 24.0).abs() < 0.01 && (a[1] - 48.0).abs() < 0.01 && a[2].is_nan() && a[3].abs() < 0.01, "{a:?}");
+        let info = grib::scan(&path).unwrap();
+        assert!(info.runs.iter().any(|r| r.contents.iter().any(|x| x == "chlorophyll age")), "{:?}", info.runs[0].contents);
+        assert!(info.runs.iter().any(|r| r.model == "Copernicus ocean colour 300 m"), "{}", info.runs[0].model);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn clarity_from_reflectance() {
+        // clear blue ocean (blue well above green): about 0.02–0.04 m-1; green coastal water (equal): ~0.15
+        let clear = kd490(0.012, 0.002).unwrap();
+        assert!((0.0166..0.05).contains(&clear), "{clear}");
+        let green = kd490(0.004, 0.004).unwrap();
+        assert!((green - (0.0166 + 10f32.powf(-0.8641))).abs() < 1e-4, "{green}");
+        // muddy (green and red over blue): murkier still, and capped
+        assert!(kd490(0.004, 0.012).unwrap() > green);
+        assert!(kd490(0.0001, 0.05).unwrap() <= 6.4);
+        assert_eq!(kd490(-0.001, 0.004), None);
+        assert_eq!(kd490(0.004, f32::NAN), None);
+    }
+
+    #[test]
+    fn colour_from_one_day_per_cell() {
+        let day = 86_400;
+        let nan = f32::NAN;
+        let days = [20_000 * day, 20_001 * day];
+        // cell 0: clear both days (the newest wins); cell 1: the newest day lacks blue (so the day
+        // before, all bands); cell 2: green never positive (nothing); cell 3: only the first day
+        let mut b: HashMap<&str, Vec<Vec<f32>>> = HashMap::new();
+        b.insert("RRS443", vec![vec![0.010, 0.011, 0.01, 0.009], vec![0.020, nan, 0.01, nan]]);
+        b.insert("RRS490", vec![vec![0.008, 0.009, 0.01, 0.007], vec![0.016, 0.016, 0.01, nan]]);
+        b.insert("RRS560", vec![vec![0.002, 0.003, 0.0, 0.002], vec![0.004, 0.004, -0.001, nan]]);
+        b.insert("RRS665", vec![vec![0.0004, 0.0005, 0.0, 0.0003], vec![0.0008, 0.0008, 0.0, nan]]);
+        let (out, newest) = colour_composite(&b, &days).unwrap();
+        assert_eq!(newest, days[1]);
+        let f = |p: Param| &out.iter().find(|x| x.0 == p).unwrap().2;
+        assert_eq!(f(Param::RrsBlue)[0], 0.020);
+        assert_eq!(f(Param::RrsRed)[0], 0.0008);
+        // cell 1 from the first day in every band (not a mix of days)
+        assert_eq!((f(Param::RrsBlue)[1], f(Param::RrsGreen)[1], f(Param::RrsRed)[1]), (0.011, 0.003, 0.0005));
+        assert!(f(Param::RrsGreen)[2].is_nan() && f(Param::Kd490)[2].is_nan());
+        let age = f(grib::COLOUR_AGE);
+        assert_eq!((age[0], age[1], age[3]), (0.0, 24.0, 24.0));
+        assert!((f(Param::Kd490)[0] - kd490(0.016, 0.004).unwrap()).abs() < 1e-6);
+        // only the clarity asked: no colour fields
+        b.remove("RRS443");
+        b.remove("RRS665");
+        let (out, _) = colour_composite(&b, &days).unwrap();
+        assert_eq!(out.iter().map(|x| x.0).collect::<Vec<_>>(), vec![Param::Kd490, grib::COLOUR_AGE]);
+        // written and read back: names, and the small reflectances kept
+        let grid = Grid::regular(2, 2, -37.0, 177.0, 0.01, 0.01);
+        let (out, newest) = colour_composite(
+            &{
+                let mut b2 = b.clone();
+                b2.insert("RRS443", vec![vec![0.010, 0.011, 0.01, 0.009], vec![0.020, nan, 0.01, nan]]);
+                b2.insert("RRS665", vec![vec![0.0004, 0.0005, 0.0, 0.0003], vec![0.0008, 0.0008, 0.0, nan]]);
+                b2
+            },
+            &days,
+        )
+        .unwrap();
+        let fields: Vec<Field> = out.into_iter().map(|(p, n, v)| composite_field(p, n, grid, newest, v)).collect();
+        let dir = std::env::temp_dir().join(format!("rrs300_rt_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.grb2");
+        write(&fields, grib::write::PROCESS_CMEMS_OC300, &path).unwrap();
+        let g = grib::GribFile::open(&path).unwrap();
+        let (_, red) = g.grid_at(Param::RrsRed, newest + day).expect("red");
+        assert!((red[0] - 0.0008).abs() < 2e-6 && (red[1] - 0.0005).abs() < 2e-6, "{red:?}");
+        assert!(g.grid_at(Param::Kd490, newest).is_some());
+        let info = grib::scan(&path).unwrap();
+        let c = &info.runs[0].contents;
+        assert!(c.iter().any(|x| x == "water clarity") && c.iter().any(|x| x == "true colour") && c.iter().any(|x| x == "colour age"), "{c:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn chlorophyll_300m_dataset() {
+        let req = |model, params: &[&str], hours, every| Request {
+            model,
+            area: [175.6, -38.15, 178.6, -36.4],
+            params: params.iter().map(|s| s.to_string()).collect(),
+            hours,
+            every,
+            depth: 50.0,
+        };
+        assert_eq!(product_of(OC_CHL300), OC_L3);
+        assert_eq!(product_of(OC_CHL), OC);
+        let v = vars_for(Model::CmemsChl300, &["chl".to_string()]);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].dataset, OC_CHL300);
+        // the reflectance: the bands each choice needs, green once
+        let names = |p: &[&str]| vars_for(Model::CmemsChl300, &p.iter().map(|s| s.to_string()).collect::<Vec<_>>()).iter().map(|v| v.name).collect::<Vec<_>>();
+        assert_eq!(names(&["clarity"]), vec!["RRS490", "RRS560"]);
+        assert_eq!(names(&["colour"]), vec!["RRS443", "RRS560", "RRS665"]);
+        assert_eq!(names(&["chl", "clarity", "colour"]), vec!["CHL", "RRS443", "RRS490", "RRS560", "RRS665"]);
+        assert_eq!(product_of(OC_RRS300), OC_L3);
+        assert_eq!(process_of(Model::CmemsChl300), grib::write::PROCESS_CMEMS_OC300);
+        // the latest days, at most ten
+        let times: Vec<i64> = (0..20).map(|d| d * 86_400).collect();
+        let mut r = req(Model::CmemsChl300, &["chl"], 5 * 24, 24);
+        assert_eq!(times_for(Model::CmemsChl300, &r, &times, 0), vec![15, 16, 17, 18, 19]);
+        r.hours = 30 * 24;
+        assert_eq!(times_for(Model::CmemsChl300, &r, &times, 0).len(), 10);
+        assert!(download_estimate(&req(Model::CmemsChl300, &["chl"], 3 * 24, 24)) > 0);
     }
 
     #[test]

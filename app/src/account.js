@@ -6,7 +6,8 @@
 import { stamp, dateOf } from "./timefmt.js";
 import { ask } from "./ask.js";
 
-const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+// the API module, not window.__TAURI__ (that global is only there with withGlobalTauri, which TweedPlot doesn't set)
+import { invoke } from "@tauri-apps/api/core";
 const $ = (id) => document.getElementById(id);
 const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const PLANS = "https://tweedsmarine.nz/data";
@@ -144,6 +145,21 @@ export function setupAccount() {
       await load();
     });
   };
+  // developer switch: only offered on a developer's PC (debug build, TWEEDS_DEV=1, or C:\dev\tweedplot-data)
+  let dev = { available: false, direct: false };
+  const showDev = () => {
+    $("acct-dev").hidden = !dev.available;
+    $("acct-dev-direct").checked = !!dev.direct;
+  };
+  $("acct-dev-direct").onchange = async (e) => {
+    try {
+      const on = await invoke("tweeds_set_dev_direct", { on: e.target.checked });
+      dev.direct = on;
+      msg(on ? "Developer: subscription downloads now go straight to the sources from this PC." : "Developer: subscription downloads go through TweedsMarine data again.");
+    } catch (err) { msg(String(err), "bad"); }
+    showDev();
+  };
+  invoke("tweeds_dev").then((d) => { dev = d ?? dev; showDev(); }).catch(() => {});
   load();
-  return { refresh: load, get: () => saved };
+  return { refresh: load, get: () => saved, direct: () => !!(dev.available && dev.direct) };
 }

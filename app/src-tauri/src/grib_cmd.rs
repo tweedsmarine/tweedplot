@@ -44,7 +44,9 @@ pub(crate) async fn gribdl_start(app: tauri::AppHandle, req: gribdl::Request) ->
     let dir = DOWNLOAD_DIR.get().cloned().unwrap_or_else(|| PathBuf::from("grib"));
     let res = tauri::async_runtime::spawn_blocking(move || {
         // subscription data comes through TweedsMarine data, cut to the area on the server
-        if req.needs_subscription() {
+        // (unless the developer switch sends it straight to the sources, for testing)
+        let direct = crate::tweeds_cmd::dev_direct(&app);
+        if req.needs_subscription() && !direct {
             return crate::tweeds_cmd::download(&app, &req, &dir);
         }
         let last = *req.model.hours(req.hours, req.every).last().unwrap_or(&0);
@@ -55,7 +57,8 @@ pub(crate) async fn gribdl_start(app: tauri::AppHandle, req: gribdl::Request) ->
             let _ = app.emit("gribdl-progress", serde_json::json!({ "stage": label, "done": done, "total": total, "bytes": bytes }));
         };
         let d = gribdl::download_ex(&req, &run, &dir, &progress, &DL_CANCEL).map_err(|e| e.to_string())?;
-        Ok::<_, String>(serde_json::json!({ "path": d.path, "run": run, "name": label, "note": d.note }))
+        let via = if direct && req.needs_subscription() { Some("direct (developer)") } else { None };
+        Ok::<_, String>(serde_json::json!({ "path": d.path, "run": run, "name": label, "note": d.note, "via": via }))
     })
     .await
     .map_err(|e| e.to_string());
@@ -471,6 +474,17 @@ fn layer_values(f: &grib::GribFile, layer: &str, t: i64, depth: Option<f64>) -> 
             let (g, v) = f.grid_at(P::Chlorophyll, t)?;
             (g, v.iter().map(|x| if *x > 0.0 { x.log10() } else { f32::NAN }).collect())
         }
+        // water clarity as the depth (m) at which daylight has faded to about a third (1/Kd490),
+        // log10 like chlorophyll: from under a metre in a plume to 50 m and more offshore
+        "clarity" => {
+            let (g, v) = f.grid_at(P::Kd490, t)?;
+            (g, v.iter().map(|k| if *k > 0.0 { -k.log10() } else { f32::NAN }).collect())
+        }
+        // the sea's true colour, each cell red·65536 + green·256 + blue (0–255 each): see `true_colour`
+        "colour" => {
+            let ((g, r), (_, gr), (_, b)) = (f.grid_at(P::RrsRed, t)?, f.grid_at(P::RrsGreen, t)?, f.grid_at(P::RrsBlue, t)?);
+            (g, r.iter().zip(&gr).zip(&b).map(|((r, g), b)| true_colour(*r, *g, *b)).collect())
+        }
         "current" => {
             let ((g, u), (_, v)) = (f.grid_at(P::CurrentU, t)?, f.grid_at(P::CurrentV, t)?);
             (g, u.iter().zip(&v).map(|(a, b)| (a * a + b * b).sqrt() * KN).collect())
@@ -483,6 +497,23 @@ fn layer_values(f: &grib::GribFile, layer: &str, t: i64, depth: Option<f64>) -> 
             (g, v.iter().map(|x| if *x > 0.0 { x.log10() } else { f32::NAN }).collect())
         }
         "o2" => f.grid_at(P::Oxygen, t)?,
+        // seabed temperature, °C
+        "bottomt" => {
+            let (g, v) = f.grid_at(P::SeabedTemp, t)?;
+            (g, v.iter().map(|x| x - 273.15).collect())
+        }
+        // zooplankton spans decades like the phytoplankton: log10
+        "zooc" => {
+            let (g, v) = f.grid_at(P::Zooplankton, t)?;
+            (g, v.iter().map(|x| if *x > 0.0 { x.log10() } else { f32::NAN }).collect())
+        }
+        // against the long-term average, °C; the heatwave category 0–5
+        "ssta" => f.grid_at(P::SstAnomaly, t)?,
+        // categories and eddy numbers: the nearest day's grid, never a blend of two days
+        "mhw" => nearest_grid(f, P::Heatwave, t)?,
+        "eddies" => nearest_grid(f, P::Eddy, t)?,
+        // front lines from the currents (FTLE, per day)
+        "fronts" => f.grid_at(P::Ftle, t)?,
         "ph" => f.grid_at(P::Ph, t)?,
         // sea ice: per cent of the sea covered
         "ice" => {
@@ -497,6 +528,66 @@ fn layer_values(f: &grib::GribFile, layer: &str, t: i64, depth: Option<f64>) -> 
         _ => return None,
     };
     Some(out)
+}
+
+/// The grid of `p` whose time is nearest `t`, within its hold either side (`grib::hold_s`): for
+/// values that must not be blended between times (categories, numbers).
+fn nearest_grid(f: &grib::GribFile, p: grib::Param, t: i64) -> Option<(grib::Grid, Vec<f32>)> {
+    let (before, after) = grib::hold_s(p);
+    let x = f.series(p).into_iter().filter(|x| t >= x.valid_time - before && t <= x.valid_time + after).min_by_key(|x| (x.valid_time - t).abs())?;
+    Some((x.grid, x.values.clone()))
+}
+
+/// The eddies in a file (`grib::Param::Eddy`), as tracks: for each eddy number its kind (+1 warm
+/// core, −1 cold core) and, day by day, its centre and size: `[{ id, sign, days: [[t, lon, lat,
+/// radius km], …] }]`, oldest day first.
+#[tauri::command(async)]
+pub(crate) fn grib_eddy_tracks(path: String) -> Vec<serde_json::Value> {
+    let Some(f) = GRIBS.lock().unwrap_or_else(|e| e.into_inner()).get(&path).cloned() else {
+        return Vec::new();
+    };
+    let mut tracks: std::collections::BTreeMap<i64, (i32, Vec<[f64; 4]>)> = std::collections::BTreeMap::new();
+    let mut fields = f.series(grib::Param::Eddy);
+    fields.sort_by_key(|x| x.valid_time);
+    for x in fields {
+        let g = x.grid;
+        // per number: cell count, sums of i and j, area (km²)
+        let mut acc: std::collections::HashMap<i64, (f64, f64, f64, f64)> = std::collections::HashMap::new();
+        for (k, v) in x.values.iter().enumerate() {
+            if !v.is_finite() || v.abs() < 0.5 {
+                continue;
+            }
+            let id = v.round() as i64;
+            let (i, j) = ((k % g.ni) as f64, (k / g.ni) as f64);
+            let lat = g.lat0 + j * g.dlat;
+            let km2 = (g.dlon * 111.32 * lat.to_radians().cos().max(0.05)) * (g.dlat.abs() * 111.32);
+            let e = acc.entry(id).or_insert((0.0, 0.0, 0.0, 0.0));
+            e.0 += 1.0;
+            e.1 += i;
+            e.2 += j;
+            e.3 += km2;
+        }
+        for (id, (n, si, sj, km2)) in acc {
+            let (lon, lat) = (g.lon0 + si / n * g.dlon, g.lat0 + sj / n * g.dlat);
+            let r = (km2 / std::f64::consts::PI).sqrt();
+            let e = tracks.entry(id.abs()).or_insert((id.signum() as i32, Vec::new()));
+            e.1.push([x.valid_time as f64, lon, lat, (r * 10.0).round() / 10.0]);
+        }
+    }
+    tracks.into_iter().map(|(id, (sign, days))| serde_json::json!({ "id": id, "sign": sign, "days": days })).collect()
+}
+
+/// The sea's reflectance in red, green and blue (sr-1) as one number: red·65536 + green·256 + blue
+/// (exact in an f32), each 0–255 the square root of π·Rrs (the share of daylight the water sends back)
+/// over 0–15 %: fine steps where the water is dark, room for the brightest plume. The app turns these
+/// into display colours with the Brightness the skipper sets (wxshade.js `trueColourLut`).
+/// NaN where a band is missing.
+pub(crate) fn true_colour(r: f32, g: f32, b: f32) -> f32 {
+    if !(r.is_finite() && g.is_finite() && b.is_finite()) {
+        return f32::NAN;
+    }
+    let c = |x: f32| ((std::f32::consts::PI * x / 0.15).clamp(0.0, 1.0).sqrt() * 255.0).round();
+    c(r) * 65536.0 + c(g) * 256.0 + c(b)
 }
 
 /// One quantity on a thinned grid inside `bbox` at time `t`, for shading and
@@ -532,8 +623,11 @@ pub(crate) fn grib_grid_now(
     let (g, vals) = layer_values(&f, &layer, t, depth)?;
     // Include both the original values and the rounded values returned for shading.
     let precision = match layer.as_str() {
-        "sst" | "sst_err" | "subt" | "sss" | "subs" | "skin" | "thermo_str" | "shear_str" | "subcur" => 100.0,
-        "chl" | "phyc" | "nppv" | "ph" => 1000.0,
+        "sst" | "sst_err" | "subt" | "sss" | "subs" | "skin" | "thermo_str" | "shear_str" | "subcur" | "bottomt" | "ssta" => 100.0,
+        "chl" | "phyc" | "nppv" | "ph" | "clarity" | "zooc" | "fronts" => 1000.0,
+        "mhw" | "eddies" => 1.0,
+        // whole numbers: three colours packed in one
+        "colour" => 1.0,
         "ssh" => 100.0,
         _ => 10.0,
     };
@@ -827,11 +921,26 @@ pub(crate) fn point_values(f: &grib::GribFile, lat: f64, lon: f64, t: i64, depth
                     "subs": sub(grib::Param::SubSalinity).map(|s| (s * 100.0).round() / 100.0),
                     "skin": f.value(grib::Param::SkinTemp, lat, lon, t).map(|k| ((k - 273.15) * 100.0).round() / 100.0),
                     "chl": f.value(grib::Param::Chlorophyll, lat, lon, t).map(|c| (c * 1000.0).round() / 1000.0),
+                    // a "newest clear reading" picture: when the reading here was seen (its age is whole days)
+                    "chl_when": f.value(grib::CHL_AGE, lat, lon, t)
+                        .zip(f.series(grib::CHL_AGE).first().map(|x| x.valid_time))
+                        .map(|(a, vt)| vt - ((a / 24.0).round() * 24.0 * 3600.0) as i64),
+                    // water clarity: the light depth, m (see layer_values)
+                    "clarity": f.value(grib::Param::Kd490, lat, lon, t).filter(|k| *k > 0.0).map(|k| (10.0 / k).round() / 10.0),
+                    "colour_when": f.value(grib::COLOUR_AGE, lat, lon, t)
+                        .zip(f.series(grib::COLOUR_AGE).first().map(|x| x.valid_time))
+                        .map(|(a, vt)| vt - ((a / 24.0).round() * 24.0 * 3600.0) as i64),
                     "ssh": f.value(grib::Param::SeaLevel, lat, lon, t).map(|h| (h * 100.0).round() / 100.0),
                     "mld": f.value(grib::Param::MixedLayer, lat, lon, t).map(|d| (d * 10.0).round() / 10.0),
                     "phyc": f.value(grib::Param::Phytoplankton, lat, lon, t).map(|c| (c * 1000.0).round() / 1000.0),
                     "nppv": f.value(grib::Param::PrimaryProduction, lat, lon, t).map(|c| (c * 100.0).round() / 100.0),
                     "o2": f.value(grib::Param::Oxygen, lat, lon, t).map(|c| (c * 10.0).round() / 10.0),
+                    "bottomt": f.value(grib::Param::SeabedTemp, lat, lon, t).map(|k| ((k - 273.15) * 100.0).round() / 100.0),
+                    "zooc": f.value(grib::Param::Zooplankton, lat, lon, t).map(|c| (c * 1000.0).round() / 1000.0),
+                    "ssta": f.value(grib::Param::SstAnomaly, lat, lon, t).map(|d| (d * 100.0).round() / 100.0),
+                    // a category, not a smooth value: the nearest cell's, not a blend of neighbours
+                    "mhw": f.value(grib::Param::Heatwave, lat, lon, t).map(|c| c.round()),
+                    "fronts": f.value(grib::Param::Ftle, lat, lon, t).map(|x| (x * 100.0).round() / 100.0),
                     "ph": f.value(grib::Param::Ph, lat, lon, t).map(|c| (c * 1000.0).round() / 1000.0),
                     "ice": f.value(grib::Param::SeaIce, lat, lon, t).map(|c| (c * 100.0).round()),
                     "depth": stack_depth.or_else(|| f.series(grib::Param::SubTemp).first().or(f.series(grib::Param::SubSalinity).first()).map(|x| x.surface_value)),
@@ -943,6 +1052,18 @@ mod tests {
         // thinned to the limit
         let (.., ni2, nj2, _) = mosaic(&[(coarse, vec![&cv[..]]), (fine, vec![&fv[..]])], [170.0, -45.0, 179.0, -36.0], 300).unwrap();
         assert!(ni2 * nj2 <= 400, "{ni2}x{nj2}");
+    }
+
+    #[test]
+    fn true_colour_packs_three_channels() {
+        let unpack = |x: f32| ((x as u32) >> 16, ((x as u32) >> 8) & 255, (x as u32) & 255);
+        assert_eq!(unpack(super::true_colour(0.0, 0.0, 0.0)), (0, 0, 0));
+        // more than 15 % of daylight is the top; below zero (over-corrected) is 0
+        assert_eq!(unpack(super::true_colour(0.05, -0.001, 0.02)), (255, 0, 165));
+        // open ocean: blue well above green above red
+        let (r, g, b) = unpack(super::true_colour(0.0005, 0.0016, 0.0095));
+        assert!(b > g && g > r && b > 100, "{r} {g} {b}");
+        assert!(super::true_colour(f32::NAN, 0.0, 0.0).is_nan());
     }
 
     #[test]

@@ -19,6 +19,13 @@ How to use TweedPlot's sea and weather tools to decide where to fish. The **Refe
 | Surface temperature, fine detail | **MUR sea temperature** | A day or two old, 1 km | The best picture of fronts and eddies. Fill gaps in cloud by itself |
 | Surface temperature, today | **Himawari-9 sea temperature** | A few hours old, 2 km, hourly | Only where the sky is clear. Fetch 12–24 hours to fill cloud gaps. Reads the skin of the sea, so afternoon sun in calm weather warms it a degree or more |
 | Plankton, green water | **Chlorophyll-a** | About three days old, 9 km | Daily, gap-filled. Slow to change |
+| Plankton, fine detail | **Copernicus ocean colour 300 m** with **Chlorophyll-a** | About two days old, 300 m | Newest clear reading over the days you ask for; blank under cloud. Coastal water only: about 200 km (110 NM) out from the coast |
+| Clear and dirty water, plumes | **Copernicus ocean colour 300 m** with **Water clarity** and **True colour** | About two days old, 300 m | The same satellites, the same days: one picture from each spot's newest clear pass. Coastal water only, as above |
+| Front lines from the currents, through cloud | **Copernicus ocean model** with **Front lines** (subscription) | Model: today and up to ten days ahead, daily, about 4 km | Worked out from the last five days of currents. Turn on **Front lines (from the currents)** in the overlays to draw them over the sea temperature |
+| Eddies, outlined and tracked | **Copernicus ocean model** with **Eddy outlines and tracks** (subscription) | Model: the last ten days, today and up to ten days ahead, daily | Turn on **Eddies (outlines and tracks)** in the overlays |
+| Unusually warm or cold water, heatwaves | **Marine heatwaves and sea temperature anomaly** (free) | A day or two old, 5 km | Against the long-term average for the day of the year |
+| Temperature on the bottom (trawl) | **Copernicus ocean model** with **Seabed temperature** | Model: now to ten days ahead, 9 km, daily | The water temperature at the sea floor |
+| Food for baitfish | **Copernicus biology model** with **Zooplankton** | Model: now to ten days ahead, 28 km, daily | One step up the food chain from the chlorophyll |
 | Temperature and salinity below the surface | **HYCOM** with **Temperature and salinity at a depth**, and the **Depth** you want (10–500 m) | Model: now to eight days ahead, 9 km | One depth at a time: download again for another depth |
 | Currents | **HYCOM** with **Surface currents**, or **ECMWF IFS 0.1°** with **Surface currents** | Model, with a forecast | Non-tidal. Add the tidal stream from the chart's tidal diamonds (Reference › Tides) |
 | Eddies and big currents | **HYCOM** with **Sea surface height** | Model, with a forecast | The tide is not in it |
@@ -71,8 +78,41 @@ The model sees broad features. It will not find a sharp thermocline a few metres
 Chlorophyll is the green of the plankton, the base of the food chain. It is shown on a log scale, so each step along the bar is a multiple (0.05 to 5 mg/m³ covers most of it).
 
 - Higher values in blue water, away from rivers, often mean plankton blooms, upwelling or the edge of an eddy. Near river mouths and shallow estuaries high values are often sediment and runoff, so look at the salinity as well.
+- For detail, use **Copernicus ocean colour 300 m** with three to five days: each spot shows its newest clear reading, and the cursor read-out says which day it was seen ("seen yesterday", "seen 11 Dec, 3 d ago"). Older readings are where the water has been, not where it is.
+- The 300 m maps only reach about 200 km (110 NM) out from the coast: Copernicus makes them for coastal water only (outside European seas). Further offshore use **Copernicus chlorophyll** (4 km, gap-free) or **Chlorophyll-a** (VIIRS, 9 km).
+- Inside 50 m the reading is hidden (grey) to begin with: the seabed and river water make it read high there. **Hide inside 50 m** in Overlays turns this off.
 - The value is about three days old, and plankton change slowly, so it shows *where the productive water has been*. Fish and bait often sit at the edge of it, where it meets clearer water.
 - The most interesting places are where **a colour break in chlorophyll lines up with a temperature break**. That is a water-mass boundary.
+
+### Water clarity and true colour
+
+Tick **Water clarity** and **True colour** in **Copernicus ocean colour 300 m** (with or without the chlorophyll) and the same satellites' reflectance comes down with it.
+
+- **Clarity** is the depth daylight reaches before it fades to about a third (1/Kd490, from NASA's KD2 method), in metres: under a metre in a muddy plume, 5–15 m in green coastal water, 30–60 m in clear blue ocean. Brown is murky, deep blue is clear. The **clean-water line**, where green or brown water meets blue, is where game fish often work: bait holds on the dirty side, predators patrol the edge. Like the chlorophyll it is hidden inside 50 m to begin with.
+- **True colour** is the sea's own colour, as the satellite saw it with the sky and the glare taken out: deep blue offshore, teal to green where plankton bloom, pale khaki in silt and river water. No numbers, no filter: read it as you would a photo. **Brightness** under it lightens or darkens the picture to suit the scene. It shows plumes, blooms and current edges that no single number does, and in the shallows the seabed (sand banks show pale).
+- Both come from one pass in each spot (the newest clear one), and the cursor read-out gives the clarity and the day it was seen.
+
+### Front lines from the currents
+
+Tick **Front lines** in the **Copernicus ocean model** (subscription). TweedPlot follows the surface water back five days through the model's currents from every point of a grid twice as fine as the model's. Where water that is side by side now came from far apart, the currents have been drawing it together along a line: a front. Plankton, bait and the fish feeding on them collect along these lines, the same lines that show as colour and temperature breaks on a clear day. Because they come from the currents, they show under cloud too, and as a forecast for the days ahead.
+
+- Turn on **Front lines (from the currents)** in the overlays: dark purple lines on a white edge, wider for a stronger line, drawn over whatever is shaded (sea temperature, chlorophyll). **Sensitivity** sets how strong a line must be to be drawn (one setting with the temperature breaks).
+- Or shade **Front lines (currents)** itself: pale where the water is barely drawn together, dark red on the lines. The number is how fast neighbouring water was pulled together, per day: about 0.1 a weak line, 0.3 and more a strong one.
+- Where a front line lies along a temperature break or a chlorophyll edge, it is a real front. A line on its own under cloud is where to look first when the sky clears.
+- Lines wrap round eddies and stretch out into filaments between them. Near the edges of the area they thin out (the water came from outside it), so download a little wider than you need.
+- It is worked out from a model's currents (about 9 km), so it shows the eddies and filaments the model has. Small features under 10–20 km, and the tidal streams, are not in it.
+
+### Warmer or colder than normal, and marine heatwaves
+
+Tick **Marine heatwaves and sea temperature anomaly** in Get data (free). NOAA Coral Reef Watch compares each day's sea temperature with the long-term average for that day of the year.
+
+- **Sea temperature anomaly** is the difference, in °C: blue where the sea is colder than usual, red where it is warmer, white where it is about normal.
+- **Marine heatwave** shades only the water in a heatwave, one colour per category: **moderate** (yellow), **strong** (orange), **severe** (red), **extreme** (dark red), **beyond extreme** (near black). A heatwave here means the water has been well above its usual warmest for at least five days (Hobday et al.).
+- Read them as a guide to this season, not as a place to fish: in a warm year fish that usually stop further north can turn up further south, and cold-water species move deeper or away. The temperature itself (MUR, ACSPO) is still what you fish to.
+
+### Seabed temperature
+
+Tick **Seabed temperature** in the **Copernicus ocean model**. It is the model's water temperature at the sea floor, a daily mean: what fish living on the bottom feel, which the sea temperature at the surface doesn't tell you. On the shelf in summer the bottom water can be several degrees colder than the surface. It is a model, so treat it as a guide to where the colder and warmer bottom water lies, not to the tenth of a degree.
 
 ### Sea surface height and eddies
 
@@ -83,6 +123,8 @@ Sea surface height (SSH) is how high the sea surface stands above its long-term 
 - **Currents run along the contours of the surface height.** In the Southern Hemisphere the higher water is on the *left* of the flow looking downstream; in the Northern Hemisphere it is on the right. A steep change in SSH between blue and red is a strong current.
 - Eddies drift slowly, so a pattern in SSH can be trusted for days ahead. Overlay SSH with sea temperature (switch between them in **Weather layers and filters**, or use the cursor readout) to see whether the eddy has a warm or cold core.
 - Values are small. A change of 0.3 m across an eddy is strong. The model's resolution is about 9 km, so it cannot show small eddies.
+
+**Eddy outlines and tracks.** Tick **Eddy outlines and tracks** in the **Copernicus ocean model** (subscription) and turn on **Eddies (outlines and tracks)** in the overlays. TweedPlot finds each eddy in the day's sea surface height (a closed hill or hollow once the large-scale slope is taken out, at least 2 cm high and about 25 km across) and draws its outline: **red for a warm core**, **blue for a cold core**. Each eddy keeps its number from day to day, so a dashed line shows the path its centre has taken over the last ten days, and the label at its centre says how long it has been seen ("Warm core, 6 days"; "6+ days" if it was already there on the first day of the file). Step the chart time on to see where the model expects it to go. An eddy that has held together for weeks is a dependable feature to plan a trip round; a new one may not last.
 
 ### Currents
 

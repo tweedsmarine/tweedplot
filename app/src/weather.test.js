@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seaScale, seaTrackRange, filterRangeForGrid, filterColourStyle, fronts, filterable, forecastSpan, sliderStepForTime, weatherSelectionSummary, weatherVisibleInView, filterInUse, filterBounds, dataTimeStatus, applyPointTimePolicy, LAYERS, filterBand, bandDefault, bandOpacity, BAND_FADE, contourStepFor, stepDecimals, fishingScale, steppedStyle, seaStyleFor, majorStep, isothermProps, WARM, THERMAL, SEA_STYLES, frontLines, equalStops, BREAK_SENS, seaStyleChoices, recoloured, seaStyleKey, HALINE, ALGAE, BALANCE, SPEED } from "./weather.js";
+import { seaScale, seaTrackRange, filterRangeForGrid, filterColourStyle, fronts, filterable, forecastSpan, sliderStepForTime, weatherSelectionSummary, weatherVisibleInView, filterInUse, filterBounds, dataTimeStatus, applyPointTimePolicy, LAYERS, filterBand, bandDefault, bandOpacity, BAND_FADE, contourStepFor, stepDecimals, fishingScale, steppedStyle, seaStyleFor, majorStep, isothermProps, WARM, THERMAL, SEA_STYLES, frontLines, equalStops, BREAK_SENS, seaStyleChoices, recoloured, seaStyleKey, HALINE, ALGAE, BALANCE, SPEED, seenWhen, CHL_CUT_LAYERS, CHL_CUT_DEPTH, unpackRgb, TAILORED, CLEARPAL, trueColourKey, mhwText, ridgeLines, eddyFeatures } from "./weather.js";
 
 test("automatic filter follows the complete grid at each time without losing extremes", () => {
   const earlier = filterRangeForGrid({ range: [0, 22], values: [0, 20] }, null);
@@ -348,7 +348,7 @@ test("tailored colours: each sea layer its own palette, steps on the log layers'
   assert.deepEqual(seaStyleChoices(LAYERS.chl).map((c) => c.key), ["tailored", "tailored-smooth", "rainbow"]);
   assert.deepEqual(seaStyleChoices(LAYERS.ssh).map((c) => c.key), ["tailored", "rainbow"], "no steps without contours");
   assert.deepEqual(seaStyleChoices(LAYERS.wind), []);
-  for (const k of Object.keys(LAYERS)) if (LAYERS[k].ocean && LAYERS[k].scale) assert.ok(LAYERS[k].pal, `${k} has a palette`);
+  for (const k of Object.keys(LAYERS)) if (LAYERS[k].ocean && LAYERS[k].scale && !LAYERS[k].rgb && !LAYERS[k].cat) assert.ok(LAYERS[k].pal, `${k} has a palette`);
   // chlorophyll: flat between 0.1, 0.15, 0.2, 0.3 … mg/m³ (log10)
   const chl = seaStyleFor(LAYERS.chl, "tailored", null);
   assert.equal(chl.palette, ALGAE);
@@ -365,4 +365,90 @@ test("tailored colours: each sea layer its own palette, steps on the log layers'
   assert.equal(ssh.scale[0][1], BALANCE[0]);
   assert.equal(ssh.scale.at(-1)[1], BALANCE.at(-1));
   assert.equal(recoloured(LAYERS.current, SPEED).scale[0][1], SPEED[0]);
+});
+
+test("marine heatwave categories: flat colours, none left clear, in words; not filtered", () => {
+  const l = LAYERS.mhw;
+  assert.equal(l.min, 1);
+  assert.equal(filterable(l), false);
+  assert.deepEqual(l.cat.map(([v]) => v), [1, 2, 3, 4, 5]);
+  assert.equal(mhwText(0), "No heatwave");
+  assert.equal(mhwText(2), "Heatwave: strong (category 2)");
+  assert.equal(mhwText(4.2), "Heatwave: extreme (category 4)");
+  // new sea layers: the anomaly diverges about zero, seabed temperature warm like the sea temperature
+  assert.equal(TAILORED.ssta, BALANCE);
+  assert.equal(TAILORED.bottomt, WARM);
+  assert.ok(LAYERS.zooc.log && LAYERS.bottomt.auto);
+});
+
+test("front lines from the currents: one line along a ridge, none on a flat field", () => {
+  const ni = 60, nj = 50, values = [];
+  for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) { const d = (i - j - 5) / Math.SQRT2; values.push(0.05 + 0.3 * Math.exp(-(d * d) / 4)); }
+  const gs = { ni, nj, values, lon0: 170, lat0: -42, dlon: 0.04, dlat: 0.04 };
+  const r = ridgeLines(gs);
+  assert.equal(r.length, 1);
+  assert.ok(r[0].properties.km > 200, `${r[0].properties.km}`);
+  // it runs along the diagonal: each point about 5 cells east of the line i = j
+  for (const [lon, lat] of r[0].geometry.coordinates.slice(3, -3)) {
+    const i = (lon - 170) / 0.04, j = (lat + 42) / 0.04;
+    assert.ok(Math.abs(i - j - 5) < 1.5, `${i} ${j}`);
+  }
+  assert.equal(ridgeLines({ ...gs, values: values.map(() => 0.3) }).length, 0);
+  // too weak for the strong setting
+  assert.equal(ridgeLines({ ...gs, values: values.map((v) => v * 0.5) }, 0.2, 0.3).length, 0);
+});
+
+test("eddies: an outline round each numbered patch, tracks up to the time, labels where an eddy is that day", () => {
+  const ni = 20, nj = 20, values = new Array(ni * nj).fill(0);
+  for (let j = 4; j < 9; j++) for (let i = 4; i < 9; i++) values[j * ni + i] = 3; // warm core eddy 3
+  for (let j = 12; j < 16; j++) for (let i = 12; i < 16; i++) values[j * ni + i] = -7; // cold core eddy 7
+  const grid = { ni, nj, values, lon0: 170, lat0: -42, dlon: 0.1, dlat: 0.1 };
+  const day = 86400, t = 10 * day;
+  const tracks = [
+    { id: 3, sign: 1, days: [[7 * day, 170.4, -41.4, 30], [8 * day, 170.5, -41.4, 30], [9 * day, 170.55, -41.4, 30], [10 * day, 170.6, -41.4, 30], [11 * day, 170.7, -41.4, 30]] },
+    { id: 7, sign: -1, days: [[10 * day, 171.35, -40.65, 25]] },
+    { id: 9, sign: 1, days: [[5 * day, 171, -41, 20], [6 * day, 171.1, -41, 20]] },
+  ];
+  const f = eddyFeatures(grid, tracks, t, 5 * day);
+  assert.equal(f.outlines.length, 2);
+  assert.deepEqual(f.outlines.map((o) => o.properties.sign).sort(), [-1, 1]);
+  // a closed ring round the warm one, inside the grid cells 3.5–8.5
+  const warm = f.outlines.find((o) => o.properties.sign === 1).geometry.coordinates;
+  assert.deepEqual(warm[0], warm.at(-1));
+  for (const [lon] of warm) assert.ok(lon > 170.34 && lon < 170.86, `${lon}`);
+  // tracks: eddy 3 up to day 10 (four points), eddy 9 is gone but its track stays
+  const t3 = f.tracks.find((x) => x.properties.id === 3);
+  assert.equal(t3.geometry.coordinates.length, 4);
+  assert.ok(f.tracks.some((x) => x.properties.id === 9));
+  // labels: only the eddies there that day; eddy 3 seen for 4 days
+  assert.deepEqual(f.labels.map((l) => l.properties.text).sort(), ["Cold core, 1 day", "Warm core, 4 days"]);
+  // a track starting on the file's first day may be older than the file
+  assert.equal(eddyFeatures(grid, tracks, t, 7 * day).labels.find((l) => l.properties.id === 3).properties.text, "Warm core, 4+ days");
+});
+
+test("when a chlorophyll reading was seen, in words", () => {
+  const now = Date.UTC(2026, 11, 14, 3, 0) / 1000; // 14 Dec 16:00 in NZ
+  assert.equal(seenWhen(now - 3600, now), "today");
+  assert.equal(seenWhen(now - 26 * 3600, now), "yesterday");
+  assert.match(seenWhen(now - 3 * 86400, now), /11 Dec|Dec 11/);
+  assert.match(seenWhen(now - 3 * 86400, now), /3 d ago$/);
+  assert.ok(CHL_CUT_LAYERS.has("chl") && !CHL_CUT_LAYERS.has("sst"));
+  assert.equal(CHL_CUT_DEPTH, 50);
+});
+
+test("water clarity and true colour", () => {
+  // clarity: a log layer with its own palette, hidden inside 50 m like chlorophyll
+  assert.ok(LAYERS.clarity.log && LAYERS.clarity.ocean && LAYERS.clarity.params[0] === "Kd490");
+  assert.equal(TAILORED.clarity, CLEARPAL);
+  assert.ok(CHL_CUT_LAYERS.has("clarity") && !CHL_CUT_LAYERS.has("colour"));
+  assert.deepEqual(seaStyleChoices(LAYERS.clarity).map((c) => c.key), ["tailored", "tailored-smooth", "rainbow"]);
+  // true colour: no filter, no palettes to choose
+  assert.ok(!filterable(LAYERS.colour));
+  assert.deepEqual(seaStyleChoices(LAYERS.colour), []);
+  assert.deepEqual(unpackRgb(40 * 65536 + 70 * 256 + 200), [40, 70, 200, 255]);
+  assert.deepEqual(unpackRgb(0), [0, 0, 0, 255]);
+  // the key follows the brightness
+  const key = trueColourKey(0.5);
+  assert.deepEqual(key.map((k) => k[0]), ["Clear ocean", "Plankton", "Silt, runoff"]);
+  assert.notEqual(trueColourKey(0.9)[0][1], key[0][1]);
 });

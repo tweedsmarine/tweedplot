@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseColour, compileColour, compileOpacity, shadeImage, reliefOf } from "./wxshade.js";
+import { parseColour, compileColour, compileOpacity, shadeImage, reliefOf, trueColourLut, encodeRrs } from "./wxshade.js";
 
 test("colours", () => {
   assert.deepEqual(parseColour("#ff8000"), [255, 128, 0, 255]);
@@ -86,4 +86,43 @@ test("relief: lit from the north-west, unchanged on the flat, both picture kinds
     assert.ok(red(shaded, 0.25) > 200 && red(shaded, 0.75) < 200, `smooth=${smooth}`);
     assert.equal(shaded.data[3], 255, "alpha untouched");
   }
+});
+
+test("true colour: each value is its own colour, blended channel by channel", () => {
+  const pack = (r, g, b) => r * 65536 + g * 256 + b;
+  const tc = { lon0: 170, lat0: -40, dlon: 1, dlat: 1, ni: 2, nj: 1, values: [pack(40, 70, 200), pack(200, 240, 170)] };
+  const rgbStyle = { colour: (v) => { const n = Math.round(v); return [Math.floor(n / 65536) % 256, Math.floor(n / 256) % 256, n % 256, 255]; }, opacity: () => 1, rgb: true };
+  const img = shadeImage(tc, rgbStyle);
+  assert.deepEqual([...img.data.slice(0, 4)], [40, 70, 200, 255]);
+  assert.deepEqual([...img.data.slice(4, 8)], [200, 240, 170, 255]);
+  // blended: halfway between the two cells is halfway in each colour (not the packed numbers' mean)
+  const sm = shadeImage(tc, { ...rgbStyle, opacity: () => 0.5 }, true, null, 2, 4);
+  const mid = (sm.width / 2 - 1) * 4;
+  for (let c = 0; c < 3; c++) {
+    const lo = Math.min(tc.values.map((v) => [Math.floor(v / 65536) % 256, Math.floor(v / 256) % 256, v % 256][c])[0], [200, 240, 170][c]);
+    const hi = Math.max([40, 70, 200][c], [200, 240, 170][c]);
+    assert.ok(sm.data[mid + c] >= lo && sm.data[mid + c] <= hi, `channel ${c}: ${sm.data[mid + c]}`);
+  }
+  assert.equal(sm.data[3], 128);
+  // a missing cell: nothing there
+  const gap = shadeImage({ ...tc, values: [pack(1, 2, 3), NaN] }, rgbStyle, true, null, 2, 4);
+  assert.equal(gap.data[gap.data.length - 1], 0);
+});
+
+test("true colour brightness: natural in the middle, one hue at every setting", () => {
+  const show = (rgb, b) => rgb.map((x) => trueColourLut(b)[encodeRrs(x)]);
+  // open ocean deep blue, coastal water a muted green, silt pale: none saturated at the middle setting
+  const [r, g, b] = show([0.0005, 0.0016, 0.0095], 0.5);
+  assert.ok(b > 120 && b < 200 && g < b / 2 && r < g, `ocean ${r} ${g} ${b}`);
+  const coast = show([0.002, 0.01, 0.006], 0.5);
+  assert.ok(coast[1] > coast[2] && coast[2] > coast[0] && coast[1] < 200, `coast ${coast}`);
+  // brighter and darker keep the order of the channels (the hue)
+  for (const k of [0, 0.25, 0.75, 1]) {
+    const c = show([0.002, 0.01, 0.006], k);
+    assert.ok(c[1] >= c[2] && c[2] >= c[0], `${k}: ${c}`);
+  }
+  assert.ok(show([0.002, 0.01, 0.006], 0.75)[1] > coast[1] && show([0.002, 0.01, 0.006], 0.25)[1] < coast[1]);
+  assert.equal(trueColourLut(0.5)[0], 0);
+  assert.equal(encodeRrs(1), 255);
+  assert.equal(encodeRrs(-0.01), 0);
 });

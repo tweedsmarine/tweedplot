@@ -1090,8 +1090,9 @@ function chartsLoaded(info) {
 function enableChartLayers() {
   if (!chartMapLoaded || !chartStoreReady) return;
   for (const layer of map.getStyle().layers) {
-    // the boundary and fishing rule layers are switched by marine.js
-    if (layer.source === "chart" && !layer.id.startsWith("mar-")) map.setLayoutProperty(layer.id, "visibility", "visible");
+    // the boundary and fishing rule layers are switched by marine.js, and the weather's own layers drawn
+    // from the chart (depth contours over the sea colours, the chlorophyll 50 m cut) by weather.js
+    if (layer.source === "chart" && !layer.id.startsWith("mar-") && !layer.id.startsWith("wx-")) map.setLayoutProperty(layer.id, "visibility", "visible");
   }
   features?.setEnabled(true);
   layerVis?.apply();

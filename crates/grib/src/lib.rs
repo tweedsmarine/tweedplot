@@ -103,8 +103,47 @@ pub enum Param {
     PrimaryProduction,
     Oxygen,
     Ph,
+    /// Diffuse attenuation of light at 490 nm (m-1): how fast daylight fades going down, local code
+    /// 10/4/199. Clear ocean water about 0.02–0.05, green coastal water 0.1–0.5, a muddy plume 1 and
+    /// more. Worked out from satellite reflectance (NASA's KD2 algorithm).
+    Kd490,
+    /// Remote-sensing reflectance (sr-1) of the sea in red (665 nm), green (560 nm) and blue (443 nm)
+    /// light: the water's own colour, with the sky and the surface glint taken out. Local codes
+    /// 10/4/200–202; drawn together as the sea's true colour.
+    RrsRed,
+    RrsGreen,
+    RrsBlue,
+    /// Sea temperature at the sea floor (K), local code 10/3/194 (Copernicus Marine `tob`, daily):
+    /// what trawl species on the bottom feel.
+    SeabedTemp,
+    /// Zooplankton (mmol C m-3) at the surface, local code 10/4/204 (Copernicus Marine biogeochemistry
+    /// model `zooc`): the food one step up from the phytoplankton, eaten by baitfish.
+    Zooplankton,
+    /// Sea surface temperature anomaly (K = °C): today's against the same day's 1985–2012 average,
+    /// local code 10/3/195 (NOAA Coral Reef Watch CoralTemp, 5 km daily).
+    SstAnomaly,
+    /// Marine heatwave category (0 none, 1 moderate, 2 strong, 3 severe, 4 extreme, 5 beyond extreme,
+    /// Hobday et al. 2018), local code 10/3/196 (NOAA Coral Reef Watch, 5 km daily).
+    Heatwave,
+    /// Front lines from the currents: the backward finite-time Lyapunov exponent (per day), how fast
+    /// neighbouring surface water has been drawn together along a line over the past days. Local
+    /// code 10/4/205 (worked out by TweedPlot from Copernicus Marine currents).
+    Ftle,
+    /// Eddies found in the sea surface height, one grid a day: 0 outside, +n inside warm-core eddy n,
+    /// −n inside cold-core eddy n, the numbers kept from day to day (tracks). Local code 10/4/206
+    /// (worked out by TweedPlot from Copernicus Marine sea surface height).
+    Eddy,
     Other(u8, u8, u8),
 }
+
+/// The age (hours) of each chlorophyll reading at its field's valid time, in a "newest clear
+/// reading" composite (Copernicus 300 m): 0 where the reading is from the newest day, 24 from the
+/// day before, … Local code 10/4/198, kept as `Other` so no match on `Param` has to change.
+pub const CHL_AGE: Param = Param::Other(10, 4, 198);
+
+/// The same for the water clarity and true colour picture built from the same days' reflectance
+/// (all its fields come from one day in each cell): local code 10/4/203.
+pub const COLOUR_AGE: Param = Param::Other(10, 4, 203);
 
 impl Param {
     pub fn from_codes(discipline: u8, category: u8, number: u8, surface: u8) -> Self {
@@ -134,6 +173,16 @@ impl Param {
             (10, 4, 195) => Param::PrimaryProduction,
             (10, 4, 196) => Param::Oxygen,
             (10, 4, 197) => Param::Ph,
+            (10, 4, 199) => Param::Kd490,
+            (10, 4, 200) => Param::RrsRed,
+            (10, 4, 201) => Param::RrsGreen,
+            (10, 4, 202) => Param::RrsBlue,
+            (10, 3, 194) => Param::SeabedTemp,
+            (10, 4, 204) => Param::Zooplankton,
+            (10, 3, 195) => Param::SstAnomaly,
+            (10, 3, 196) => Param::Heatwave,
+            (10, 4, 205) => Param::Ftle,
+            (10, 4, 206) => Param::Eddy,
             (10, 3, 1) => Param::SeaLevel,
             (10, 2, 0) => Param::SeaIce,
             (10, 3, 0) if surface == 160 => Param::SubTemp,
@@ -771,8 +820,18 @@ pub fn scan(path: impl AsRef<Path>) -> Result<FileInfo, GribError> {
                     Param::PrimaryProduction => "primary production",
                     Param::Oxygen => "oxygen",
                     Param::Ph => "pH",
+                    Param::Kd490 => "water clarity",
+                    Param::RrsRed | Param::RrsGreen | Param::RrsBlue => "true colour",
+                    Param::SeabedTemp => "seabed temperature",
+                    Param::Zooplankton => "zooplankton",
+                    Param::SstAnomaly => "sea temperature anomaly",
+                    Param::Heatwave => "marine heatwave",
+                    Param::Ftle => "front lines",
+                    Param::Eddy => "eddies",
                     Param::Salinity | Param::SubSalinity => "salinity",
                     Param::Other(..) if f.centre == 98 && ecmwf_tp_scale(f.param).is_some() => "rain",
+                    Param::Other(10, 4, 198) => "chlorophyll age",
+                    Param::Other(10, 4, 203) => "colour age",
                     // say which, so an unread field can be identified
                     Param::Other(d, c, n) => {
                         let c = format!("other ({d}/{c}/{n})");
@@ -890,11 +949,24 @@ pub fn hold_s(p: Param) -> (i64, i64) {
         // hourly satellite views: the last stands half a day
         Param::SkinTemp => (3600, 12 * 3600),
         // daily, and three days old when published
-        Param::Chlorophyll => (12 * 3600, 6 * 86400),
+        // (and the clarity and colour from the same satellites)
+        Param::Chlorophyll | Param::Kd490 | Param::RrsRed | Param::RrsGreen | Param::RrsBlue => (12 * 3600, 6 * 86400),
+        // the age beside a composite stands as long as what it dates
+        Param::Other(10, 4, 198) | Param::Other(10, 4, 203) => (12 * 3600, 6 * 86400),
         // daily, of all the day's passes, on the server early the next day
         Param::SeaIce => (12 * 3600, 3 * 86400),
         // daily means from a model: each stands its day
-        Param::MixedLayer | Param::Phytoplankton | Param::PrimaryProduction | Param::Oxygen | Param::Ph => (12 * 3600, 12 * 3600),
+        Param::MixedLayer
+        | Param::Phytoplankton
+        | Param::PrimaryProduction
+        | Param::Oxygen
+        | Param::Ph
+        | Param::SeabedTemp
+        | Param::Zooplankton
+        | Param::Ftle
+        | Param::Eddy => (12 * 3600, 12 * 3600),
+        // daily satellite products, a day or two old when published (like the sea temperature analyses)
+        Param::SstAnomaly | Param::Heatwave => (12 * 3600, 4 * 86400),
         _ => (0, 0),
     }
 }

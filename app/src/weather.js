@@ -2,7 +2,7 @@
 // and a table comparing every loaded run at the cursor.
 import { createFlow, fieldFromDirSpeed } from "./flow.js";
 import { onSettled } from "./settle.js";
-import { createShadeLayer } from "./wxshade.js";
+import { createShadeLayer, trueColourLut, trueColourWhite, encodeRrs } from "./wxshade.js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -65,6 +65,20 @@ const CHL = [[-1.5, "#30123b"], [-1.2, "#4145ab"], [-1, "#4675ed"], [-0.7, "#39a
   [0.3, "#d1e834"], [0.5, "#fe9b2d"], [0.7, "#f36315"], [1, "#a51301"]];
 /** A chlorophyll value for people: two figures. */
 export const fmtChl = (v) => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v >= 0.1 ? v.toFixed(2) : v.toFixed(3));
+// water clarity: log10 of the light depth, m (0.5 … 60)
+const CLARITY = [[-0.3, "#a51301"], [0, "#f36315"], [0.3, "#f3c63a"], [0.6, "#a4fc3b"], [0.9, "#24eca6"], [1.2, "#39a2fc"],
+  [1.5, "#4145ab"], [1.8, "#30123b"]];
+/** The true colour layer's key: what the colours usually mean, from typical reflectance (Rrs red, green,
+ *  blue, sr-1) of each kind of water, drawn at the brightness set (the picture is the sea's own colour). */
+const TRUE_COLOUR_WATERS = [["Clear ocean", [0.0005, 0.0016, 0.0095]], ["Plankton", [0.0015, 0.006, 0.004]], ["Silt, runoff", [0.012, 0.018, 0.008]]];
+export function trueColourKey(bright = 0.5) {
+  const lut = trueColourLut(bright);
+  return TRUE_COLOUR_WATERS.map(([name, rgb]) => [name, `rgb(${rgb.map((x) => lut[encodeRrs(x)]).join(",")})`]);
+}
+/** How bright the true colour is drawn (0–1, see trueColourLut): the middle to begin with. */
+export const TRUE_COLOUR_BRIGHT = 0.5;
+/** A true colour value (red·65536 + green·256 + blue) as [r, g, b, 255]. */
+export const unpackRgb = (v) => { const n = Math.round(v); return [Math.floor(n / 65536) % 256, Math.floor(n / 256) % 256, n % 256, 255]; };
 const CHL_LEVELS = [0.02, 0.03, 0.05, 0.07, 0.1, 0.15, 0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3, 5, 7, 10, 15, 20, 30, 50];
 // mixed layer depth, m: shallow (warm, stratified) light, deep (mixed) dark
 const MLD = [[5, "#ffffcc"], [10, "#c7e9b4"], [20, "#7fcdbb"], [40, "#41b6c4"], [70, "#1d91c0"], [100, "#225ea8"], [200, "#0c2c84"]];
@@ -72,6 +86,16 @@ const MLD = [[5, "#ffffcc"], [10, "#c7e9b4"], [20, "#7fcdbb"], [40, "#41b6c4"], 
 const PHYC = [[-1, "#30123b"], [-0.7, "#4675ed"], [-0.4, "#1bcfd4"], [-0.1, "#61fc6c"], [0.2, "#d1e834"], [0.5, "#fe9b2d"], [0.8, "#a51301"]];
 const NPPV = [[-0.5, "#30123b"], [0, "#4675ed"], [0.5, "#1bcfd4"], [1, "#61fc6c"], [1.5, "#d1e834"], [2, "#fe9b2d"], [2.5, "#a51301"]];
 // dissolved oxygen, mmol/m³ (cold water holds more); pH (lower = more acidic)
+// front lines (FTLE, per day): pale where the water is barely drawn together, dark on the lines
+const FTLE = [[0.03, "#f1ecec"], [0.08, "#e6c0ac"], [0.12, "#dc957a"], [0.18, "#cf694c"], [0.25, "#bc3d2c"], [0.35, "#931d25"], [0.5, "#3c0912"]];
+// zooplankton, log10 mmol C/m³ (about 0.03 to 3)
+const ZOOC = [[-1.5, "#30123b"], [-1.1, "#4675ed"], [-0.7, "#1bcfd4"], [-0.3, "#61fc6c"], [0, "#d1e834"], [0.3, "#fe9b2d"], [0.5, "#a51301"]];
+// sea temperature against the long-term average, °C: blue colder, red warmer, white about normal
+const SSTA = [[-3, "#181c43"], [-2, "#1d5fbf"], [-1, "#76a8c9"], [-0.25, "#f1ecec"], [0.25, "#f1ecec"], [1, "#d98c75"], [2, "#b02b2c"], [3, "#3c0912"]];
+/** Marine heatwave categories (Hobday et al. 2018, the colours NOAA Coral Reef Watch uses):
+ *  1 moderate, 2 strong, 3 severe, 4 extreme, 5 beyond extreme; 0 (none) is left clear. */
+export const MHW_CATS = [[1, "#ffe066", "Moderate"], [2, "#ff9a3c", "Strong"], [3, "#e0331e", "Severe"], [4, "#8b0e17", "Extreme"], [5, "#3d0218", "Beyond extreme"]];
+const MHW = MHW_CATS.map(([v, c]) => [v, c]);
 const O2 = [[180, "#a50026"], [200, "#f46d43"], [220, "#fee090"], [240, "#e0f3f8"], [260, "#74add1"], [300, "#313695"]];
 const PH = [[7.9, "#a50026"], [7.95, "#f46d43"], [8.0, "#fee090"], [8.05, "#e0f3f8"], [8.1, "#74add1"], [8.15, "#313695"]];
 // below the surface (Copernicus depth stack): the thermocline and shear depth (m, shallow light,
@@ -127,6 +151,8 @@ export const AMP = ["#f1ecec", "#e6c0ac", "#dc957a", "#cf694c", "#bc3d2c", "#931
 export const BALANCE = ["#181c43", "#1d5fbf", "#76a8c9", "#f1ecec", "#d98c75", "#b02b2c", "#3c0912"]; // sea surface height, about 0
 export const SPEED = ["#fffdcd", "#d7d67e", "#9cbd3f", "#5aa22b", "#22812f", "#0e5d2f", "#11371c"]; // current speed
 export const DENSE = ["#e6f1f1", "#a5cfdc", "#7aa8d8", "#7b7dcd", "#7a53a8", "#5f2f7c", "#360e24"]; // dissolved oxygen
+// water clarity (light depth): murky brown where shallow light, clear blue where it goes deep
+export const CLEARPAL = ["#8c6d3f", "#b8995c", "#d8c98f", "#b6d4ae", "#78b9c6", "#3a8bbd", "#1f5a99", "#142f66"];
 export const ICEPAL = ["#040613", "#232758", "#355899", "#3f88b7", "#6bb9cb", "#b8e3e5", "#eafdfd"]; // sea ice: more ice whiter
 /** Each palette's name in the Colours list, and the contour colour that shows on it. */
 const PAL_INFO = new Map([
@@ -135,11 +161,12 @@ const PAL_INFO = new Map([
   [MATTER, { name: "Matter", line: "#1d2a33" }], [DEEP, { name: "Deep", line: "#1d2a33" }],
   [AMP, { name: "Amp", line: "#1d2a33" }], [BALANCE, { name: "Balance", line: "#1d2a33" }],
   [SPEED, { name: "Speed", line: "#1d2a33" }], [DENSE, { name: "Dense", line: "#1d2a33" }], [ICEPAL, { name: "Ice", line: "#1d2a33" }],
+  [CLEARPAL, { name: "Clarity", line: "#1d2a33" }],
 ]);
 /** Which palette each sea layer is tailored with. */
 export const TAILORED = { sst: WARM, subt: WARM, skin: WARM, sss: HALINE, subs: HALINE, ph: HALINE, chl: ALGAE, phyc: ALGAE,
-  nppv: MATTER, o2: DENSE, mld: DEEP, thermo_depth: DEEP, shear_depth: DEEP, thermo_str: AMP, shear_str: AMP, sst_err: AMP,
-  ssh: BALANCE, current: SPEED, subcur: SPEED, ice: ICEPAL };
+  nppv: MATTER, o2: DENSE, zooc: MATTER, bottomt: WARM, mld: DEEP, thermo_depth: DEEP, shear_depth: DEEP, thermo_str: AMP, shear_str: AMP, sst_err: AMP,
+  ssh: BALANCE, ssta: BALANCE, fronts: AMP, current: SPEED, subcur: SPEED, ice: ICEPAL, clarity: CLEARPAL };
 /** The colour styles, chosen per sea layer: its tailored palette in steps (at the contour interval,
  *  or at the tidy values on a log scale) or smooth, Thermal (temperature only), or the rainbow as before. */
 export const SEA_STYLES = {
@@ -323,12 +350,24 @@ export const LAYERS = {
   skin: { label: "Sea temperature, satellite hourly (Himawari)", unit: "°C", params: ["SkinTemp"], scale: SST, auto: true, contour: true, ocean: true },
   // chlorophyll is shaded, filtered and contoured on a log scale (the grid comes as log10 mg/m³)
   chl: { label: "Chlorophyll-a", unit: "mg/m³", params: ["Chlorophyll"], scale: CHL, auto: true, contour: true, ocean: true, log: true },
+  // from the 300 m reflectance (Sentinel-3): how deep daylight reaches (1/Kd490, log10 m like chlorophyll),
+  // and the sea's own colour (each value three colours packed in one; no filter, contours or relief)
+  clarity: { label: "Water clarity (light depth)", unit: "m", params: ["Kd490"], scale: CLARITY, auto: true, contour: true, ocean: true, log: true },
+  colour: { label: "True colour", unit: "", params: ["RrsRed"], scale: [], ocean: true, rgb: true },
   // Copernicus Marine models: the mixed layer, and the biology behind the chlorophyll
   mld: { label: "Mixed layer depth", unit: "m", params: ["MixedLayer"], scale: MLD, auto: true, contour: true, ocean: true },
   phyc: { label: "Phytoplankton", unit: "mmol/m³", params: ["Phytoplankton"], scale: PHYC, auto: true, contour: true, ocean: true, log: true },
   nppv: { label: "Primary production", unit: "mg C/m³/day", params: ["PrimaryProduction"], scale: NPPV, auto: true, contour: true, ocean: true, log: true },
   o2: { label: "Dissolved oxygen", unit: "mmol/m³", params: ["Oxygen"], scale: O2, auto: true, contour: true, ocean: true },
   ph: { label: "pH", unit: "", params: ["Ph"], scale: PH, auto: true, contour: true, ocean: true },
+  zooc: { label: "Zooplankton", unit: "mmol C/m³", params: ["Zooplankton"], scale: ZOOC, auto: true, contour: true, ocean: true, log: true },
+  // the daily sea-floor temperature (Copernicus): for trawl species on the bottom
+  bottomt: { label: "Seabed temperature", unit: "°C", params: ["SeabedTemp"], scale: SST, auto: true, contour: true, ocean: true },
+  // NOAA Coral Reef Watch, 5 km daily (free): against the long-term average, and the heatwave category
+  ssta: { label: "Sea temperature anomaly", unit: "°C", params: ["SstAnomaly"], scale: SSTA, contour: true, ocean: true },
+  // front lines worked out from the currents (backward FTLE, per day): strong lines dark
+  fronts: { label: "Front lines (currents)", unit: "/day", params: ["Ftle"], scale: FTLE, auto: true, ocean: true, min: 0.03 },
+  mhw: { label: "Marine heatwave", unit: "", params: ["Heatwave"], scale: MHW, min: 1, ocean: true, cat: MHW_CATS },
   current: { label: "Current", unit: "kn", params: ["CurrentU"], scale: CUR, ocean: true },
   ssh: { label: "Sea surface height", unit: "m", params: ["SeaLevel"], scale: SSH, ocean: true },
   ice: { label: "Sea ice concentration", unit: "%", params: ["SeaIce"], scale: ICE, min: 1, ocean: true },
@@ -351,7 +390,7 @@ export const LAYERS = {
 };
 
 /** Layers the low / target / high filter works on: anything shaded from one GRIB (not the agreement or error displays). */
-export const filterable = (l) => !!l && !l.compare && !l.verify;
+export const filterable = (l) => !!l && !l.compare && !l.verify && !l.rgb && !l.cat;
 
 function seaQuantum(lo, hi) {
   const r = Math.max(hi - lo, 0.01);
@@ -394,14 +433,15 @@ export function dataTimeStatus(summary, params, time, allowPastAnalysis = false)
   if (!times.length || !Number.isFinite(time)) return { state: "missing" };
   const first = Math.min(...times), last = Math.max(...times);
   if (time >= first && time <= last) return { state: "valid" };
-  const analysis = /VIIRS|MUR SST|ACSPO|Geo-Polar|Himawari|sea ice|Copernicus chlorophyll/i.test(`${summary?.model ?? ""} ${summary?.name ?? ""}`);
+  const analysis = /VIIRS|MUR SST|ACSPO|Geo-Polar|Himawari|sea ice|Copernicus chlorophyll|Copernicus ocean colour|Coral Reef Watch|heatwave/i.test(`${summary?.model ?? ""} ${summary?.name ?? ""}`);
   return time > last && analysis && allowPastAnalysis ? { state: "past", time: last } : { state: "missing" };
 }
 
 const SEA_POINT_PARAMS = {
   sst: "SeaTemp", sst_err: "SeaTempError", skin: "SkinTemp", sss: "Salinity", subt: "SubTemp",
-  subs: "SubSalinity", subcur: "SubCurrentU", chl: "Chlorophyll", ssh: "SeaLevel", cur: "CurrentU", ice: "SeaIce",
+  subs: "SubSalinity", subcur: "SubCurrentU", chl: "Chlorophyll", clarity: "Kd490", ssh: "SeaLevel", cur: "CurrentU", ice: "SeaIce",
   mld: "MixedLayer", phyc: "Phytoplankton", nppv: "PrimaryProduction", o2: "Oxygen", ph: "Ph",
+  zooc: "Zooplankton", bottomt: "SeabedTemp", ssta: "SstAnomaly", mhw: "Heatwave", fronts: "Ftle",
 };
 
 export function applyPointTimePolicy(row, summary, time, allowPastAnalysis) {
@@ -438,6 +478,10 @@ export function fronts(gs, min = 0.02) {
   }
   return out;
 }
+
+/** The chlorophyll cut: layers it applies to, and the depth (m) inside which the reading is hidden. */
+export const CHL_CUT_LAYERS = new Set(["chl", "clarity"]);
+export const CHL_CUT_DEPTH = 50;
 
 /** Temperature-break sensitivity: [weak, strong] gradient in °C per km (hysteresis, as Canny). A
  *  break line is traced through points of at least the weak gradient that join one of the strong. */
@@ -486,12 +530,20 @@ export function frontLines(gs, lo = 0.02, hi = 0.04, minKm = 5) {
       dir[k] = ang < 22.5 || ang >= 157.5 ? 0 : ang < 67.5 ? 1 : ang < 112.5 ? 2 : 3;
     }
   }
+  return crestLines(G, dir, gs, lo, hi, minKm);
+}
+
+/** Steps 3 to 6 of frontLines, for any strength `G` with the direction `dir` (0–3) across the line
+ *  at each point: thin to the crest, keep crests joined to a strong one, trace them into lines. */
+function crestLines(G, dir, gs, lo, hi, minKm) {
+  const { ni, nj, lon0, lat0, dlon, dlat } = gs;
+  const N = ni * nj;
   // 3. the crest: a point at least as strong as both its neighbours across the front
   const OFF = [[1, 0], [1, 1], [0, 1], [-1, 1]];
   const crest = new Uint8Array(N);
   for (let j = 1; j + 1 < nj; j++) for (let i = 1; i + 1 < ni; i++) {
     const k = j * ni + i, g = G[k];
-    if (!(g >= lo)) continue;
+    if (!(g >= lo) || dir[k] > 3) continue;
     const [a, b] = OFF[dir[k]];
     const g1 = G[(j + b) * ni + i + a], g2 = G[(j - b) * ni + i - a];
     // (beside a missing gradient, at an edge or by land, there is no telling: not a crest)
@@ -556,6 +608,95 @@ export function frontLines(gs, lo = 0.02, hi = 0.04, minKm = 5) {
   return out;
 }
 
+/**
+ * Front lines from the currents (the FTLE layer, "fronts") as lines: the crests of the field, where it
+ * is higher than on either side across the line (the direction it curves down most steeply, from its
+ * second derivatives), at least `lo` per day and joined to a point of at least `hi`; shorter than
+ * `minKm` dropped. Each line: { g: mean value, gmax, km }.
+ */
+export function ridgeLines(gs, lo = 0.12, hi = 0.2, minKm = 8) {
+  const { ni, nj, values } = gs ?? {};
+  if (!(ni >= 5 && nj >= 5) || !values?.length) return [];
+  const N = ni * nj, ok = (x) => x != null && Number.isFinite(x);
+  // a light 3×3 mean (the values are noisy from cell to cell)
+  const m = new Float64Array(N).fill(NaN);
+  for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) {
+    if (!ok(values[j * ni + i])) continue;
+    let sum = 0, n = 0;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const ii = i + a, jj = j + b;
+      if (ii >= 0 && ii < ni && jj >= 0 && jj < nj && ok(values[jj * ni + ii])) { sum += values[jj * ni + ii]; n++; }
+    }
+    m[j * ni + i] = sum / n;
+  }
+  // every point keeps its value (the crest test compares with it); 255: not a candidate
+  const G = Float64Array.from(m), dir = new Uint8Array(N).fill(255);
+  for (let j = 1; j + 1 < nj; j++) for (let i = 1; i + 1 < ni; i++) {
+    const k = j * ni + i, c = m[k];
+    const l = m[k - 1], r = m[k + 1], d = m[k - ni], u = m[k + ni];
+    const dl = m[k - ni - 1], dr = m[k - ni + 1], ul = m[k + ni - 1], ur = m[k + ni + 1];
+    if ([c, l, r, d, u, dl, dr, ul, ur].some((x) => x !== x)) continue;
+    // the Hessian on the grid (cells): the line runs along the eigenvector of the larger eigenvalue,
+    // and across it along the smaller (most negative: the field falls away fastest)
+    const hxx = l - 2 * c + r, hyy = d - 2 * c + u, hxy = (ur - ul - dr + dl) / 4;
+    const tr = hxx + hyy, disc = Math.sqrt(Math.max(0, ((hxx - hyy) / 2) ** 2 + hxy * hxy));
+    if (tr / 2 - disc >= 0) continue; // not curving down across: not a crest
+    let ang = (0.5 * Math.atan2(2 * hxy, hxx - hyy) * 180) / Math.PI + 90;
+    ang = ((ang % 180) + 180) % 180;
+    dir[k] = ang < 22.5 || ang >= 157.5 ? 0 : ang < 67.5 ? 1 : ang < 112.5 ? 2 : 3;
+  }
+  return crestLines(G, dir, gs, lo, hi, minKm);
+}
+
+/**
+ * Eddies (from a file with the eddy grids, Param "Eddy") as map features at time `t`:
+ * `grid` the day's grid nearest `t` (0 outside, +n warm core, −n cold core), `tracks` from
+ * grib_eddy_tracks ([{ id, sign, days: [[t, lon, lat, radius km]] }]). Returns { outlines, tracks,
+ * labels }: each eddy's outline, the line its centre has followed up to `t`, and a label at its
+ * centre ("Warm core, 6 days"). `since`: the file's first day (a track that starts there may be older).
+ */
+export function eddyFeatures(grid, tracks, t, since = null) {
+  const outlines = [], trackLines = [], labels = [];
+  const half = 12 * 3600;
+  if (grid?.values?.length) {
+    const { ni, nj, values } = grid;
+    // each number's box, then its outline from a 0/1 grid of that box (a ring round its cells)
+    const box = new Map();
+    for (let k = 0; k < values.length; k++) {
+      const v = values[k];
+      if (v == null || !Number.isFinite(v) || Math.abs(v) < 0.5) continue;
+      const id = Math.round(v), i = k % ni, j = (k - i) / ni;
+      const b = box.get(id) ?? box.set(id, [i, j, i, j]).get(id);
+      b[0] = Math.min(b[0], i); b[1] = Math.min(b[1], j); b[2] = Math.max(b[2], i); b[3] = Math.max(b[3], j);
+    }
+    for (const [id, [i0, j0, i1, j1]] of box) {
+      const a0 = Math.max(0, i0 - 1), b0 = Math.max(0, j0 - 1), a1 = Math.min(ni - 1, i1 + 1), b1 = Math.min(nj - 1, j1 + 1);
+      const w = a1 - a0 + 1, h = b1 - b0 + 1, sub = new Array(w * h);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) sub[j * w + i] = Math.round(values[(b0 + j) * ni + a0 + i] ?? 0) === id ? 1 : 0;
+      const g = { ni: w, nj: h, values: sub, lon0: grid.lon0 + a0 * grid.dlon, lat0: grid.lat0 + b0 * grid.dlat, dlon: grid.dlon, dlat: grid.dlat };
+      for (const f of isobars(g, 0, [0.5])) if (f.geometry.type === "LineString") {
+        outlines.push({ type: "Feature", properties: { id: Math.abs(id), sign: Math.sign(id) }, geometry: f.geometry });
+      }
+    }
+  }
+  for (const tr of tracks ?? []) {
+    const days = tr.days.filter((d) => d[0] <= t + half);
+    if (!days.length) continue;
+    if (days.length >= 2) trackLines.push({ type: "Feature", properties: { id: tr.id, sign: tr.sign }, geometry: { type: "LineString", coordinates: days.map((d) => [d[1], d[2]]) } });
+    const now = days.at(-1);
+    if (Math.abs(now[0] - t) > half) continue; // gone by this time
+    const n = Math.round((now[0] - days[0][0]) / 86400) + 1;
+    const older = since != null && days[0][0] <= since + half;
+    labels.push({ type: "Feature", properties: { id: tr.id, sign: tr.sign, r: now[3],
+      text: `${tr.sign > 0 ? "Warm" : "Cold"} core, ${older ? `${n}+` : n} day${n === 1 && !older ? "" : "s"}` },
+    geometry: { type: "Point", coordinates: [now[1], now[2]] } });
+  }
+  return { outlines, tracks: trackLines, labels };
+}
+
+/** Front-line (currents) sensitivity: [weak, strong] per day, as BREAK_SENS. */
+export const RIDGE_SENS = { strong: [0.2, 0.3], normal: [0.12, 0.2], sensitive: [0.07, 0.12] };
+
 for (const [k, pal] of Object.entries(TAILORED)) if (LAYERS[k]) LAYERS[k].pal = pal;
 
 // Display settings (per viewer)
@@ -572,9 +713,14 @@ const WX_DEFAULTS = { density: 5, size: 1.0, shading: "2", opacity: 0.45,
   // sea colours (SEA_STYLES), the sea layers' own shading strength (weather keeps `opacity`),
   // and the chart's depth contours drawn over a shaded sea layer (200 m, the shelf break, heavier)
   seaStyle: SEA_STYLE_DEFAULT, seaStyleBy: {}, seaOpacity: 0.9, depthLines: true,
+  // chlorophyll hidden where the chart's depth areas are shallower than 50 m: closer in, the seabed
+  // and river water colour the satellite reading
+  chlCut: true,
   // sea layers: blended between grid points (weather keeps shadeBlend), relief shading 0–1 (lit from the
   // NW), colours spread so each covers about as much of the water in view, temperature-break sensitivity
   seaBlend: true, seaRelief: 0.5, seaEqualise: false, breakSens: "normal",
+  // how bright the true colour is drawn (0–1)
+  tcBright: TRUE_COLOUR_BRIGHT,
   // relief on the weather layers (pressure reads as hills and hollows)
   wxRelief: 0.3,
   // per sea layer: { lo, tg, hi } (see seaScale)
@@ -588,6 +734,10 @@ const WX_DEFAULTS = { density: 5, size: 1.0, shading: "2", opacity: 0.45,
   src: {},
   // highlight sea temperature fronts (where the temperature changes fastest)
   breaks: false,
+  // front lines from the currents (the crests of the "fronts" layer), over whatever is shaded
+  ridges: false,
+  // eddy outlines, their tracks and labels (from a file with eddies)
+  eddies: false,
   // the depth (m) shown for the layers at depth when a file has a depth stack
   depth: 50,
   // all weather layers hidden from the chart (the toolbar button)
@@ -658,6 +808,23 @@ function shadingExpression(mode, layer = LAYERS.wind) {
 
 /** Matching chart colours and colour-bar stops for a filtered layer. `sea` (a fishing style for
  *  a sea layer, see seaStyleFor): { palette, step } — its ramp, in flat steps of `step` if given. */
+/** A heatwave category in words: "No heatwave", "Heatwave: strong (category 2)". */
+export function mhwText(c) {
+  const k = Math.round(c);
+  const cat = MHW_CATS.find(([v]) => v === k);
+  return cat ? `Heatwave: ${cat[2].toLowerCase()} (category ${k})` : "No heatwave";
+}
+
+/** When a reading in a "newest clear reading" picture was seen (epoch s), short: "today",
+ *  "yesterday", else the day and how many days ago ("12 Dec, 2 d ago"). */
+export function seenWhen(t, now = Date.now() / 1000) {
+  const day = (x) => Math.floor((x + new Date(x * 1000).getTimezoneOffset() * -60) / 86400);
+  const d = day(now) - day(t);
+  if (d <= 0) return "today";
+  if (d === 1) return "yesterday";
+  return `${new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${d} d ago`;
+}
+
 export function filterColourStyle(layer, filter, mode, sea = null) {
   if (sea?.palette && layer.ocean) {
     const scale = fishingScale(filter, sea.palette, sea.quant ?? null);
@@ -747,6 +914,7 @@ export function setupWeather(map, layers) {
   };
   const $ = (id) => document.getElementById(id);
   const loaded = new Map(); // path -> summary
+  const eddyTracks = new Map(); // path -> its eddy tracks (grib_eddy_tracks), asked once per load
   let display = null; // path shown on the chart
   let times = [];
   let timeStep = 3600;
@@ -781,6 +949,13 @@ export function setupWeather(map, layers) {
   map.addSource("wx-cells", { type: "geojson", data: fc([]) });
   map.addSource("wx-barbs", { type: "geojson", data: fc([]) });
   let seaStep = null; // the contour interval in view (the fishing styles' colour steps)
+  // whether a sea layer's shading is drawn now (set by draw): the depth contours and the 50 m cut go with it
+  let seaShaded = false;
+  const setSeaShaded = (on) => {
+    if (on === seaShaded) return;
+    seaShaded = on;
+    styleSeaLines(weatherVisibleInView(weatherView, wx.hidden, wx.navShow));
+  };
   /** Sea layers have their own shading strength (strong, so the colours read true); weather keeps `opacity`. */
   const seaShown = () => !!(LAYERS[wx.layer] ?? LAYERS.wind).ocean;
   const opacityNow = () => (seaShown() ? wx.seaOpacity ?? WX_DEFAULTS.seaOpacity : wx.opacity);
@@ -811,7 +986,7 @@ export function setupWeather(map, layers) {
     for (const id of pics) if (map.getLayer(id)) map.moveLayer(id, "wx-cells");
     if (map.getLayer("wx-backdrop")) map.moveLayer("wx-backdrop", pics.length ? pics[0] : "wx-cells");
     // depth contours straight over the shading, still under the land
-    for (const id of ["wx-depcnt", "wx-depcnt-lbl"]) if (map.getLayer(id)) map.moveLayer(id, shadingBefore());
+    for (const id of ["wx-shallow", "wx-depcnt", "wx-depcnt-lbl"]) if (map.getLayer(id)) map.moveLayer(id, shadingBefore());
   };
   map.addLayer({
     id: "wx-cells", type: "fill", source: "wx-cells",
@@ -850,6 +1025,14 @@ export function setupWeather(map, layers) {
   // where a front meets the shelf break or a canyon is where fish gather
   const hasChart = !!map.getSource("chart");
   if (hasChart) {
+    // chlorophyll cut inside 50 m: the chart's depth areas whose deeper limit is 50 m or less, in the
+    // grey of "no reading", over the shading and under the depth contours and land
+    map.addLayer({ id: "wx-shallow", type: "fill", source: "chart", "source-layer": "depare", layout: { visibility: "none" },
+      // only depth areas that chart a depth: never the chart's land, unsurveyed areas, lakes or gaps,
+      // which carry no depth (a missing one read as 0 m would grey the whole sea)
+      filter: ["all", ["has", "drval1"], ["!", ["has", "land"]], ["!", ["has", "uns"]], ["!", ["has", "lake"]], ["!", ["has", "gap"]],
+        ["<=", ["to-number", ["coalesce", ["get", "drval2"], ["+", ["to-number", ["get", "drval1"], 0], 0.01]], 0], CHL_CUT_DEPTH]],
+      paint: { "fill-color": "#b9c1c7", "fill-antialias": false } });
     const deep = ["coalesce", ["to-number", ["get", "valdco"]], -1];
     map.addLayer({ id: "wx-depcnt", type: "line", source: "chart", "source-layer": "depcnt", layout: { visibility: "none" },
       paint: { "line-color": "#22313b",
@@ -869,6 +1052,27 @@ export function setupWeather(map, layers) {
     paint: { "line-color": "#0b1a26", "line-opacity": 0.55, "line-width": ["+", breakWidth, 2] } }, beforeTop);
   map.addLayer({ id: "wx-breaks", type: "line", source: "wx-breaks", layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#00d8ff", "line-width": breakWidth } }, beforeTop);
+  // front lines from the currents (ridgeLines on the FTLE): dark purple on a white casing, wider for a stronger line
+  map.addSource("wx-ridges", { type: "geojson", data: fc([]) });
+  const ridgeWidth = ["interpolate", ["linear"], ["get", "g"], 0.1, 1.2, 0.25, 2.2, 0.5, 3.4];
+  map.addLayer({ id: "wx-ridges-case", type: "line", source: "wx-ridges", layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#ffffff", "line-opacity": 0.7, "line-width": ["+", ridgeWidth, 2] } }, beforeTop);
+  map.addLayer({ id: "wx-ridges", type: "line", source: "wx-ridges", layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#3b0a57", "line-width": ridgeWidth } }, beforeTop);
+  // eddies: outlines (red warm core, blue cold core) on a white edge, their tracks dashed, a label at the centre
+  map.addSource("wx-eddies", { type: "geojson", data: fc([]) });
+  map.addSource("wx-eddy-tracks", { type: "geojson", data: fc([]) });
+  map.addSource("wx-eddy-labels", { type: "geojson", data: fc([]) });
+  const eddyColour = ["case", [">", ["get", "sign"], 0], "#c0392b", "#1f5fa8"];
+  map.addLayer({ id: "wx-eddies-case", type: "line", source: "wx-eddies", layout: { "line-join": "round" },
+    paint: { "line-color": "#ffffff", "line-opacity": 0.75, "line-width": 4 } }, beforeTop);
+  map.addLayer({ id: "wx-eddies", type: "line", source: "wx-eddies", layout: { "line-join": "round" },
+    paint: { "line-color": eddyColour, "line-width": 2 } }, beforeTop);
+  map.addLayer({ id: "wx-eddy-tracks", type: "line", source: "wx-eddy-tracks", layout: { "line-join": "round", "line-cap": "round" },
+    paint: { "line-color": eddyColour, "line-width": 1.5, "line-opacity": 0.8, "line-dasharray": [2, 2] } }, beforeTop);
+  map.addLayer({ id: "wx-eddy-labels", type: "symbol", source: "wx-eddy-labels",
+    // drawn as label pictures ("lbl:…", see library.js labelImage): the map has no font glyphs offline
+    layout: { "icon-image": ["concat", "lbl:", ["get", "text"]], "icon-allow-overlap": false, "icon-size": 0.72, "icon-offset": [0, -22] } }, beforeTop);
   // animated current flow: particles on a canvas over the chart (flow.js)
   const flow = createFlow(map);
   map.addSource("wx-currdir", { type: "geojson", data: fc([]) });
@@ -951,10 +1155,11 @@ export function setupWeather(map, layers) {
     try {
       const s = await invoke("grib_load", { path });
       loaded.set(path, s);
+      eddyTracks.delete(path);
       if (!display) display = path;
       // an ocean file: show it (sea temperature first) under whatever weather is shown
       const ps = paramsOf(s);
-      const oceanKey = ["skin", "sst", "chl", "subt", "sss", "current", "ice", "mld", "phyc"].find((k) => ps.has(LAYERS[k].params[0]));
+      const oceanKey = ["skin", "sst", "chl", "subt", "sss", "current", "ice", "mld", "phyc", "mhw", "ssta", "bottomt"].find((k) => ps.has(LAYERS[k].params[0]));
       if (oceanKey && !LAYERS[wx.layer]?.ocean) {
         wx.layer = oceanKey;
         if (wx.shading === "off") wx.shading = "smooth";
@@ -1393,11 +1598,14 @@ export function setupWeather(map, layers) {
         map.getSource("wx-cells").setData(fc([]));
         cellsDrawn = false;
         shadeImg.show(null);
+        setSeaShaded(false);
         map.getSource("wx-barbs").setData(fc([]));
         map.getSource("wx-wavedir").setData(fc([]));
         map.getSource("wx-currdir").setData(fc([]));
         flow.setField(null);
         map.getSource("wx-breaks").setData(fc([]));
+        map.getSource("wx-ridges").setData(fc([]));
+        for (const id of ["wx-eddies", "wx-eddy-tracks", "wx-eddy-labels"]) map.getSource(id).setData(fc([]));
         map.getSource("wx-isobars").setData(fc([]));
         map.getSource("wx-isotherms").setData(fc([]));
         showCompareNote({}, null);
@@ -1421,10 +1629,13 @@ export function setupWeather(map, layers) {
       const bsrc = loaded.has(wx.src.breaks) ? wx.src.breaks : null;
       const breakKey = wx.breaks ? ["sst", "skin"].find((k) => (bsrc ? hasIn(bsrc, LAYERS[k].params[0]) : oceanPath(LAYERS[k]))) : null;
       const breakPath = breakKey ? bsrc ?? oceanPath(LAYERS[breakKey]) : null;
+      const eddyFiles = [...loaded].filter(([, s]) => paramsOf(s).has("Eddy")).map(([p]) => p);
+      const eddyPath = wx.eddies ? (eddyFiles.includes(wx.src.eddies) ? wx.src.eddies : eddyFiles.at(-1) ?? null) : null;
+      const ridgePath = wx.ridges ? (loaded.has(wx.src.ridges) && hasIn(wx.src.ridges, "Ftle") ? wx.src.ridges : oceanPath(LAYERS.fronts)) : null;
       drawError = null;
       // the other loaded files, for laying finer ones on top and coarser ones round (the backend keeps those of another resolution)
       const over = (base) => (wx.layered !== false && base ? [...loaded.keys()].filter((p) => p !== base) : null);
-      const [g, gs, gw, gp, [gcd, gcs], gb, [gfd, gfs]] = await Promise.all([
+      const [g, gs, gw, gp, [gcd, gcs], gb, [gfd, gfs], gr, [ge, te]] = await Promise.all([
         wx.arrows && (hasIn(pBarbs, "WindU") || hasIn(pBarbs, "WindSpeed")) ? invoke("grib_wind_grid", { path: pBarbs, t, bbox, maxPoints: arrowPts, over: over(pBarbs) }).catch(failed) : null,
         !shade ? null : layer.verify
           ? (verifyTarget ? invoke("grib_verify_grid", { paths: [], t: verifyTarget.t, at: t, forecast: verifyTarget.path, kind: layer.verify, bbox, maxPoints: shadePts })
@@ -1443,6 +1654,12 @@ export function setupWeather(map, layers) {
         flowPath && timeAllowed(flowPath, ["CurrentU"])
           ? Promise.all(["currentdir", "current"].map((layer) => invoke("grib_grid", { path: flowPath, layer, t, bbox, maxPoints: 6000 * AREA, over: over(flowPath) }).catch(failed)))
           : [null, null],
+        ridgePath && timeAllowed(ridgePath, ["Ftle"]) ? invoke("grib_grid", { path: ridgePath, layer: "fronts", t, bbox, maxPoints: shadePts, over: over(ridgePath) }).catch(failed) : null,
+        // the eddy numbers at full resolution (no thinning blends them away), and the tracks (once per file)
+        eddyPath ? Promise.all([
+          invoke("grib_grid", { path: eddyPath, layer: "eddies", t, bbox, maxPoints: 400000, over: null }).catch(failed),
+          eddyTracks.get(eddyPath) ?? invoke("grib_eddy_tracks", { path: eddyPath }).then((x) => { eddyTracks.set(eddyPath, x); return x; }).catch(() => []),
+        ]) : [null, null],
       ]);
       if (version !== drawVersion) return;
       showDrawError();
@@ -1503,6 +1720,7 @@ export function setupWeather(map, layers) {
       }
       map.getSource("wx-isotherms").setData(fc(contours));
       shadeImg.show(shade && !wx.shadeCells && gs && !gs.error ? gs : null);
+      setSeaShaded(!!(shade && gs && !gs.error && LAYERS[wx.layer]?.ocean));
       if (gs && !gs.error && wx.shadeCells) {
         const hx = gs.dlon / 2, hy = gs.dlat / 2, min = layer.min ?? -Infinity;
         for (let j = 0; j < gs.nj; j++) {
@@ -1539,6 +1757,14 @@ export function setupWeather(map, layers) {
       map.getSource("wx-currdir").setData(fc(currents));
       flow.setField(gfd && gfs && !gfd.error && !gfs.error ? fieldFromDirSpeed(gfd, gfs) : null);
       map.getSource("wx-breaks").setData(fc(gb && !gb.error ? frontLines(gb, ...(BREAK_SENS[wx.breakSens] ?? BREAK_SENS.normal)) : []));
+      map.getSource("wx-ridges").setData(fc(gr && !gr.error ? ridgeLines(gr, ...(RIDGE_SENS[wx.breakSens] ?? RIDGE_SENS.normal)) : []));
+      {
+        const since = eddyPath ? forecastSpan(loaded.get(eddyPath))?.[0] ?? null : null;
+        const ef = eddyPath ? eddyFeatures(ge && !ge.error ? ge : null, te ?? [], t, since) : { outlines: [], tracks: [], labels: [] };
+        map.getSource("wx-eddies").setData(fc(ef.outlines));
+        map.getSource("wx-eddy-tracks").setData(fc(ef.tracks));
+        map.getSource("wx-eddy-labels").setData(fc(ef.labels));
+      }
       // the polygon cells only when they are what's drawn (emptied once when the picture takes over)
       if (cells.length || cellsDrawn) { map.getSource("wx-cells").setData(fc(cells)); cellsDrawn = cells.length > 0; }
       map.getSource("wx-barbs").setData(fc(barbs));
@@ -1579,7 +1805,7 @@ export function setupWeather(map, layers) {
   };
 
   // ---------- comparison table --------------------------------------------------------
-  const SEA_KEYS = ["sst", "sst_err", "skin", "sss", "subt", "subs", "subcur", "cur", "depth", "chl", "ssh", "ice", "mld", "phyc", "nppv", "o2", "ph"];
+  const SEA_KEYS = ["sst", "sst_err", "skin", "sss", "subt", "subs", "subcur", "cur", "depth", "chl", "clarity", "ssh", "ice", "mld", "phyc", "nppv", "o2", "ph", "zooc", "bottomt", "ssta", "mhw", "fronts"];
   /** The sea values of one file at the cursor, as short labelled pieces. */
   function seaParts(r) {
     const out = [];
@@ -1590,7 +1816,8 @@ export function setupWeather(map, layers) {
     if (r.subs != null) out.push(`${r.depth ?? "?"} m salinity ${r.subs.toFixed(2)}`);
     if (r.subcur) out.push(`${r.depth ?? "?"} m current ${r.subcur.kn.toFixed(1)} kn ${String(r.subcur.set).padStart(3, "0")}°`);
     if (r.cur) out.push(`Current ${r.cur.kn.toFixed(1)} kn ${String(r.cur.set).padStart(3, "0")}°`);
-    if (r.chl != null) out.push(`Chl-a ${fmtChl(r.chl)} mg/m³`);
+    if (r.chl != null) out.push(`Chl-a ${fmtChl(r.chl)} mg/m³${r.chl_when != null ? ` (seen ${seenWhen(r.chl_when)})` : ""}`);
+    if (r.clarity != null) out.push(`Clarity ${fmtChl(r.clarity)} m${r.colour_when != null ? ` (seen ${seenWhen(r.colour_when)})` : ""}`);
     if (r.ssh != null) out.push(`Sea height ${r.ssh >= 0 ? "+" : ""}${r.ssh.toFixed(2)} m`);
     if (r.ice != null) out.push(`Ice ${Math.round(r.ice)} %`);
     if (r.mld != null) out.push(`Mixed layer ${Math.round(r.mld)} m`);
@@ -1598,6 +1825,11 @@ export function setupWeather(map, layers) {
     if (r.nppv != null) out.push(`Production ${fmtChl(r.nppv)} mg C/m³/d`);
     if (r.o2 != null) out.push(`Oxygen ${Math.round(r.o2)} mmol/m³`);
     if (r.ph != null) out.push(`pH ${r.ph.toFixed(3)}`);
+    if (r.zooc != null) out.push(`Zooplankton ${fmtChl(r.zooc)} mmol C/m³`);
+    if (r.bottomt != null) out.push(`Seabed ${r.bottomt.toFixed(1)} °C`);
+    if (r.ssta != null) out.push(`${r.ssta >= 0 ? "+" : ""}${r.ssta.toFixed(1)} °C on normal`);
+    if (r.mhw != null) out.push(mhwText(r.mhw));
+    if (r.fronts != null) out.push(`Front line ${r.fronts.toFixed(2)}/day`);
     return out;
   }
   /** The values at a place and time from every loaded GRIB: { shown, rows }. `shown`: the shown
@@ -1746,6 +1978,16 @@ export function setupWeather(map, layers) {
   /** Cell opacity: the shading opacity, faded outside the highlight band when one is set. */
   /** The shading's fill-color expression: the filter's colours, or the layer's own scale. */
   function shadeColour(lay, sf) {
+    // true colour: the three channels unpacked from the value and brightened as trueColourLut does
+    // (for the older polygon cells): 255·min(1, (c/255)^1.2 · (0.15/white)^0.6)
+    // heatwave categories: one flat colour each, none blended between (0 is left clear by `min`)
+    if (lay.cat) return ["step", ["get", "v"], "#ffffff", ...lay.cat.flatMap(([v, c]) => [v - 0.5, c])];
+    if (lay.rgb) {
+      const b = Math.max(0, Math.min(1, Number(wx.tcBright ?? TRUE_COLOUR_BRIGHT)));
+      const k = 255 * (0.15 / trueColourWhite(b)) ** 0.6;
+      const ch = (e) => ["min", 255, ["*", k, ["^", ["/", e, 255], 1.2]]];
+      return ["rgb", ch(["%", ["floor", ["/", ["get", "v"], 65536]], 256]), ch(["%", ["floor", ["/", ["get", "v"], 256]], 256]), ch(["%", ["get", "v"], 256])];
+    }
     return sf ? filterColourStyle(lay, sf, wx.shading, seaOpts(lay)).expression : shadingExpression(lay.auto ? "smooth" : wx.shading, shownLayer(lay));
   }
   /** The picture's colours, fade and hidden ends: the same as the polygon cells'. */
@@ -1756,7 +1998,7 @@ export function setupWeather(map, layers) {
     const b = sf ? filterBounds(sf) : {};
     const colour = shadeColour(lay, sf);
     shadeImg.setStyle({ colour, opacity: cellOpacity(), lo: b.lo ? sf.lo : null, hi: b.hi ? sf.hi : null, min: lay.min ?? -Infinity,
-      relief: reliefNow(lay) });
+      relief: lay.rgb ? 0 : reliefNow(lay), rgb: !!lay.rgb, bright: wx.tcBright ?? TRUE_COLOUR_BRIGHT });
     if (shadeImgBlend !== blendNow()) { shadeImgBlend = blendNow(); shadeImg.setSmooth(shadeImgBlend); }
     map.setPaintProperty("wx-cells", "fill-color", colour); // the older cells too (their steps follow the contour interval)
   }
@@ -2017,12 +2259,16 @@ export function setupWeather(map, layers) {
     map.setPaintProperty("wx-breaks", "line-color", fishing ? "#00d8ff" : "#d81b60");
     map.setLayoutProperty("wx-isotherm-labels", "visibility", visible && !fishing ? "visible" : "none");
     map.setLayoutProperty("wx-isotherm-along", "visibility", visible && fishing ? "visible" : "none");
-    const depth = visible && !!wx.depthLines && !!lay.ocean && wx.shading !== "off" && loaded.size > 0;
+    // only while a sea layer is actually drawn at this time: not before the first draw, nor where the
+    // file has nothing for the chart time (they'd stand on their own over the chart)
+    const depth = visible && seaShaded && !!wx.depthLines && !!lay.ocean && wx.shading !== "off";
     for (const id of ["wx-depcnt", "wx-depcnt-lbl"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", depth ? "visible" : "none");
+    const cut = visible && seaShaded && wx.chlCut !== false && CHL_CUT_LAYERS.has(wx.layer) && wx.shading !== "off";
+    if (map.getLayer("wx-shallow")) map.setLayoutProperty("wx-shallow", "visibility", cut ? "visible" : "none");
   }
   function applyLayer() {
     const visible = weatherVisibleInView(weatherView, wx.hidden, wx.navShow);
-    for (const id of ["wx-barbs", "wx-wavedir", "wx-currdir", "wx-breaks", "wx-breaks-case", "wx-isobars", "wx-isobar-labels", "wx-isotherms", "wx-isotherm-labels"]) {
+    for (const id of ["wx-barbs", "wx-wavedir", "wx-currdir", "wx-breaks", "wx-breaks-case", "wx-ridges", "wx-ridges-case", "wx-eddies", "wx-eddies-case", "wx-eddy-tracks", "wx-eddy-labels", "wx-isobars", "wx-isobar-labels", "wx-isotherms", "wx-isotherm-labels"]) {
       map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
     }
     map.setLayoutProperty("wx-cells", "visibility", visible && wx.shading !== "off" && wx.shadeCells ? "visible" : "none");
@@ -2120,6 +2366,25 @@ export function setupWeather(map, layers) {
         sw.textContent = k % 10 === 0 ? k : "";
         el.append(sw);
       }
+    } else if (layer.cat) {
+      // heatwave categories: named swatches
+      for (const [, c, name] of layer.cat) {
+        const sw = document.createElement("span");
+        sw.style.background = c;
+        sw.style.color = inkFor(c);
+        sw.title = name;
+        sw.textContent = name;
+        el.append(sw);
+      }
+    } else if (layer.rgb) {
+      for (const [name, c] of trueColourKey(wx.tcBright ?? TRUE_COLOUR_BRIGHT)) {
+        const sw = document.createElement("span");
+        sw.style.background = c;
+        sw.style.color = inkFor(c);
+        sw.title = name;
+        sw.textContent = name;
+        el.append(sw);
+      }
     } else {
       for (const [v, c] of layer.scale) {
         const sw = document.createElement("span");
@@ -2143,10 +2408,23 @@ export function setupWeather(map, layers) {
       if (el.hidden) continue;
       el.title = `${layer.label}, ${layer.unit}`;
       if (!always) { swatches(el, shownLayer(layer)); continue; }
+      if (layer.rgb || layer.cat) {
+        // the sea's own colour, or the heatwave categories: what the colours mean, not a scale
+        const cap = document.createElement("div");
+        cap.className = "wx-key-title";
+        cap.textContent = layer.cat ? `${layer.label} (NOAA Coral Reef Watch)` : `${layer.label} (Sentinel-3)`;
+        const bar = document.createElement("div");
+        bar.className = "wx-legend";
+        swatches(bar, layer);
+        el.append(cap, bar);
+        continue;
+      }
       const cap = document.createElement("div");
       cap.className = "wx-key-title";
       const bnd = filterBand(f);
-      cap.textContent = `${layer.label} (${layer.unit})${bnd ? ` · band ${+bnd[0].toFixed(2)}–${+bnd[1].toFixed(2)}` : f?.set ? " · filter set" : ""}`;
+      // a log layer's band is held as log10: shown in the layer's own units, as under the bar
+      const bv = (x) => (layer.log ? fmtChl(10 ** x) : +x.toFixed(2));
+      cap.textContent = `${layer.label} (${layer.unit})${bnd ? ` · band ${bv(bnd[0])}–${bv(bnd[1])}` : f?.set ? " · filter set" : ""}`;
       const bar = document.createElement("div");
       bar.className = "wx-legend";
       el.append(cap, bar);
@@ -2392,11 +2670,19 @@ export function setupWeather(map, layers) {
     setSeaStyle(v) { wx.seaStyleBy = { ...(wx.seaStyleBy ?? {}), [wx.layer]: seaStyleKey(v) }; saveWx(); applyLayer(); draw(); },
     /** Relief shading of the shown layer, 0–1 (sea and weather layers each keep their own), and whether it applies. */
     relief: () => reliefNow(),
-    reliefApplies: () => { const l = LAYERS[wx.layer]; return !!l && wx.shading !== "off" && !l.compare && !l.verify; },
+    reliefApplies: () => { const l = LAYERS[wx.layer]; return !!l && wx.shading !== "off" && !l.compare && !l.verify && !l.rgb; },
     setRelief(v) {
       const x = Math.max(0, Math.min(1, Number(v) || 0));
       if (seaShown()) wx.seaRelief = x; else wx.wxRelief = x;
       saveWx(); styleShade();
+    },
+    /** How bright the true colour is drawn (0–1, the middle natural), and whether it applies. */
+    brightness: () => wx.tcBright ?? TRUE_COLOUR_BRIGHT,
+    brightnessApplies: () => !!LAYERS[wx.layer]?.rgb && wx.shading !== "off",
+    setBrightness(v) {
+      const x = Number(v);
+      wx.tcBright = Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : TRUE_COLOUR_BRIGHT;
+      saveWx(); styleShade(); drawLegend();
     },
     /** Colours spread over the water in view (each about the same share). */
     seaEqualise: () => !!wx.seaEqualise,
@@ -2413,18 +2699,26 @@ export function setupWeather(map, layers) {
         ["currFlow", "Current flow (animated)", ["CurrentU"], "current"],
         ["isobars", "Isobars", ["Mslp"], "isobars"],
         ["breaks", "Temperature breaks", ["SeaTemp", "SkinTemp"], "breaks"],
+        ["ridges", "Front lines (from the currents)", ["Ftle"], "ridges"],
+        ["eddies", "Eddies (outlines and tracks)", ["Eddy"], "eddies"],
         ["isotherms", "Contours and target line", null, null],
         ["depthLines", "Depth contours (200 m bold)", null, null],
+        ["chlCut", `Hide inside ${CHL_CUT_DEPTH} m (seabed and runoff colour the reading)`, null, null],
       ];
       return defs.map(([key, label, params, sk]) => {
         const paths = params ? [...loaded].filter(([, s]) => params.some((p) => paramsOf(s).has(p))).map(([p]) => p) : [...loaded.keys()];
         const path = key === "currArrows" || key === "currFlow" ? oceanPath(LAYERS.current) :
           key === "breaks" ? (loaded.has(wx.src.breaks) ? wx.src.breaks : oceanPath(LAYERS.sst) ?? oceanPath(LAYERS.skin)) :
+          key === "ridges" ? (loaded.has(wx.src.ridges) ? wx.src.ridges : oceanPath(LAYERS.fronts)) :
+          key === "eddies" ? (loaded.has(wx.src.eddies) ? wx.src.eddies : paths.at(-1) ?? null) :
           sk ? srcOf(sk) : null;
         const timeStatus = weatherView === "env" && params && path
           ? dataTimeStatus(loaded.get(path), params, t, allowPastAnalysis) : null;
         const shown = loaded.size > 0 && wx.shading !== "off";
-        const hasData = params ? paths.length > 0 : key === "depthLines" ? shown && hasChart && !!LAYERS[wx.layer]?.ocean : loaded.size > 0 && !!LAYERS[wx.layer]?.contour;
+        const hasData = params ? paths.length > 0
+          : key === "depthLines" ? shown && hasChart && !!LAYERS[wx.layer]?.ocean
+          : key === "chlCut" ? shown && hasChart && CHL_CUT_LAYERS.has(wx.layer)
+          : loaded.size > 0 && !!LAYERS[wx.layer]?.contour;
         return { key, label, on: !!wx[key], paths: params ? paths : [], path, timeStatus, hasData };
       }).filter((o) => o.hasData);
     },
@@ -2439,16 +2733,16 @@ export function setupWeather(map, layers) {
     /** Switch an overlay on or off, and optionally the file it is drawn from. */
     setOverlay(key, on, path) {
       if (on != null) wx[key] = on;
-      const sk = { arrows: "arrows", waveArrows: "waveArrows", currArrows: "current", currFlow: "current", isobars: "isobars", breaks: "breaks" }[key];
+      const sk = { arrows: "arrows", waveArrows: "waveArrows", currArrows: "current", currFlow: "current", isobars: "isobars", breaks: "breaks", ridges: "ridges", eddies: "eddies" }[key];
       if (path && sk) wx.src[sk] = path;
-      if (key === "depthLines") applyLayer();
+      if (key === "depthLines" || key === "chlCut") applyLayer();
       saveWx(); draw(); changed();
     },
     /** What is shown, as a preset: { layer, src, overlays, filter }. */
     config: () => ({
       layer: wx.shading === "off" ? "none" : wx.layer,
       src: { ...wx.src },
-      overlays: Object.fromEntries(["arrows", "waveArrows", "currArrows", "currFlow", "isobars", "isotherms", "breaks"].map((k) => [k, !!wx[k]])),
+      overlays: Object.fromEntries(["arrows", "waveArrows", "currArrows", "currFlow", "isobars", "isotherms", "breaks", "ridges", "eddies"].map((k) => [k, !!wx[k]])),
       filter: wx.seaFilter[wx.layer]?.set || LAYERS[wx.layer]?.auto ? { ...wx.seaFilter[wx.layer] } : null,
     }),
     /** Show a preset. Returns false when its layer isn't in the loaded files (nothing to show it on). */

@@ -20,6 +20,8 @@ pub mod cmems;
 pub mod coastal;
 pub mod data;
 pub mod ecmwf;
+pub mod eddies;
+pub mod fronts;
 pub mod ice;
 pub mod marine;
 pub mod ocean;
@@ -84,6 +86,14 @@ pub enum Model {
     CmemsPhy,
     CmemsBgc,
     CmemsChl,
+    /// Copernicus Marine ocean colour L3 from Sentinel-3 OLCI at 300 m (daily, not gap-filled):
+    /// written as one "newest clear reading" picture over the days asked, with each reading's
+    /// age beside it (`grib::CHL_AGE`).
+    CmemsChl300,
+    /// NOAA Coral Reef Watch (5 km, daily, free): the sea temperature against the same day's
+    /// long-term average (CoralTemp anomaly), and the marine heatwave category worked out from
+    /// it (Hobday et al.): see `ocean`.
+    CrwMhw,
 }
 
 /// What a model offers, for the download dialog.
@@ -111,7 +121,7 @@ pub struct ParamInfo {
 }
 
 impl Model {
-    pub fn all() -> [Model; 20] {
+    pub fn all() -> [Model; 22] {
         [
             Model::Gfs0p25,
             Model::Gfs0p50,
@@ -131,7 +141,9 @@ impl Model {
             Model::HycomEspc,
             Model::CmemsBgc,
             Model::CmemsChl,
+            Model::CmemsChl300,
             Model::ChlViirs,
+            Model::CrwMhw,
             Model::IceAsi,
         ]
     }
@@ -149,11 +161,13 @@ impl Model {
                 | Model::CmemsPhy
                 | Model::CmemsBgc
                 | Model::CmemsChl
+                | Model::CmemsChl300
+                | Model::CrwMhw
         )
     }
 
     pub fn is_cmems(self) -> bool {
-        matches!(self, Model::CmemsPhy | Model::CmemsBgc | Model::CmemsChl)
+        matches!(self, Model::CmemsPhy | Model::CmemsBgc | Model::CmemsChl | Model::CmemsChl300)
     }
 
     /// The wave model whose fields can go in the same file as this model's wind.
@@ -338,6 +352,11 @@ impl Model {
                     ParamInfo { id: "total", name: "Total surface current, hourly (circulation + tides + wave drift)", fields: 2, default: false },
                     ParamInfo { id: "mld", name: "Mixed layer depth (daily)", fields: 1, default: false },
                     ParamInfo { id: "ssh", name: "Sea surface height (daily)", fields: 1, default: false },
+                    ParamInfo { id: "bottom", name: "Seabed temperature (daily)", fields: 1, default: false },
+                    // a finer grid than the model's (half its spacing): four values per model cell
+                    ParamInfo { id: "fronts", name: "Front lines (daily, worked out from the last five days of currents)", fields: 4, default: false },
+                    // with ten days before, for the tracks
+                    ParamInfo { id: "eddies", name: "Eddy outlines and tracks (daily, from the sea surface height)", fields: 2, default: false },
                     ParamInfo { id: "depth", name: "Temperature, salinity and current at a depth", fields: 4, default: false },
                     ParamInfo {
                         id: "stack",
@@ -357,6 +376,7 @@ impl Model {
                 params: vec![
                     ParamInfo { id: "chl", name: "Chlorophyll-a", fields: 1, default: true },
                     ParamInfo { id: "phyc", name: "Phytoplankton", fields: 1, default: true },
+                    ParamInfo { id: "zooc", name: "Zooplankton (food for baitfish)", fields: 1, default: false },
                     ParamInfo { id: "nppv", name: "Primary production", fields: 1, default: false },
                     ParamInfo { id: "o2", name: "Dissolved oxygen", fields: 1, default: false },
                     ParamInfo { id: "ph", name: "pH", fields: 1, default: false },
@@ -371,6 +391,34 @@ impl Model {
                 max_hours: 14 * 24,
                 steps: vec![(14 * 24, 24)],
                 params: vec![ParamInfo { id: "chl", name: "Chlorophyll-a", fields: 1, default: true }],
+                delay_h: 0,
+            },
+            // `hours` / 24 = how many of the latest days to build the picture from
+            Model::CmemsChl300 => ModelInfo {
+                id: self,
+                name: "Copernicus ocean colour 300 m (Sentinel-3; newest clear reading over the days asked)",
+                res_deg: cmems::OC300_RES,
+                max_hours: 10 * 24,
+                steps: vec![(10 * 24, 24)],
+                params: vec![
+                    ParamInfo { id: "chl", name: "Chlorophyll-a", fields: 2, default: true },
+                    // worked out from the reflectance: two bands for the clarity, three for the colour
+                    ParamInfo { id: "clarity", name: "Water clarity", fields: 2, default: false },
+                    ParamInfo { id: "colour", name: "True colour", fields: 3, default: false },
+                ],
+                delay_h: 0,
+            },
+            // `hours` / 24 = how many of the latest daily maps
+            Model::CrwMhw => ModelInfo {
+                id: self,
+                name: "Marine heatwaves and sea temperature anomaly 5 km, daily (NOAA Coral Reef Watch)",
+                res_deg: 0.05,
+                max_hours: 14 * 24,
+                steps: vec![(14 * 24, 24)],
+                params: vec![
+                    ParamInfo { id: "mhw", name: "Marine heatwave category", fields: 1, default: true },
+                    ParamInfo { id: "ssta", name: "Sea temperature anomaly (against the long-term average)", fields: 1, default: true },
+                ],
                 delay_h: 0,
             },
             Model::HycomEspc => ModelInfo {
@@ -529,6 +577,7 @@ impl Model {
                 | Model::CmemsPhy
                 | Model::CmemsBgc
                 | Model::CmemsChl
+                | Model::CmemsChl300
         )
     }
 }
@@ -637,6 +686,7 @@ pub fn ocean_step(req: &Request) -> Option<(f64, usize)> {
         Model::MurSst => Some((0.01, ocean::mur_stride(req.area, (req.hours / 24).clamp(1, 14)))),
         Model::AcspoSst => Some((0.02, ocean::stride_for(req.area, 0.02, (req.hours / 24).clamp(1, 14) as usize))),
         Model::BlendedSst => Some((0.05, ocean::stride_for(req.area, 0.05, 2 * (req.hours / 24).clamp(1, 14) as usize))),
+        Model::CrwMhw => Some((0.05, ocean::stride_for(req.area, 0.05, req.params.len().max(1) * (req.hours / 24).clamp(1, 14) as usize))),
         Model::Himawari => Some((0.02, ocean::him_stride(req.area, (req.hours / req.every.max(1)).max(1) as usize))),
         _ => None,
     }
@@ -654,12 +704,16 @@ pub fn estimate_bytes(req: &Request) -> u64 {
         let ny = ((req.area[3] - req.area[1]).abs() / 0.01 / k).floor() + 1.0;
         return ((nx * ny * 1.6 + 200.0) * days as f64) as u64;
     }
-    if let Some((res, k)) = ocean_step(req).filter(|_| matches!(req.model, Model::AcspoSst | Model::BlendedSst)) {
+    if let Some((res, k)) = ocean_step(req).filter(|_| matches!(req.model, Model::AcspoSst | Model::BlendedSst | Model::CrwMhw)) {
         let days = (req.hours / 24).clamp(1, 14) as f64;
         let k = k as f64;
         let nx = (ocean::width(req.area) / res / k).floor() + 1.0;
         let ny = ((req.area[3] - req.area[1]).abs() / res / k).floor() + 1.0;
-        let fields = if req.model == Model::BlendedSst { 2.0 } else { 1.0 };
+        let fields = match req.model {
+            Model::BlendedSst => 2.0,
+            Model::CrwMhw => req.params.len().max(1) as f64,
+            _ => 1.0,
+        };
         return ((nx * ny * 1.6 + 200.0) * days * fields) as u64;
     }
     if req.model == Model::Himawari {
@@ -930,6 +984,8 @@ pub(crate) fn file_name(req: &Request, run: &Run, last: u32) -> String {
         Model::CmemsPhy => "CMEMS_PHY",
         Model::CmemsBgc => "CMEMS_BGC",
         Model::CmemsChl => "CMEMS_CHL",
+        Model::CmemsChl300 => "CMEMS_CHL300",
+        Model::CrwMhw => "CRW_MHW",
     };
     let lat = |v: f64| format!("{}{}", v.abs().round(), if v < 0.0 { "S" } else { "N" });
     let lon = |v: f64| {

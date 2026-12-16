@@ -1293,6 +1293,11 @@
               <div class="wx-row acct-buttons"><button id="acct-check" type="button" title="Ask TweedsMarine data how the subscription stands (goes on the internet)">Check now</button><button id="acct-renew" type="button" class="plain">Plans and prices</button><button id="acct-release" type="button" class="plain" title="Free this PC's place on the subscription, e.g. before moving to a new PC. Data you've downloaded stays">Release this PC</button></div>
             </div>
             <div id="acct-msg" class="wx-note" role="status"></div>
+            <div id="acct-dev" class="acct-dev" hidden>
+              <h3>Developer</h3>
+              <label class="check"><input id="acct-dev-direct" type="checkbox" /> Download subscription data direct from the sources (testing only)</label>
+              <p class="settings-note">Shown only on a developer's PC. Subscription sources are fetched and worked out on this PC, as the TweedsMarine data server would, without an account. For testing new sources before the server has them. Turn it off to test the real subscription path.</p>
+            </div>
             <p class="settings-note">Privacy: the areas you download are kept on the server only rounded to whole degrees, for 30 days, against misuse. No one else sees them.</p>
           </div>
           <div class="tab" data-tab="conn" hidden>
