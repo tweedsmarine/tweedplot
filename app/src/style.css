@@ -357,10 +357,12 @@ html.side-left #side-btn::after { content: "Data"; }
 .ctx .sizes button { flex: 1; text-align: center; border: 1px solid var(--border-outline-color); }
 
 /* ---------- GRIB loading ---------- */
-.progress { position: relative; height: 18px; border-radius: 4px; background: var(--container-section-color); overflow: hidden; margin: 4px 0; }
+/* progress: the text on its own line in the normal ink (readable whatever the fill), a thin bar under it */
+.progress { position: relative; padding: 0 0 7px; overflow: hidden; margin: 4px 0; }
 .progress[hidden] { display: none; }
-.progress .bar { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); transition: width 0.2s; }
-.progress span { position: relative; font-size: 11px; line-height: 18px; padding-left: 6px; color: var(--element-active-color); mix-blend-mode: difference; }
+.progress::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; border-radius: 3px; background: var(--container-section-color); }
+.progress .bar { position: absolute; left: 0; bottom: 0; height: 5px; width: 0; border-radius: 3px; background: var(--accent); transition: width 0.2s; }
+.progress span { display: block; font-size: 11.5px; line-height: 15px; color: var(--ink); overflow-wrap: anywhere; margin-bottom: 2px; }
 
 /* ---------- routing ---------- */
 .log { list-style: none; margin: 6px 0; padding: 0; font-size: 12px; max-height: 150px; overflow: auto; }
@@ -2382,7 +2384,7 @@ html[data-view="plan"] :is(#side, #work) .sp-routewx { display: none !important;
 #drawer :is(.list li.active, .list li.editing) { background: var(--container-background-color); }
 #drawer :is(.edit, .lib-manage, .ly-head, .anc-card .anc-state) { background: var(--card-bg); border-color: var(--line); }
 #drawer .anc-card .anc-state.on { background: var(--alert-running-container-background-color); color: var(--element-active-color); }
-#drawer .progress { background: var(--container-background-color); }
+#drawer .progress::before { background: var(--container-background-color); }
 #drawer table.cmp th, #drawer #tgt-table th { background: var(--container-background-color); }
 #drawer table.cmp tr:hover td { background: var(--container-background-color); }
 #drawer :is(table.cmp tr.active td, table.vf-table tr.on td) { background: var(--selected-enabled-background-color); }
