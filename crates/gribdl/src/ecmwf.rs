@@ -57,7 +57,11 @@ const GLOBAL_CACHE_LIMIT_DEFAULT: u64 = 5 * 1024 * 1024 * 1024;
 /// The 0.1° global-field cache's size limit: `RACENAV_ECMWF_CACHE_GB` (the TweedsMarine data
 /// server sets a larger one), else 5 GB.
 fn global_cache_limit() -> u64 {
-    std::env::var("RACENAV_ECMWF_CACHE_GB").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|g| *g > 0.0).map_or(GLOBAL_CACHE_LIMIT_DEFAULT, |g| (g * 1024.0 * 1024.0 * 1024.0) as u64)
+    std::env::var("RACENAV_ECMWF_CACHE_GB")
+        .ok()
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|g| *g > 0.0)
+        .map_or(GLOBAL_CACHE_LIMIT_DEFAULT, |g| (g * 1024.0 * 1024.0 * 1024.0) as u64)
 }
 
 /// Where the 0.1° global fields are kept for re-use: `RACENAV_ECMWF_CACHE` (the TweedsMarine
@@ -751,7 +755,8 @@ mod tests {
     fn cache_keys_are_shared_between_ecmwf_and_its_mirror() {
         let root = Path::new("/tmp/x");
         let a = cache_path(root, "https://data.ecmwf.int/forecasts/20261023/00z/ifs/0p1/oper/20261023000000-24h-oper-fc-sfc.grib2", (5, 9));
-        let b = cache_path(root, "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com/20261023/00z/ifs/0p1/oper/20261023000000-24h-oper-fc-sfc.grib2", (5, 9));
+        let b =
+            cache_path(root, "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com/20261023/00z/ifs/0p1/oper/20261023000000-24h-oper-fc-sfc.grib2", (5, 9));
         assert_eq!(a, b);
     }
 
@@ -781,7 +786,11 @@ mod tests {
                     local: None,
                 };
                 let bytes = grib::write::encode(&field, 0);
-                index.push_str(&format!("{{\"param\": \"{name}\", \"levtype\": \"sfc\", \"step\": \"{f}\", \"_offset\": {}, \"_length\": {}}}\n", data.len(), bytes.len()));
+                index.push_str(&format!(
+                    "{{\"param\": \"{name}\", \"levtype\": \"sfc\", \"step\": \"{f}\", \"_offset\": {}, \"_length\": {}}}\n",
+                    data.len(),
+                    bytes.len()
+                ));
                 data.extend(bytes);
             }
             files.push((format!("-{f}h-oper-fc-sfc.index"), index.into_bytes()));
@@ -870,14 +879,16 @@ mod tests {
 
         // warm the rest; then a download of everything fetches nothing
         let got = std::sync::Mutex::new(Vec::new());
-        let w = warm(Model::EcmwfIfs0p1, &run, &["wind", "gust", "mslp", "rain", "temp"], &steps, &|d, n, _| got.lock().unwrap().push((d, n)), &cancel).unwrap();
+        let w =
+            warm(Model::EcmwfIfs0p1, &run, &["wind", "gust", "mslp", "rain", "temp"], &steps, &|d, n, _| got.lock().unwrap().push((d, n)), &cancel).unwrap();
         assert_eq!(w.steps, 3);
         assert_eq!(w.had, 9, "wind and msl were cached already");
         assert_eq!(w.fetched, 9, "2t, tp and 10fg in three steps");
         assert_eq!(got.lock().unwrap().last(), Some(&(3, 3)));
         let n = requests.load(Ordering::Relaxed);
         let total = std::sync::Mutex::new(0u64);
-        let (all, _) = download(&req(&["wind", "gust", "mslp", "rain", "temp"]), &run, &root.join("c"), &|_, _, b| *total.lock().unwrap() = b, &cancel).unwrap();
+        let (all, _) =
+            download(&req(&["wind", "gust", "mslp", "rain", "temp"]), &run, &root.join("c"), &|_, _, b| *total.lock().unwrap() = b, &cancel).unwrap();
         assert_eq!(requests.load(Ordering::Relaxed), n, "everything came from the cache");
         assert_eq!(*total.lock().unwrap(), 0);
         let f = grib::GribFile::open(&all).unwrap();

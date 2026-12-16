@@ -218,7 +218,14 @@ fn depth_of(f: &str, v: &[&str]) -> Option<(f64, &'static str)> {
         // feet, f, metres, M, fathoms, F: the metres, else the feet
         "DBT" | "DBS" | "DBK" => {
             let m = num(2).or_else(|| num(0).map(|ft| ft * 0.3048))?;
-            (m, match f { "DBS" => "surface", "DBK" => "keel", _ => "" })
+            (
+                m,
+                match f {
+                    "DBS" => "surface",
+                    "DBK" => "keel",
+                    _ => "",
+                },
+            )
         }
         _ => return None,
     };
@@ -376,7 +383,7 @@ mod tests {
             rmc("GP", "100000.00"),
             s("SDDPT,12.4,0.5"),
             s("SDDBT,40.7,f,12.4,M,6.8,F"), // a second kind from the same sounder: not used
-            rmc("GN", "100000.50"), // the other GPS: not used for positions
+            rmc("GN", "100000.50"),         // the other GPS: not used for positions
             rmc("GP", "100001.00"),
             s("SDDPT,12.0,-1.5"),
             rmc("GP", "100005.00"),

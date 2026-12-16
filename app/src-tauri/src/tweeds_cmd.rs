@@ -29,7 +29,9 @@ pub(crate) fn tweeds_subscription_models() -> serde_json::Value {
 #[tauri::command]
 pub(crate) fn tweeds_account(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     let s = client(&app)?.saved();
-    Ok(serde_json::json!({ "activated": s.device_id.is_some(), "device_id": s.device_id, "account": s.account, "checked": s.checked, "server": tweedsdata::server_url() }))
+    Ok(
+        serde_json::json!({ "activated": s.device_id.is_some(), "device_id": s.device_id, "account": s.account, "checked": s.checked, "server": tweedsdata::server_url() }),
+    )
 }
 
 #[tauri::command]
@@ -38,13 +40,27 @@ pub(crate) async fn tweeds_check(app: tauri::AppHandle) -> Result<serde_json::Va
 }
 
 #[tauri::command]
-pub(crate) async fn tweeds_activate(app: tauri::AppHandle, email: String, code: String, pc_name: String, replace: Option<String>) -> Result<serde_json::Value, String> {
+pub(crate) async fn tweeds_activate(
+    app: tauri::AppHandle,
+    email: String,
+    code: String,
+    pc_name: String,
+    replace: Option<String>,
+) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || client(&app)?.activate(&email, &code, &pc_name, replace.as_deref())).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn tweeds_trial(app: tauri::AppHandle, email: String, vessel: String, name: String, mmsi: String, phone: String, pc_name: String) -> Result<serde_json::Value, String> {
+pub(crate) async fn tweeds_trial(
+    app: tauri::AppHandle,
+    email: String,
+    vessel: String,
+    name: String,
+    mmsi: String,
+    phone: String,
+    pc_name: String,
+) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || client(&app)?.trial(&email, &vessel, &name, &mmsi, &phone, &pc_name)).await.map_err(|e| e.to_string())?
 }
 

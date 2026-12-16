@@ -642,9 +642,11 @@ pub async fn pbathy_pick_set_save(app: tauri::AppHandle, suggest: Option<String>
 #[tauri::command]
 pub async fn pbathy_pick_set_open(app: tauri::AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
-    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_title("Load own soundings").add_filter("TweedPlot library file", &["gpkg"]).blocking_pick_file())
-        .await
-        .map_err(|e| e.to_string())?;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title("Load own soundings").add_filter("TweedPlot library file", &["gpkg"]).blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     let Some(p) = picked else { return Ok(None) };
     Ok(Some(p.into_path().map_err(|e| e.to_string())?.to_string_lossy().into_owned()))
 }

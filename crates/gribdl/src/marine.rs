@@ -699,7 +699,10 @@ mod tests {
             std::env::remove_var(v);
         }
         assert_eq!(got, 1);
-        assert!(failed[0].starts_with("24CZ.zip: not a zip (a page titled \"Request blocked\")") && failed[0].ends_with("(the earlier copy is still used)"), "{failed:?}");
+        assert!(
+            failed[0].starts_with("24CZ.zip: not a zip (a page titled \"Request blocked\")") && failed[0].ends_with("(the earlier copy is still used)"),
+            "{failed:?}"
+        );
         assert!(failed[1].starts_with("eez_website.zip: not a zip"), "{failed:?}");
         assert!(failed[2].starts_with("ShpAUS-NZ.zip: not tried, LINZ is refusing"), "{failed:?}");
         assert_eq!(failed.len(), BOUNDARY_ZIPS.len() - 1);

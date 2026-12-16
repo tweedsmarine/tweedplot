@@ -81,7 +81,9 @@ fn server_error(status: u16, body: &str) -> String {
     let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
     match v["error"].as_str() {
         Some(e) => e.to_string(),
-        None if status == 502 || status == 503 || status == 504 => "TweedsMarine data is not answering just now (the server may be restarting): try again in a few minutes.".into(),
+        None if status == 502 || status == 503 || status == 504 => {
+            "TweedsMarine data is not answering just now (the server may be restarting): try again in a few minutes.".into()
+        }
         None => format!("TweedsMarine data answered {status}"),
     }
 }
@@ -273,7 +275,12 @@ impl Client {
             let st = &v["status"];
             match st["state"].as_str().unwrap_or("") {
                 "queued" => progress("Waiting its turn on TweedsMarine data", 0, 0, 0),
-                "running" => progress(&format!("TweedsMarine data is preparing {}", st["stage"].as_str().unwrap_or("your file")), st["done"].as_u64().unwrap_or(0) as usize, st["total"].as_u64().unwrap_or(0) as usize, 0),
+                "running" => progress(
+                    &format!("TweedsMarine data is preparing {}", st["stage"].as_str().unwrap_or("your file")),
+                    st["done"].as_u64().unwrap_or(0) as usize,
+                    st["total"].as_u64().unwrap_or(0) as usize,
+                    0,
+                ),
                 "done" => break st.clone(),
                 "failed" => return Err(format!("TweedsMarine data couldn't get it: {}", st["error"].as_str().unwrap_or("unknown problem"))),
                 "cancelled" => return Err("cancelled".into()),

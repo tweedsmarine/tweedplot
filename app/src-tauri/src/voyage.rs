@@ -129,9 +129,7 @@ fn track_name(v: &Voyage) -> String {
 /// Start (or carry on) today's track for the voyage.
 fn begin_track(v: &mut Voyage) {
     // today's track of this voyage carries on; otherwise a new one
-    let resume = v.tracks.last().filter(|id| {
-        lib().ok().and_then(|l| l.track(id).ok()).and_then(|t| t.stats.start).is_some_and(|s| local_day(s) == today())
-    });
+    let resume = v.tracks.last().filter(|id| lib().ok().and_then(|l| l.track(id).ok()).and_then(|t| t.stats.start).is_some_and(|s| local_day(s) == today()));
     match rec_begin_named(resume.map(String::as_str), &track_name(v)) {
         Ok(sum) => {
             if !v.tracks.contains(&sum.id) {
@@ -163,7 +161,10 @@ fn open_nmea(id: &str) {
     if g.as_ref().is_some_and(|(d, _)| *d == day) {
         return;
     }
-    *g = vdir(id).ok().and_then(|d| std::fs::OpenOptions::new().create(true).append(true).open(d.join(format!("nmea-{day}.log"))).ok()).map(|f| (day, std::io::BufWriter::new(f)));
+    *g = vdir(id)
+        .ok()
+        .and_then(|d| std::fs::OpenOptions::new().create(true).append(true).open(d.join(format!("nmea-{day}.log"))).ok())
+        .map(|f| (day, std::io::BufWriter::new(f)));
 }
 fn close_nmea() {
     if let Some((_, mut w)) = NMEA_OUT.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -199,7 +200,8 @@ fn start_inner(app: &tauri::AppHandle, mut v: Voyage, why: &str) -> Result<(), S
         s.on = true;
         s.current = Some(v.id.clone());
     });
-    *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Active { voyage: v, day: today(), instr_at: 0, ais_at: 0, hour_at: now - now % 3600, saved_at: now });
+    *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(Active { voyage: v, day: today(), instr_at: 0, ais_at: 0, hour_at: now - now % 3600, saved_at: now });
     let _ = app.emit("voyage", status_value());
     Ok(())
 }
@@ -343,7 +345,14 @@ fn ais_rows(id: &str, now: i64, s: &signalk::VesselState) {
         let f = |x: Option<f64>, d: usize| x.map(|x| format!("{x:.d$}")).unwrap_or_default();
         let name = t.name.clone().unwrap_or_default().replace([',', '"'], " ");
         let when = chrono::DateTime::from_timestamp(t.last_pos.unwrap_or(now), 0).map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_default();
-        rows.push_str(&format!("{when},{},{name},{tl:.6},{tn:.6},{},{},{},{}\n", t.mmsi, f(t.cog, 1), f(t.sog, 1), f(t.heading, 0), t.status.map(|x| x.to_string()).unwrap_or_default()));
+        rows.push_str(&format!(
+            "{when},{},{name},{tl:.6},{tn:.6},{},{},{},{}\n",
+            t.mmsi,
+            f(t.cog, 1),
+            f(t.sog, 1),
+            f(t.heading, 0),
+            t.status.map(|x| x.to_string()).unwrap_or_default()
+        ));
     }
     if !rows.is_empty() {
         append_csv(id, &format!("ais-{}.csv", today()), "time_utc,mmsi,name,lat,lon,cog_t,sog_kn,hdg_t,status", rows.trim_end());
@@ -393,7 +402,11 @@ fn hourly(s: &signalk::VesselState) -> String {
 pub(crate) fn resume(app: &tauri::AppHandle) {
     // from before voyages: the track recorder was on when the app closed
     if root().is_ok_and(|d| !d.join("state.json").exists()) {
-        let was_on = lib().ok().and_then(|l| std::fs::read_to_string(l.dir().join("recorder.json")).ok()).and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).is_some_and(|v| v["on"].as_bool() == Some(true));
+        let was_on = lib()
+            .ok()
+            .and_then(|l| std::fs::read_to_string(l.dir().join("recorder.json")).ok())
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .is_some_and(|v| v["on"].as_bool() == Some(true));
         set_state(|s| s.on = false);
         if was_on {
             if let Ok(v) = new_voyage(None) {
@@ -459,17 +472,34 @@ fn summary(v: &Voyage) -> Summary {
     let mut files: Vec<(String, u64)> = vdir(&v.id)
         .ok()
         .and_then(|d| std::fs::read_dir(d).ok())
-        .map(|r| r.flatten().filter_map(|e| Some((e.file_name().to_string_lossy().to_string(), e.metadata().ok()?.len()))).filter(|(n, _)| n != "voyage.json").collect())
+        .map(|r| {
+            r.flatten()
+                .filter_map(|e| Some((e.file_name().to_string_lossy().to_string(), e.metadata().ok()?.len())))
+                .filter(|(n, _)| n != "voyage.json")
+                .collect()
+        })
         .unwrap_or_default();
     files.sort();
     let mut days: Vec<String> = v.intervals.iter().map(|i| local_day(i[0])).collect();
     days.dedup();
-    Summary { id: v.id.clone(), name: v.name.clone(), notes: v.notes.clone(), created: v.created, last: v.last, days: days.len(), distance_nm, hours, tracks: v.tracks.clone(), files }
+    Summary {
+        id: v.id.clone(),
+        name: v.name.clone(),
+        notes: v.notes.clone(),
+        created: v.created,
+        last: v.last,
+        days: days.len(),
+        distance_nm,
+        hours,
+        tracks: v.tracks.clone(),
+        files,
+    }
 }
 
 fn status_value() -> serde_json::Value {
     let st = state();
-    let cur = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| a.voyage.clone()).or_else(|| st.current.as_deref().and_then(|id| load(id).ok()));
+    let cur =
+        ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| a.voyage.clone()).or_else(|| st.current.as_deref().and_then(|id| load(id).ok()));
     serde_json::json!({
         "on": st.on,
         "streams": st.streams,
@@ -644,7 +674,15 @@ mod tests {
 
     #[test]
     fn instruments_row_matches_its_header() {
-        let s = signalk::VesselState { lat: Some(-41.2), lon: Some(173.3), sog: Some(6.2), tws: Some(13.0), twd: Some(323.0), pressure: Some(1013.2), ..Default::default() };
+        let s = signalk::VesselState {
+            lat: Some(-41.2),
+            lon: Some(173.3),
+            sog: Some(6.2),
+            tws: Some(13.0),
+            twd: Some(323.0),
+            pressure: Some(1013.2),
+            ..Default::default()
+        };
         let row = instruments_line(1_795_860_000, &s);
         assert_eq!(row.split(',').count(), INSTR_HEAD.split(',').count());
         assert!(row.starts_with("2026-"));

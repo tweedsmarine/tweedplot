@@ -866,7 +866,8 @@ pub type Stage<'a> = &'a (dyn Fn(&str) + Sync);
 
 /// [`download_ex`], also saying which pass is running.
 pub fn download_staged(req: &Request, run: &Run, dir: &Path, progress: Progress, stage: Stage, cancel: &AtomicBool) -> Result<Downloaded> {
-    let two_passes = !req.model.is_ocean() && req.model.wave_companion().is_some() && req.params.iter().any(|p| p == "waves") && req.params.iter().any(|p| p != "waves");
+    let two_passes =
+        !req.model.is_ocean() && req.model.wave_companion().is_some() && req.params.iter().any(|p| p == "waves") && req.params.iter().any(|p| p != "waves");
     if !two_passes {
         return download_ex(req, run, dir, progress, cancel);
     }
@@ -1031,7 +1032,14 @@ pub(crate) fn file_name(req: &Request, run: &Run, last: u32) -> String {
 mod tests {
     #[test]
     fn what_needs_a_subscription() {
-        let r = |model: Model, params: &[&str]| Request { model, area: [170.0, -45.0, 176.0, -39.0], params: params.iter().map(|p| p.to_string()).collect(), hours: 48, every: 3, depth: 0.0 };
+        let r = |model: Model, params: &[&str]| Request {
+            model,
+            area: [170.0, -45.0, 176.0, -39.0],
+            params: params.iter().map(|p| p.to_string()).collect(),
+            hours: 48,
+            every: 3,
+            depth: 0.0,
+        };
         assert!(!r(Model::Gfs0p25, &["wind"]).needs_subscription());
         assert!(!r(Model::EcmwfIfs0p25, &["wind"]).needs_subscription());
         assert!(!r(Model::IceAsi, &["ice"]).needs_subscription());

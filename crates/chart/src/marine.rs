@@ -749,10 +749,16 @@ mod tests {
         let built = super::ensure_gpkgs(&base, &base.join(".unzipped")).unwrap();
         assert_eq!(built.len(), 1);
         let c = rusqlite::Connection::open(&built[0]).unwrap();
-        let tables: Vec<String> = c.prepare("SELECT table_name FROM gpkg_contents").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        let tables: Vec<String> =
+            c.prepare("SELECT table_name FROM gpkg_contents").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
         let t = tables.iter().find(|t| t.contains("mbound")).expect("a boundaries table").clone();
-        let kinds: Vec<(String, i64)> =
-            c.prepare(&format!("SELECT kind, count(*) FROM \"{t}\" GROUP BY kind")).unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+        let kinds: Vec<(String, i64)> = c
+            .prepare(&format!("SELECT kind, count(*) FROM \"{t}\" GROUP BY kind"))
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
         eprintln!("{kinds:?}");
         for k in ["ts", "cz", "eez"] {
             assert!(kinds.iter().any(|(x, n)| x == k && *n > 0), "no {k}: {kinds:?}");
