@@ -694,6 +694,100 @@ export function eddyFeatures(grid, tracks, t, since = null) {
   return { outlines, tracks: trackLines, labels };
 }
 
+/**
+ * Lines that have held: the parts of today's lines (`today`, features from ridgeLines or
+ * frontLines) that also had a line within `tolKm` on each of the earlier days (`past`, one array of
+ * line features a day). Water moves, so a line a few km off counts. The earlier days' lines are
+ * drawn onto `grid` (today's: lon0, lat0, dlon, dlat, ni, nj), widened by the tolerance, and today's
+ * line kept where every day has one; stretches shorter than `minKm` dropped. Each feature keeps
+ * today's properties, plus `days` (today and the earlier days).
+ */
+export function heldLines(today, past, grid, tolKm = 6, minKm = 8) {
+  const { ni, nj, lon0, lat0, dlon, dlat } = grid ?? {};
+  if (!(ni >= 2 && nj >= 2) || !today?.length || !past?.length) return [];
+  const N = ni * nj, count = new Uint8Array(N);
+  const midLat = lat0 + (nj * dlat) / 2;
+  const cellKm = Math.min(Math.abs(dlat) * 111.32, Math.abs(dlon) * 111.32 * Math.max(0.05, Math.cos((midLat * Math.PI) / 180)));
+  const r = Math.max(1, Math.ceil(tolKm / Math.max(cellKm, 1e-6)));
+  const cell = ([lon, lat]) => {
+    const i = Math.round((lon - lon0) / dlon), j = Math.round((lat - lat0) / dlat);
+    return i >= 0 && i < ni && j >= 0 && j < nj ? [i, j] : null;
+  };
+  for (const lines of past) {
+    const on = new Uint8Array(N);
+    for (const f of lines ?? []) {
+      const c = f.geometry?.coordinates ?? [];
+      for (let n = 0; n < c.length; n++) {
+        // the segment to the next point in steps of half a cell
+        const a = c[n], b = c[n + 1] ?? a;
+        const steps = Math.max(1, Math.ceil(Math.max(Math.abs((b[0] - a[0]) / dlon), Math.abs((b[1] - a[1]) / dlat)) * 2));
+        for (let s = 0; s <= steps; s++) {
+          const q = cell([a[0] + ((b[0] - a[0]) * s) / steps, a[1] + ((b[1] - a[1]) * s) / steps]);
+          if (q) on[q[1] * ni + q[0]] = 1;
+        }
+      }
+    }
+    // widened by r cells (a square: cheap, and close enough to a circle at a few cells)
+    const wide = new Uint8Array(N);
+    for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) {
+      if (!on[j * ni + i]) continue;
+      for (let b = Math.max(0, j - r); b <= Math.min(nj - 1, j + r); b++) wide.fill(1, b * ni + Math.max(0, i - r), b * ni + Math.min(ni - 1, i + r) + 1);
+    }
+    for (let k = 0; k < N; k++) count[k] += wide[k];
+  }
+  const need = past.length;
+  const km = (p, q) => Math.hypot((q[0] - p[0]) * 111.32 * Math.cos((p[1] * Math.PI) / 180), (q[1] - p[1]) * 111.32);
+  const out = [];
+  for (const f of today) {
+    const c = f.geometry?.coordinates ?? [];
+    let run = [];
+    const flush = () => {
+      let len = 0;
+      for (let n = 1; n < run.length; n++) len += km(run[n - 1], run[n]);
+      if (run.length >= 2 && len >= minKm) out.push({ type: "Feature", properties: { ...f.properties, days: need + 1, km: +len.toFixed(1) }, geometry: { type: "LineString", coordinates: run } });
+      run = [];
+    };
+    for (const p of c) {
+      const q = cell(p);
+      if (q && count[q[1] * ni + q[0]] >= need) run.push(p); else flush();
+    }
+    flush();
+  }
+  return out;
+}
+
+/** The days a grib summary has a parameter on, nearest each of the `n - 1` days before `t` (within
+ *  12 hours); null if any is missing (a line can't be said to have held without them). */
+export function pastDayTimes(summary, param, t, n) {
+  const times = (summary?.params ?? []).filter((p) => p.param === param).flatMap((p) => p.times ?? []).filter(Number.isFinite);
+  const out = [];
+  for (let k = 1; k < n; k++) {
+    const want = t - k * 86400;
+    let best = null;
+    for (const x of times) if (Math.abs(x - want) <= 12 * 3600 && (best == null || Math.abs(x - want) < Math.abs(best - want))) best = x;
+    if (best == null) return null;
+    out.push(best);
+  }
+  return out;
+}
+
+/** Days the water is followed back for the front lines (gribdl's `fronts_days:N`). */
+export const FRONTS_DAYS = [3, 5, 10];
+/** The parameters to send: the front lines carry how far back the water is followed. */
+export function withFrontsDays(model, params, days) {
+  const p = (params ?? []).filter((x) => !String(x).startsWith("fronts_days:"));
+  return model === "cmems_phy" && p.includes("fronts") ? [...p, `fronts_days:${FRONTS_DAYS.includes(days) ? days : 5}`] : p;
+}
+
+/** How long a line must have held to be marked: off (0) or days, today included. */
+export const HELD_DAYS = [0, 2, 3, 4, 5, 7];
+
+/** Front-line (currents) strength in words, for read-outs: the FTLE per day. */
+export function ftleStrength(v) {
+  if (typeof v !== "number" || !(v >= 0)) return null;
+  return v >= 0.3 ? "strong" : v >= 0.15 ? "moderate" : v >= 0.08 ? "weak" : "none";
+}
+
 /** Front-line (currents) sensitivity: [weak, strong] per day, as BREAK_SENS. */
 export const RIDGE_SENS = { strong: [0.2, 0.3], normal: [0.12, 0.2], sensitive: [0.07, 0.12] };
 
@@ -736,6 +830,8 @@ const WX_DEFAULTS = { density: 5, size: 1.0, shading: "2", opacity: 0.45,
   breaks: false,
   // front lines from the currents (the crests of the "fronts" layer), over whatever is shaded
   ridges: false,
+  // lines that held: mark the front lines and breaks found on each of the last N days (0: off)
+  heldDays: 4,
   // eddy outlines, their tracks and labels (from a file with eddies)
   eddies: false,
   // the depth (m) shown for the layers at depth when a file has a depth stack
@@ -1059,6 +1155,12 @@ export function setupWeather(map, layers) {
     paint: { "line-color": "#ffffff", "line-opacity": 0.7, "line-width": ["+", ridgeWidth, 2] } }, beforeTop);
   map.addLayer({ id: "wx-ridges", type: "line", source: "wx-ridges", layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#3b0a57", "line-width": ridgeWidth } }, beforeTop);
+  // lines that held over the last days: magenta (from the currents) and black (temperature), on a white casing
+  map.addSource("wx-held", { type: "geojson", data: fc([]) });
+  map.addLayer({ id: "wx-held-case", type: "line", source: "wx-held", layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#ffffff", "line-opacity": 0.85, "line-width": 7 } }, beforeTop);
+  map.addLayer({ id: "wx-held", type: "line", source: "wx-held", layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": ["case", ["==", ["get", "kind"], "break"], "#111111", "#e000e0"], "line-width": 3.8 } }, beforeTop);
   // eddies: outlines (red warm core, blue cold core) on a white edge, their tracks dashed, a label at the centre
   map.addSource("wx-eddies", { type: "geojson", data: fc([]) });
   map.addSource("wx-eddy-tracks", { type: "geojson", data: fc([]) });
@@ -1566,6 +1668,8 @@ export function setupWeather(map, layers) {
   // ---------- drawing --------------------------------------------------------------
   let pending = false;
   let drawVersion = 0;
+  let heldNote = {}; // why lines that held could not be marked, by kind ("ridge", "break")
+  const heldCache = new Map(); // earlier days' lines, by kind, file, time, view and sensitivity
   // The grids are asked for over the view and half as much again on every side (PAD), with
   // the point counts scaled to match, so the view's detail is the same. A pan that stays inside
   // that area at about the same zoom draws nothing new: the shading picture, contours and arrows
@@ -1605,6 +1709,7 @@ export function setupWeather(map, layers) {
         flow.setField(null);
         map.getSource("wx-breaks").setData(fc([]));
         map.getSource("wx-ridges").setData(fc([]));
+        map.getSource("wx-held").setData(fc([]));
         for (const id of ["wx-eddies", "wx-eddy-tracks", "wx-eddy-labels"]) map.getSource(id).setData(fc([]));
         map.getSource("wx-isobars").setData(fc([]));
         map.getSource("wx-isotherms").setData(fc([]));
@@ -1756,8 +1861,40 @@ export function setupWeather(map, layers) {
       }
       map.getSource("wx-currdir").setData(fc(currents));
       flow.setField(gfd && gfs && !gfd.error && !gfs.error ? fieldFromDirSpeed(gfd, gfs) : null);
-      map.getSource("wx-breaks").setData(fc(gb && !gb.error ? frontLines(gb, ...(BREAK_SENS[wx.breakSens] ?? BREAK_SENS.normal)) : []));
-      map.getSource("wx-ridges").setData(fc(gr && !gr.error ? ridgeLines(gr, ...(RIDGE_SENS[wx.breakSens] ?? RIDGE_SENS.normal)) : []));
+      const breakSens = BREAK_SENS[wx.breakSens] ?? BREAK_SENS.normal, ridgeSens = RIDGE_SENS[wx.breakSens] ?? RIDGE_SENS.normal;
+      const breakLines = gb && !gb.error ? frontLines(gb, ...breakSens) : [];
+      const ridgeLinesNow = gr && !gr.error ? ridgeLines(gr, ...ridgeSens) : [];
+      map.getSource("wx-breaks").setData(fc(breakLines));
+      map.getSource("wx-ridges").setData(fc(ridgeLinesNow));
+      // lines that held: the same lines on each of the days before (the file must have them)
+      {
+        const n = wx.heldDays | 0;
+        const want = [];
+        if (n >= 2 && ridgeLinesNow.length) want.push({ kind: "ridge", path: ridgePath, param: "Ftle", layer: "fronts", grid: gr, lines: ridgeLinesNow, fn: (g) => ridgeLines(g, ...ridgeSens) });
+        if (n >= 2 && breakLines.length) want.push({ kind: "break", path: breakPath, param: LAYERS[breakKey].params[0], layer: breakKey, grid: gb, lines: breakLines, fn: (g) => frontLines(g, ...breakSens) });
+        const held = [];
+        heldNote = {};
+        for (const w of want) {
+          const times = pastDayTimes(loaded.get(w.path), w.param, t, n);
+          if (!times) { heldNote[w.kind] = `needs ${n} days in the file`; continue; }
+          // each earlier day's lines are kept for the same view, file and sensitivity (a redraw at the same time doesn't redo them)
+          const keyOf = (tk) => `${w.kind}|${w.path}|${tk}|${bbox.map((x) => x.toFixed(3))}|${shadePts}|${wx.breakSens}`;
+          const lines = await Promise.all(times.map(async (tk) => {
+            const k = keyOf(tk);
+            if (heldCache.has(k)) return heldCache.get(k);
+            const g2 = await invoke("grib_grid", { path: w.path, layer: w.layer, t: tk, bbox, maxPoints: shadePts, over: over(w.path) }).catch(failed);
+            if (!g2 || g2.error) return null;
+            const ls = w.fn(g2);
+            heldCache.set(k, ls);
+            while (heldCache.size > 24) heldCache.delete(heldCache.keys().next().value);
+            return ls;
+          }));
+          if (version !== drawVersion) return;
+          if (lines.some((x) => !x)) { heldNote[w.kind] = "earlier days could not be read"; continue; }
+          for (const f of heldLines(w.lines, lines, w.grid)) held.push({ ...f, properties: { ...f.properties, kind: w.kind } });
+        }
+        map.getSource("wx-held").setData(fc(held));
+      }
       {
         const since = eddyPath ? forecastSpan(loaded.get(eddyPath))?.[0] ?? null : null;
         const ef = eddyPath ? eddyFeatures(ge && !ge.error ? ge : null, te ?? [], t, since) : { outlines: [], tracks: [], labels: [] };
@@ -1829,7 +1966,7 @@ export function setupWeather(map, layers) {
     if (r.bottomt != null) out.push(`Seabed ${r.bottomt.toFixed(1)} °C`);
     if (r.ssta != null) out.push(`${r.ssta >= 0 ? "+" : ""}${r.ssta.toFixed(1)} °C on normal`);
     if (r.mhw != null) out.push(mhwText(r.mhw));
-    if (r.fronts != null) out.push(`Front line ${r.fronts.toFixed(2)}/day`);
+    if (r.fronts != null) out.push(`Front line ${ftleStrength(r.fronts)} (${r.fronts.toFixed(2)}/day)`);
     return out;
   }
   /** The values at a place and time from every loaded GRIB: { shown, rows }. `shown`: the shown
@@ -2268,7 +2405,7 @@ export function setupWeather(map, layers) {
   }
   function applyLayer() {
     const visible = weatherVisibleInView(weatherView, wx.hidden, wx.navShow);
-    for (const id of ["wx-barbs", "wx-wavedir", "wx-currdir", "wx-breaks", "wx-breaks-case", "wx-ridges", "wx-ridges-case", "wx-eddies", "wx-eddies-case", "wx-eddy-tracks", "wx-eddy-labels", "wx-isobars", "wx-isobar-labels", "wx-isotherms", "wx-isotherm-labels"]) {
+    for (const id of ["wx-barbs", "wx-wavedir", "wx-currdir", "wx-breaks", "wx-breaks-case", "wx-ridges", "wx-ridges-case", "wx-held", "wx-held-case", "wx-eddies", "wx-eddies-case", "wx-eddy-tracks", "wx-eddy-labels", "wx-isobars", "wx-isobar-labels", "wx-isotherms", "wx-isotherm-labels"]) {
       map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
     }
     map.setLayoutProperty("wx-cells", "visibility", visible && wx.shading !== "off" && wx.shadeCells ? "visible" : "none");
@@ -2691,6 +2828,10 @@ export function setupWeather(map, layers) {
     /** Temperature-break sensitivity (BREAK_SENS key). */
     breakSens: () => (BREAK_SENS[wx.breakSens] ? wx.breakSens : "normal"),
     setBreakSens(v) { wx.breakSens = BREAK_SENS[v] ? v : "normal"; saveWx(); draw(); },
+    /** Lines that held: days (today included), 0 off; and why none could be marked, by kind. */
+    heldDays: () => (HELD_DAYS.includes(wx.heldDays) ? wx.heldDays : 4),
+    setHeldDays(v) { const n = Number(v); wx.heldDays = HELD_DAYS.includes(n) ? n : 4; saveWx(); draw(); },
+    heldNote: () => ({ ...heldNote }),
     overlayOptions() {
       const defs = [
         ["arrows", "Wind barbs", ["WindU", "WindSpeed"], "arrows"],
@@ -2743,6 +2884,7 @@ export function setupWeather(map, layers) {
       layer: wx.shading === "off" ? "none" : wx.layer,
       src: { ...wx.src },
       overlays: Object.fromEntries(["arrows", "waveArrows", "currArrows", "currFlow", "isobars", "isotherms", "breaks", "ridges", "eddies"].map((k) => [k, !!wx[k]])),
+      heldDays: wx.heldDays,
       filter: wx.seaFilter[wx.layer]?.set || LAYERS[wx.layer]?.auto ? { ...wx.seaFilter[wx.layer] } : null,
     }),
     /** Show a preset. Returns false when its layer isn't in the loaded files (nothing to show it on). */
@@ -2752,6 +2894,7 @@ export function setupWeather(map, layers) {
         wx[k] = v;
       }
       if (Number.isFinite(c.depth)) wx.depth = c.depth;
+      if (HELD_DAYS.includes(c.heldDays)) wx.heldDays = c.heldDays;
       const ok = !c.layer || c.layer === "none" || available().includes(c.layer);
       if (c.layer && ok) setLayer(c.layer);
       if (c.filter && wx.layer === c.layer) { wx.seaFilter[c.layer] = { ...c.filter }; applyLayer(); }

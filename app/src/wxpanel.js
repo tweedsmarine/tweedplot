@@ -408,6 +408,25 @@ export function setupWeatherPanel(map, weather, sidePanel, ui) {
         t.textContent = "Sensitivity";
         r.append(t, sel);
         box.append(r);
+        // lines that held: the ones found on each of the last N days, marked on top
+        const h = document.createElement("label");
+        h.className = "wxp-row wxp-sub";
+        const hs = document.createElement("select");
+        hs.title = "Mark the front lines (magenta) and temperature breaks (black) that have been in the same place, give or take a few km, on each of the last days up to the chart time. Lines that hold give bait and fish time to gather. The file must have the earlier days: Copernicus front lines come with three days before the analysis";
+        for (const d of [0, 2, 3, 4, 5, 7]) hs.append(new Option(d ? `${d} days` : "Off", String(d)));
+        hs.value = String(weather.heldDays());
+        hs.onchange = () => weather.setHeldDays(hs.value);
+        const ht = document.createElement("span");
+        ht.textContent = "Mark lines held for";
+        h.append(ht, hs);
+        box.append(h);
+        const note = Object.entries(weather.heldNote()).map(([k, v]) => `${k === "ridge" ? "Front lines" : "Breaks"}: ${v}`).join(" · ");
+        if (note && weather.heldDays() >= 2) {
+          const nn = document.createElement("div");
+          nn.className = "wxp-row wxp-sub wx-note";
+          nn.textContent = `Lines held not marked. ${note}.`;
+          box.append(nn);
+        }
       }
     }
     put($("wxp-over"), box);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seaScale, seaTrackRange, filterRangeForGrid, filterColourStyle, fronts, filterable, forecastSpan, sliderStepForTime, weatherSelectionSummary, weatherVisibleInView, filterInUse, filterBounds, dataTimeStatus, applyPointTimePolicy, LAYERS, filterBand, bandDefault, bandOpacity, BAND_FADE, contourStepFor, stepDecimals, fishingScale, steppedStyle, seaStyleFor, majorStep, isothermProps, WARM, THERMAL, SEA_STYLES, frontLines, equalStops, BREAK_SENS, seaStyleChoices, recoloured, seaStyleKey, HALINE, ALGAE, BALANCE, SPEED, seenWhen, CHL_CUT_LAYERS, CHL_CUT_DEPTH, unpackRgb, TAILORED, CLEARPAL, trueColourKey, mhwText, ridgeLines, eddyFeatures } from "./weather.js";
+import { seaScale, seaTrackRange, filterRangeForGrid, filterColourStyle, fronts, filterable, forecastSpan, sliderStepForTime, weatherSelectionSummary, weatherVisibleInView, filterInUse, filterBounds, dataTimeStatus, applyPointTimePolicy, LAYERS, filterBand, bandDefault, bandOpacity, BAND_FADE, contourStepFor, stepDecimals, fishingScale, steppedStyle, seaStyleFor, majorStep, isothermProps, WARM, THERMAL, SEA_STYLES, frontLines, equalStops, BREAK_SENS, seaStyleChoices, recoloured, seaStyleKey, HALINE, ALGAE, BALANCE, SPEED, seenWhen, CHL_CUT_LAYERS, CHL_CUT_DEPTH, unpackRgb, TAILORED, CLEARPAL, trueColourKey, mhwText, ridgeLines, eddyFeatures, heldLines, pastDayTimes, ftleStrength, withFrontsDays, HELD_DAYS } from "./weather.js";
 
 test("automatic filter follows the complete grid at each time without losing extremes", () => {
   const earlier = filterRangeForGrid({ range: [0, 22], values: [0, 20] }, null);
@@ -451,4 +451,45 @@ test("water clarity and true colour", () => {
   const key = trueColourKey(0.5);
   assert.deepEqual(key.map((k) => k[0]), ["Clear ocean", "Plankton", "Silt, runoff"]);
   assert.notEqual(trueColourKey(0.9)[0][1], key[0][1]);
+});
+
+test("lines that held: kept where every earlier day had a line close by", () => {
+  const grid = { lon0: 170, lat0: -42, dlon: 0.02, dlat: 0.02, ni: 101, nj: 101 };
+  const line = (lat, lon0 = 170.2, lon1 = 171.6) => ({ type: "Feature", properties: { g: 0.3 }, geometry: { type: "LineString", coordinates: Array.from({ length: 50 }, (_, n) => [lon0 + ((lon1 - lon0) * n) / 49, lat]) } });
+  const today = [line(-41.0)];
+  // yesterday 2 km north of today's line (held), the day before only over the western half
+  const held = heldLines(today, [[line(-40.982)], [line(-41.0, 170.2, 170.9)]], grid);
+  assert.equal(held.length, 1);
+  const c = held[0].geometry.coordinates;
+  assert.ok(c[0][0] < 170.3 && c.at(-1)[0] < 171.0 && c.at(-1)[0] > 170.8, JSON.stringify([c[0], c.at(-1)]));
+  assert.equal(held[0].properties.days, 3);
+  assert.equal(held[0].properties.g, 0.3);
+  // a day with the line 30 km away: nothing held
+  assert.equal(heldLines(today, [[line(-40.73)]], grid).length, 0);
+  // a day with no lines at all: nothing held
+  assert.equal(heldLines(today, [[]], grid).length, 0);
+  assert.deepEqual(heldLines([], [[line(-41)]], grid), []);
+});
+
+test("lines that held: the earlier days must all be in the file", () => {
+  const day = 86400, t = 20 * day;
+  const s = { params: [{ param: "Ftle", times: [17 * day, 18 * day, 19 * day, 20 * day, 21 * day] }, { param: "SeaTemp", times: [20 * day] }] };
+  assert.deepEqual(pastDayTimes(s, "Ftle", t, 4), [19 * day, 18 * day, 17 * day]);
+  assert.equal(pastDayTimes(s, "Ftle", t, 5), null);
+  assert.equal(pastDayTimes(s, "SeaTemp", t, 2), null);
+  // daily means stamped at noon still match a chart time at midnight
+  assert.deepEqual(pastDayTimes({ params: [{ param: "Ftle", times: [19 * day + 43200] }] }, "Ftle", t, 2), [19 * day + 43200]);
+  assert.ok(HELD_DAYS.includes(4) && HELD_DAYS.includes(0));
+});
+
+test("front-line strength in words and the days followed back", () => {
+  assert.equal(ftleStrength(0.05), "none");
+  assert.equal(ftleStrength(0.1), "weak");
+  assert.equal(ftleStrength(0.2), "moderate");
+  assert.equal(ftleStrength(0.35), "strong");
+  assert.equal(ftleStrength(null), null);
+  assert.deepEqual(withFrontsDays("cmems_phy", ["sst", "fronts"], 3), ["sst", "fronts", "fronts_days:3"]);
+  assert.deepEqual(withFrontsDays("cmems_phy", ["sst", "fronts", "fronts_days:3"], 7), ["sst", "fronts", "fronts_days:5"]);
+  assert.deepEqual(withFrontsDays("cmems_phy", ["sst"], 3), ["sst"]);
+  assert.deepEqual(withFrontsDays("mur_sst", ["sst"], 3), ["sst"]);
 });

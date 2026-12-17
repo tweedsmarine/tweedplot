@@ -5,7 +5,7 @@
 // beside the cursor. Pinned (Shift+Q, or right-click › Keep GRIB values for this place) it stays on one place
 // as the chart time moves. A reading can also be compared across every loaded GRIB.
 import { invoke } from "@tauri-apps/api/core";
-import { fmt, mhwText } from "./weather.js";
+import { fmt, mhwText, ftleStrength } from "./weather.js";
 import { floatDrag } from "./floatdrag.js";
 
 const DIRS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
@@ -41,7 +41,7 @@ export const READINGS = [
   { key: "zooc", label: "Zooplankton", params: ["Zooplankton"], value: (r) => r.zooc != null && `${r.zooc.toFixed(2)} mmol C/m³` },
   { key: "bottomt", label: "Seabed temp", params: ["SeabedTemp"], value: (r) => r.bottomt != null && `${r.bottomt.toFixed(1)} °C` },
   { key: "ssta", label: "Sea temp anomaly", params: ["SstAnomaly"], value: (r) => r.ssta != null && `${r.ssta >= 0 ? "+" : ""}${r.ssta.toFixed(1)} °C on normal` },
-  { key: "fronts", label: "Front line (currents)", params: ["Ftle"], value: (r) => r.fronts != null && `${r.fronts.toFixed(2)} /day` },
+  { key: "fronts", label: "Front line (currents)", params: ["Ftle"], value: (r) => r.fronts != null && `${ftleStrength(r.fronts)} (${r.fronts.toFixed(2)}/day)` },
   { key: "mhw", label: "Marine heatwave", params: ["Heatwave"], value: (r) => r.mhw != null && mhwText(r.mhw) },
   { key: "ssh", label: "Sea surface height", params: ["SeaLevel"], value: (r) => r.ssh != null && `${r.ssh >= 0 ? "+" : ""}${r.ssh.toFixed(2)} m` },
   { key: "ice", label: "Sea ice", params: ["SeaIce"], value: (r) => r.ice != null && `${Math.round(r.ice)} %` },

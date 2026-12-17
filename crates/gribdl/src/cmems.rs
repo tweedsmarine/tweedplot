@@ -911,32 +911,34 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
     Ok(path)
 }
 
-/// The front lines (backward FTLE, `fronts`) for the analysis day and each forecast day asked:
-/// the daily currents from `fronts::DAYS_BACK` days before the first of them, over the area and a
-/// margin round it (water comes in from outside), then each day's lines on a grid twice as fine as
-/// the model's. `got(bytes, steps done)`: three steps (east current, north current, the working).
-fn front_fields(c: &reqwest::blocking::Client, req: &Request, now: i64, cancel: &AtomicBool, got: &mut dyn FnMut(usize, usize)) -> Result<Vec<Field>> {
-    let o = open(c, PHY_UV_DAY, now, cancel)?;
-    let day = 86_400;
-    let start = o.times.iter().copied().filter(|&t| t <= now).max().unwrap_or(now);
-    let out_days: Vec<i64> = o.times.iter().copied().filter(|&t| t >= start && t <= now + req.hours as i64 * 3600).collect();
-    let (Some(&first), Some(&last)) = (out_days.first(), out_days.last()) else {
-        return Err(bad("Copernicus Marine: no daily currents for the front lines"));
-    };
-    let back = (crate::fronts::DAYS_BACK * day as f64) as i64;
-    let tix: Vec<usize> = (0..o.times.len()).filter(|&i| o.times[i] >= first - back - day && o.times[i] <= last).collect();
-    // the area and a margin round it
-    let (s, n) = (req.area[1].min(req.area[3]), req.area[1].max(req.area[3]));
+/// The shared cache of worked-out front-line blocks (data server only; `RACENAV_FRONTS_CACHE`).
+fn fronts_cache() -> Option<crate::diskcache::Cache> {
+    crate::diskcache::Cache::from_env("RACENAV_FRONTS_CACHE", 2.0)
+}
+
+/// An area with the front lines' margin round it (water comes in from outside); latitude kept to
+/// the model's, the whole world when the margin would wrap.
+fn fronts_padded(area: [f64; 4]) -> [f64; 4] {
+    let (s, n) = (area[1].min(area[3]), area[1].max(area[3]));
     let pad = crate::fronts::PAD_DEG;
     let pad_lon = pad / ((s + n) / 2.0).to_radians().cos().max(0.2);
-    let wide = width(req.area) + 2.0 * pad_lon >= 359.0;
-    let area = if wide {
+    if width(area) + 2.0 * pad_lon >= 359.0 {
         [-180.0, (s - pad).max(-80.0), 180.0, (n + pad).min(89.0)]
     } else {
-        [req.area[0] - pad_lon, (s - pad).max(-80.0), req.area[0] + width(req.area) + pad_lon, (n + pad).min(89.0)]
-    };
-    let res = (o.lons[o.lons.len() - 1] - o.lons[0]) / (o.lons.len() - 1) as f64;
-    let k = stride_for(area, res, tix.len() * 2);
+        [area[0] - pad_lon, (s - pad).max(-80.0), area[0] + width(area) + pad_lon, (n + pad).min(89.0)]
+    }
+}
+
+/// The daily surface currents over `area` for the times `tix`, every `k`th point.
+fn read_flow(
+    c: &reqwest::blocking::Client,
+    o: &Opened,
+    area: [f64; 4],
+    tix: &[usize],
+    k: usize,
+    cancel: &AtomicBool,
+    got: &mut dyn FnMut(usize),
+) -> Result<crate::fronts::Flow> {
     let rows = lat_rows(&o.lats, area[1], area[3], k);
     if rows.len() < 3 {
         return Err(bad("the area is too small for the currents' grid"));
@@ -944,22 +946,49 @@ fn front_fields(c: &reqwest::blocking::Client, req: &Request, now: i64, cancel: 
     let (col0, ncols, lon0, dlon) = lon_window(&o.lons, area, k)?;
     let dlat = (o.lats[rows[1]] - o.lats[rows[0]]).abs();
     let level = nearest_level(&o.elev, 0.0);
-    let w = Window { times: &tix, level, rows: &rows, col0, ncols, k, nlon: o.lons.len() };
+    let w = Window { times: tix, level, rows: &rows, col0, ncols, k, nlon: o.lons.len() };
     let mut read = |var: &str| -> Result<Vec<Vec<f32>>> {
         let a_t = o.time.array(var)?;
         let z = match &o.geo {
             Some(g) if g.array(var).is_ok_and(|a_g| a_g.dims == a_t.dims && window_cost(a_g, &w) < window_cost(a_t, &w)) => g,
             _ => &o.time,
         };
-        let r = read_window(c, z, var, &w, cancel, &mut |b| got(b, 0))?;
-        got(0, 1);
-        Ok(r)
+        read_window(c, z, var, &w, cancel, got)
     };
     let u = read("uo")?;
     let v = read("vo")?;
-    let flow =
-        crate::fronts::Flow { lon0, lat0: o.lats[rows[0]], dlon, dlat, ni: ncols, nj: rows.len(), times: tix.iter().map(|&i| o.times[i]).collect(), u, v };
+    Ok(crate::fronts::Flow { lon0, lat0: o.lats[rows[0]], dlon, dlat, ni: ncols, nj: rows.len(), times: tix.iter().map(|&i| o.times[i]).collect(), u, v })
+}
+
+/// The front lines (backward FTLE, `fronts`) for `fronts::PAST_DAYS` days before the analysis,
+/// the analysis day and each forecast day asked, following the water back `fronts::days_of` days
+/// (`fronts_days:N`, else five). On the data server (`RACENAV_FRONTS_CACHE` set) they are cut
+/// from shared fixed blocks ([`front_fields_blocks`]); otherwise worked out here: the daily
+/// currents over the area and a margin, then each day's lines on a grid twice as fine as the
+/// model's. `got(bytes, steps done)`: three steps (east current, north current, the working).
+fn front_fields(c: &reqwest::blocking::Client, req: &Request, now: i64, cancel: &AtomicBool, got: &mut dyn FnMut(usize, usize)) -> Result<Vec<Field>> {
+    let o = open(c, PHY_UV_DAY, now, cancel)?;
+    let day = 86_400;
+    let span = crate::fronts::days_of(&req.params);
+    let start = o.times.iter().copied().filter(|&t| t <= now).max().unwrap_or(now);
+    let from = start - crate::fronts::PAST_DAYS * day - day / 2;
+    let out_days: Vec<i64> = o.times.iter().copied().filter(|&t| t >= from && t <= now + req.hours as i64 * 3600).collect();
+    if out_days.is_empty() {
+        return Err(bad("Copernicus Marine: no daily currents for the front lines"));
+    }
+    if let Some(cache) = fronts_cache() {
+        return front_fields_blocks(c, &o, req, &out_days, span, &cache, cancel, got);
+    }
+    let (first, last) = (out_days[0], out_days[out_days.len() - 1]);
+    let back = (span * day as f64) as i64;
+    let tix: Vec<usize> = (0..o.times.len()).filter(|&i| o.times[i] >= first - back - day && o.times[i] <= last).collect();
+    let area = fronts_padded(req.area);
+    let res = (o.lons[o.lons.len() - 1] - o.lons[0]) / (o.lons.len() - 1) as f64;
+    let k = stride_for(area, res, tix.len() * 2);
+    let flow = read_flow(c, &o, area, &tix, k, cancel, &mut |b| got(b, 0))?;
+    got(0, 2);
     // the lines on a grid twice as fine as the model's, kept to about 200 000 points a day
+    let (s, n) = (req.area[1].min(req.area[3]), req.area[1].max(req.area[3]));
     let wid = width(req.area);
     let ht = n - s;
     let sp = (res * k as f64 / 2.0).max((wid * ht / 200_000.0).sqrt());
@@ -970,25 +999,189 @@ fn front_fields(c: &reqwest::blocking::Client, req: &Request, now: i64, cancel: 
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
-        let values = crate::fronts::ftle(&flow, &out, t, crate::fronts::DAYS_BACK);
+        let values = crate::fronts::ftle(&flow, &out, t, span);
         if values.iter().all(|x| x.is_nan()) {
             continue;
         }
-        fields.push(Field {
-            param: Param::Ftle,
-            discipline: 10,
-            category: 4,
-            number: 205,
-            surface_type: 1,
-            surface_value: 0.0,
-            centre: grib::write::CENTRE_LOCAL,
-            ref_time: first,
-            valid_time: t,
-            member: None,
-            grid,
-            values,
-            local: None,
-        });
+        fields.push(ftle_field(grid, first, t, values));
+    }
+    got(0, 1);
+    Ok(fields)
+}
+
+fn ftle_field(grid: Grid, first: i64, t: i64, values: Vec<f32>) -> Field {
+    Field {
+        param: Param::Ftle,
+        discipline: 10,
+        category: 4,
+        number: 205,
+        surface_type: 1,
+        surface_value: 0.0,
+        centre: grib::write::CENTRE_LOCAL,
+        ref_time: first,
+        valid_time: t,
+        member: None,
+        grid,
+        values,
+        local: None,
+    }
+}
+
+/// How a request's front lines are cut from the fixed blocks: fine-grid spacing `bs` (half the
+/// model's), `k` fine points to an output point (the strongest kept, so thin lines survive), the
+/// first fine column and row, and the output grid.
+#[derive(Debug, Clone, Copy)]
+struct BlockCut {
+    bs: f64,
+    nb: i64,
+    k: i64,
+    gi0: i64,
+    gj0: i64,
+    out: crate::fronts::Out,
+}
+
+fn block_cut(area: [f64; 4], res: f64) -> BlockCut {
+    let bs = res / 2.0;
+    let nb = (crate::fronts::BLOCK_DEG / bs).round() as i64;
+    let (s, n) = (area[1].min(area[3]).max(-80.0), area[1].max(area[3]).min(89.0));
+    let wid = width(area);
+    let ht = (n - s).max(bs);
+    let want = bs.max((wid * ht / 200_000.0).sqrt());
+    let k = ((want / bs) - 1e-9).ceil().max(1.0) as i64;
+    let sp = k as f64 * bs;
+    let gi0 = ((area[0] + 180.0) / bs + 1e-9).floor() as i64;
+    let gj0 = ((s + 80.0) / bs + 1e-9).floor() as i64;
+    let half = (k - 1) as f64 * bs / 2.0;
+    // west edge as asked (east of it may run on past 180°)
+    let lon0 = -180.0 + gi0 as f64 * bs + half;
+    let out = crate::fronts::Out {
+        lon0,
+        lat0: -80.0 + gj0 as f64 * bs + half,
+        dlon: sp,
+        dlat: sp,
+        ni: (wid / sp).floor() as usize + 1,
+        nj: (ht / sp).floor() as usize + 1,
+    };
+    BlockCut { bs, nb, k, gi0, gj0, out }
+}
+
+impl BlockCut {
+    /// The blocks (column 0..36 from 180°W, row from 80°S) the cut reads.
+    fn blocks(&self) -> Vec<(i64, i64)> {
+        let per_lon = (360.0 / crate::fronts::BLOCK_DEG).round() as i64;
+        let (i_end, j_end) = (self.gi0 + self.out.ni as i64 * self.k, self.gj0 + self.out.nj as i64 * self.k);
+        let mut v = Vec::new();
+        for by in self.gj0.div_euclid(self.nb)..=(j_end - 1).div_euclid(self.nb) {
+            for bxu in self.gi0.div_euclid(self.nb)..=(i_end - 1).div_euclid(self.nb) {
+                let b = (bxu.rem_euclid(per_lon), by);
+                if !v.contains(&b) {
+                    v.push(b);
+                }
+            }
+        }
+        v
+    }
+
+    /// One day's output from that day's blocks.
+    fn assemble(&self, block: &dyn Fn(i64, i64) -> Option<std::rc::Rc<Vec<f32>>>) -> Vec<f32> {
+        let per_lon = (360.0 / crate::fronts::BLOCK_DEG).round() as i64;
+        let (ni, nj, nb) = (self.out.ni, self.out.nj, self.nb);
+        let mut res = vec![f32::NAN; ni * nj];
+        for q in 0..nj as i64 {
+            for p in 0..ni as i64 {
+                let mut best = f32::NAN;
+                for b in 0..self.k {
+                    let gj = self.gj0 + q * self.k + b;
+                    if gj < 0 {
+                        continue;
+                    }
+                    for a in 0..self.k {
+                        let gi = self.gi0 + p * self.k + a;
+                        let Some(vals) = block(gi.div_euclid(nb).rem_euclid(per_lon), gj.div_euclid(nb)) else { continue };
+                        let x = vals.get((gj.rem_euclid(nb) * nb + gi.rem_euclid(nb)) as usize).copied().unwrap_or(f32::NAN);
+                        if x.is_finite() && !(best >= x) {
+                            best = x;
+                        }
+                    }
+                }
+                res[q as usize * ni + p as usize] = best;
+            }
+        }
+        res
+    }
+}
+
+/// The data server's way: each fixed block (`fronts::BLOCK_DEG`) and day is taken from the cache, or
+/// worked out at full resolution from its own currents and kept; the request is then cut from them.
+/// Keys carry the dataset's newest day, so a new forecast means new blocks.
+#[allow(clippy::too_many_arguments)]
+fn front_fields_blocks(
+    c: &reqwest::blocking::Client,
+    o: &Opened,
+    req: &Request,
+    out_days: &[i64],
+    span: f64,
+    cache: &crate::diskcache::Cache,
+    cancel: &AtomicBool,
+    got: &mut dyn FnMut(usize, usize),
+) -> Result<Vec<Field>> {
+    let day = 86_400;
+    let res = (o.lons[o.lons.len() - 1] - o.lons[0]) / (o.lons.len() - 1) as f64;
+    let cut = block_cut(req.area, res);
+    let (bs, nb) = (cut.bs, cut.nb as usize);
+    let stamp = o.times.last().copied().unwrap_or(0);
+    let key = |bx: i64, by: i64, t: i64| format!("ftle-v1|{bx}|{by}|{t}|{span}|{stamp}|{bs:.6}");
+    let mut have: HashMap<(i64, i64, i64), std::rc::Rc<Vec<f32>>> = HashMap::new();
+    for (bx, by) in cut.blocks() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        let lon_w = -180.0 + bx as f64 * crate::fronts::BLOCK_DEG;
+        let lat_s = -80.0 + by as f64 * crate::fronts::BLOCK_DEG;
+        // rows to 89° at most
+        let rows = (((89.0 - lat_s) / bs).floor() as usize + 1).min(nb);
+        let bout = crate::fronts::Out { lon0: lon_w, lat0: lat_s, dlon: bs, dlat: bs, ni: nb, nj: rows };
+        let n = nb * rows;
+        let mut missing = Vec::new();
+        for &t in out_days {
+            match cache.get(&key(bx, by, t), None).and_then(|b| crate::fronts::decode_block(&b, n)) {
+                Some(mut v) => {
+                    v.resize(nb * nb, f32::NAN);
+                    have.insert((bx, by, t), std::rc::Rc::new(v));
+                }
+                None => missing.push(t),
+            }
+        }
+        if missing.is_empty() {
+            continue;
+        }
+        let back = (span * day as f64) as i64;
+        let (first, last) = (missing[0], missing[missing.len() - 1]);
+        let tix: Vec<usize> = (0..o.times.len()).filter(|&i| o.times[i] >= first - back - day && o.times[i] <= last).collect();
+        let area = fronts_padded([lon_w, lat_s, lon_w + crate::fronts::BLOCK_DEG, (lat_s + crate::fronts::BLOCK_DEG).min(89.0)]);
+        let flow = read_flow(c, o, area, &tix, 1, cancel, &mut |b| got(b, 0))?;
+        for &t in &missing {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            let v = crate::fronts::ftle(&flow, &bout, t, span);
+            let _ = cache.put(&key(bx, by, t), &crate::fronts::encode_block(&v));
+            let mut v = v;
+            v.resize(nb * nb, f32::NAN);
+            have.insert((bx, by, t), std::rc::Rc::new(v));
+        }
+    }
+    got(0, 2);
+    let o2 = cut.out;
+    let grid = Grid::regular(o2.ni, o2.nj, o2.lat0, o2.lon0, o2.dlat, o2.dlon);
+    let first = out_days[0];
+    let mut fields = Vec::new();
+    for &t in out_days {
+        let values = cut.assemble(&|bx, by| have.get(&(bx, by, t)).cloned());
+        if values.iter().all(|x| x.is_nan()) {
+            continue;
+        }
+        fields.push(ftle_field(grid, first, t, values));
     }
     got(0, 1);
     Ok(fields)
@@ -1236,7 +1429,7 @@ pub fn download_estimate(req: &Request) -> u64 {
         let (j0, j1) = (((s2 + 80.0) / res).floor() as i64, ((n2 + 80.0) / res).floor() as i64);
         let i0 = ((nav_core::wrap_lon(req.area[0] - pad_lon) + 180.0) / res).floor() as i64;
         let i1 = i0 + ((width(req.area) + 2.0 * pad_lon).min(360.0) / res).ceil() as i64;
-        let days = (req.hours / 24) as f64 + 2.0 + crate::fronts::DAYS_BACK;
+        let days = (req.hours / 24) as f64 + 2.0 + crate::fronts::PAST_DAYS as f64 + crate::fronts::days_of(&req.params);
         let tiles = chunk_span(j0, j1, 512.0, i64::MAX) * chunk_span(i0, i1.min(i0 + nlon - 1), 2048.0, nlon);
         total += 2.0 * days * tiles * 512.0 * 2048.0 * 4.0 * COMPRESSED;
     }
@@ -1258,6 +1451,72 @@ pub fn download_estimate(req: &Request) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fake block whose values say where each point is: column + row / 10 000 (global fine indices).
+    fn marked_block(bx: i64, by: i64, nb: i64) -> std::rc::Rc<Vec<f32>> {
+        thread_local! {
+            static MADE: std::cell::RefCell<HashMap<(i64, i64, i64), std::rc::Rc<Vec<f32>>>> = std::cell::RefCell::new(HashMap::new());
+        }
+        if let Some(v) = MADE.with(|m| m.borrow().get(&(bx, by, nb)).cloned()) {
+            return v;
+        }
+        let v = marked_block_new(bx, by, nb);
+        MADE.with(|m| m.borrow_mut().insert((bx, by, nb), v.clone()));
+        v
+    }
+
+    fn marked_block_new(bx: i64, by: i64, nb: i64) -> std::rc::Rc<Vec<f32>> {
+        let mut v = vec![f32::NAN; (nb * nb) as usize];
+        for j in 0..nb {
+            for i in 0..nb {
+                v[(j * nb + i) as usize] = ((bx * nb + i) as f64 + (by * nb + j) as f64 / 10_000.0) as f32;
+            }
+        }
+        std::rc::Rc::new(v)
+    }
+
+    #[test]
+    fn front_blocks_cut_at_full_resolution() {
+        // a Tasman Bay sized area: one output point per fine point, lined up on the 1/24° grid
+        let res = 1.0 / 12.0;
+        let c = block_cut([172.5, -41.5, 174.0, -40.5], res);
+        assert_eq!(c.k, 1);
+        assert_eq!(c.nb, 240);
+        assert!(c.out.lon0 <= 172.5 && c.out.lon0 > 172.5 - c.bs);
+        assert!((c.out.dlon - 1.0 / 24.0).abs() < 1e-12);
+        assert_eq!(c.blocks(), vec![(35, 3)]);
+        let v = c.assemble(&|bx, by| Some(marked_block(bx, by, c.nb)));
+        // the first point is fine column gi0, row gj0
+        let want = c.gi0 as f64 + c.gj0 as f64 / 10_000.0;
+        assert!((v[0] as f64 - want).abs() < 0.01, "{} vs {want}", v[0]);
+        // and its position is that fine point's
+        assert!((c.out.lon0 - (-180.0 + c.gi0 as f64 * c.bs)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn front_blocks_across_180_and_coarser() {
+        let res = 1.0 / 12.0;
+        // 175°E to 175°W: blocks 35 (170–180) and 0 (180–170°W)
+        let c = block_cut([175.0, -45.0, -175.0, -40.0], res);
+        let b = c.blocks();
+        assert!(b.contains(&(35, 3)) && b.contains(&(0, 3)), "{b:?}");
+        let v = c.assemble(&|bx, by| Some(marked_block(bx, by, c.nb)));
+        assert!(v.iter().all(|x| x.is_finite()));
+        // past 180° the columns are block 0's (small numbers again), and the longitudes run on
+        let last = v[c.out.ni - 1];
+        assert!(last < 240.0, "{last}");
+        assert!(c.out.lon0 + (c.out.ni - 1) as f64 * c.out.dlon > 180.0);
+        // a big area is cut coarser, keeping the strongest of each k × k
+        let big = block_cut([150.0, -55.0, 190.0, -25.0], res);
+        assert!(big.k >= 2);
+        let w = big.assemble(&|bx, by| Some(marked_block(bx, by, big.nb)));
+        // the strongest of a k × k of "column + row/10 000" is its last column, last row
+        let want = (big.gi0 + big.k - 1) as f64 + (big.gj0 + big.k - 1) as f64 / 10_000.0;
+        assert!((w[0] as f64 - want).abs() < 0.01, "{} vs {want}", w[0]);
+        // a missing block is blank, not an error
+        let gap = c.assemble(&|bx, _| if bx == 0 { None } else { Some(marked_block(bx, 3, c.nb)) });
+        assert!(gap[c.out.ni - 1].is_nan() && gap[0].is_finite());
+    }
     use serde_json::json;
 
     #[test]
@@ -1651,5 +1910,19 @@ mod tests {
         assert_eq!(product_of(BGC_BIO), BGC);
         assert_eq!(product_of(OC_CHL), OC);
         assert_eq!(product_of(PHY_TOTAL), PHY);
+    }
+}
+#[cfg(test)]
+mod block_edge_tests {
+    use super::*;
+    #[test]
+    fn padded_block_windows_wrap() {
+        let lons: Vec<f64> = (0..4320).map(|i| -180.0 + i as f64 / 12.0).collect();
+        for bx in [0i64, 35] {
+            let w = -180.0 + bx as f64 * 10.0;
+            let a = fronts_padded([w, -45.0, w + 10.0, -35.0]);
+            let (_off, n, lon0, d) = lon_window(&lons, a, 1).unwrap();
+            assert!(lon0 <= w + 1e-9 && lon0 + (n - 1) as f64 * d >= w + 10.0 - 1e-9, "{bx}: {lon0} {n}");
+        }
     }
 }

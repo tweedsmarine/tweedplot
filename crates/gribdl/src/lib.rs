@@ -356,7 +356,12 @@ impl Model {
                     ParamInfo { id: "ssh", name: "Sea surface height (daily)", fields: 1, default: false },
                     ParamInfo { id: "bottom", name: "Seabed temperature (daily)", fields: 1, default: false },
                     // a finer grid than the model's (half its spacing): four values per model cell
-                    ParamInfo { id: "fronts", name: "Front lines (daily, worked out from the last five days of currents)", fields: 4, default: false },
+                    ParamInfo {
+                        id: "fronts",
+                        name: "Front lines (daily, from the currents; with the three days before, to see which lines held)",
+                        fields: 4,
+                        default: false,
+                    },
                     // with ten days before, for the tracks
                     ParamInfo { id: "eddies", name: "Eddy outlines and tracks (daily, from the sea surface height)", fields: 2, default: false },
                     ParamInfo { id: "depth", name: "Temperature, salinity and current at a depth", fields: 4, default: false },

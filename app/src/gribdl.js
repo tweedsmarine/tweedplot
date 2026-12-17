@@ -7,12 +7,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask } from "./ask.js";
 import * as activity from "./activity.js";
 import { listen } from "@tauri-apps/api/event";
+import { FRONTS_DAYS, withFrontsDays } from "./weather.js";
 
 const KEY = "racenav.gribdl";
 const DEFAULTS = { model: "gfs0p25", params: { gfs: ["wind", "gust", "mslp"], wave: ["waves", "period"], mur_sst: ["sst"], hycom_espc: ["sst", "sss", "current"],
   himawari: ["skin"], chl_viirs: ["chl"], ice_asi: ["ice"], acspo_sst: ["sst"], blended_sst: ["sst", "sst_err"],
     cmems_phy: ["sst", "current"], cmems_bgc: ["chl", "phyc"], cmems_chl: ["chl"], cmems_chl300: ["chl"], crw_mhw: ["mhw", "ssta"] },
-  area: null, days: 7, every: 3, depth: 50, himHours: 12, himEvery: 1 };
+  area: null, days: 7, every: 3, depth: 50, frontsDays: 5, himHours: 12, himEvery: 1 };
 const OCEAN = ["mur_sst", "acspo_sst", "blended_sst", "hycom_espc", "cmems_phy", "cmems_bgc", "cmems_chl", "cmems_chl300", "himawari", "chl_viirs", "crw_mhw", "ice_asi"];
 // daily satellite analyses: "the latest N days", no step
 const DAILY = ["mur_sst", "acspo_sst", "blended_sst", "chl_viirs", "ice_asi", "cmems_chl", "cmems_chl300", "crw_mhw"];
@@ -187,13 +188,16 @@ export function setupGribDownload(map, { weather, course, account }) {
   function showDepth() {
     const m = model();
     $("dl-depth-row").hidden = !(["hycom_espc", "cmems_phy"].includes(m?.id) && prefs.params[m.id].includes("depth"));
+    $("dl-fronts-row").hidden = !(m?.id === "cmems_phy" && prefs.params[m.id].includes("fronts"));
+    $("dl-fronts-days").value = String(FRONTS_DAYS.includes(prefs.frontsDays) ? prefs.frontsDays : 5);
   }
   $("dl-depth").onchange = (e) => { prefs.depth = Number(e.target.value); save(); };
+  $("dl-fronts-days").onchange = (e) => { prefs.frontsDays = Number(e.target.value); save(); estimate(); };
   function request() {
     const m = model();
     const key = paramKey(m.id);
     const him = m.id === "himawari";
-    return { model: m.id, area: prefs.area, params: prefs.params[key], hours: Number($("dl-days").value) * (him ? 1 : 24),
+    return { model: m.id, area: prefs.area, params: withFrontsDays(m.id, prefs.params[key], prefs.frontsDays), hours: Number($("dl-days").value) * (him ? 1 : 24),
       every: DAILY.includes(m.id) ? 24 : Number($("dl-every").value), depth: Number($("dl-depth").value) || 50 };
   }
   async function estimate() {

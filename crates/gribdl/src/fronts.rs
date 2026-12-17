@@ -196,6 +196,55 @@ pub fn ftle(flow: &Flow, out: &Out, t0: i64, days: f64) -> Vec<f32> {
 /// short enough that the model's currents still hold (AVISO's products are of this order).
 pub const DAYS_BACK: f64 = 5.0;
 
+/// Days before the analysis worked out too, so the app can show which lines have held (the
+/// analysis day and these make a four-day window).
+pub const PAST_DAYS: i64 = 3;
+
+/// The days followed back that a request asks for: a parameter `fronts_days:N` (2 to 15; the app
+/// offers 3, 5 and 10), else [`DAYS_BACK`]. Short for fast water, long for slow open ocean.
+pub fn days_of(params: &[String]) -> f64 {
+    params
+        .iter()
+        .find_map(|p| p.strip_prefix("fronts_days:"))
+        .and_then(|n| n.trim().parse::<f64>().ok())
+        .filter(|n| n.is_finite())
+        .map(|n| n.round().clamp(2.0, 15.0))
+        .unwrap_or(DAYS_BACK)
+}
+
+/// The data server works the lines out in fixed blocks of this many degrees (on a grid half the
+/// model's spacing, from 180°W and 80°S), keeps each block and day, and cuts requests from them:
+/// a block is worked out once a day however many customers fish in it.
+pub const BLOCK_DEG: f64 = 10.0;
+
+/// A block's values as bytes (u16, 1/10 000 per day; missing as 65 535) and back.
+pub fn encode_block(v: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(v.len() * 2);
+    for &x in v {
+        let q: u16 = if x.is_finite() { (x.max(0.0) as f64 * 10_000.0).round().min(65_534.0) as u16 } else { u16::MAX };
+        out.extend_from_slice(&q.to_le_bytes());
+    }
+    out
+}
+
+pub fn decode_block(b: &[u8], n: usize) -> Option<Vec<f32>> {
+    if b.len() != n * 2 {
+        return None;
+    }
+    Some(
+        b.chunks_exact(2)
+            .map(|c| {
+                let q = u16::from_le_bytes([c[0], c[1]]);
+                if q == u16::MAX {
+                    f32::NAN
+                } else {
+                    q as f32 / 10_000.0
+                }
+            })
+            .collect(),
+    )
+}
+
 /// How far beyond the area the currents are needed (degrees of latitude): water moving at 1 m/s
 /// covers about 4° in five days, but little of it does; lines near the edge thin out.
 pub const PAD_DEG: f64 = 2.0;
@@ -247,6 +296,22 @@ mod tests {
         let mid = r[10 * 21 + 10];
         let want = (a * 86_400.0) as f32; // per day
         assert!((mid - want).abs() < 0.03 * want, "{mid} vs {want}");
+    }
+
+    #[test]
+    fn days_asked_and_blocks_as_bytes() {
+        let p = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(days_of(&p(&["fronts"])), DAYS_BACK);
+        assert_eq!(days_of(&p(&["fronts", "fronts_days:3"])), 3.0);
+        assert_eq!(days_of(&p(&["fronts_days:40"])), 15.0);
+        assert_eq!(days_of(&p(&["fronts_days:x"])), DAYS_BACK);
+        let v = vec![0.0, 0.1234, f32::NAN, 2.5];
+        let back = decode_block(&encode_block(&v), 4).unwrap();
+        assert_eq!(back[0], 0.0);
+        assert!((back[1] - 0.1234).abs() < 1e-4);
+        assert!(back[2].is_nan());
+        assert!((back[3] - 2.5).abs() < 1e-4);
+        assert!(decode_block(&[0, 0, 0], 2).is_none());
     }
 
     #[test]

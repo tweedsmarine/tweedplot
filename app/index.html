@@ -60,6 +60,8 @@
             <select id="dl-depth"><option value="10">10 m</option><option value="20">20 m</option><option value="30">30 m</option><option value="50">50 m</option>
               <option value="70">70 m</option><option value="100">100 m</option><option value="150">150 m</option><option value="200">200 m</option>
               <option value="300">300 m</option><option value="500">500 m</option></select></div>
+          <div class="wx-row" id="dl-fronts-row" hidden><label class="grow" for="dl-fronts-days" title="How many days the water is followed back to find the front lines. 3 days: fast water (the East Auckland Current, the shelf break); 5 days: most places; 10 days: slow open ocean, where short runs miss the weaker lines">Front lines: water followed back</label>
+            <select id="dl-fronts-days"><option value="3">3 days (fast water)</option><option value="5">5 days</option><option value="10">10 days (slow open ocean)</option></select></div>
           <div class="wx-row"><span id="dl-size" class="grow wx-note"></span></div>
           <div class="wx-row"><button id="dl-go" class="on grow">Download</button><button id="dl-cancel" disabled>Cancel</button></div>
           <div id="dl-progress" class="progress" hidden><div class="bar"></div><span></span></div>
