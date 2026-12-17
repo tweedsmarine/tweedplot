@@ -219,7 +219,9 @@ fn fetch_zip(c: &reqwest::blocking::Client, url: &str, since: Option<std::time::
         Ok(b) => {
             let kind = ctype.map_or(String::new(), |t| format!(", {t}"));
             let what = page_title(&b).map_or_else(|| format!("{} bytes{kind}", b.len()), |t| format!("a page titled \"{t}\""));
-            Got::No(format!("not a zip ({what}) from {url}"), true, after)
+            // an empty page is LINZ turning the download away, not a wrong address
+            let note = if b.is_empty() { ": LINZ sent an empty page instead of the file (it turns quick runs of downloads away)" } else { "" };
+            Got::No(format!("not a zip ({what}) from {url}{note}"), true, after)
         }
         Err(e) => Got::No(why(&e), true, after),
     }

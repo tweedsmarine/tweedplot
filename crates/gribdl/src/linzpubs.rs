@@ -162,9 +162,14 @@ fn get_pdf(c: &reqwest::blocking::Client, url: &str, to: &Path) -> Result<(), St
     if !r.status().is_success() {
         return Err(format!("{url}: HTTP {}", r.status()));
     }
+    let ctype = r.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let b = r.bytes().map_err(|e| e.to_string())?;
     if !b.starts_with(b"%PDF") {
-        return Err(format!("{url}: not a PDF"));
+        // LINZ's site answers a quick run of downloads with an empty page, not the file
+        if b.len() < 2000 || ctype.starts_with("text/html") {
+            return Err(format!("{url}: LINZ sent an empty page ({} bytes, {ctype}) instead of the PDF: it is turning downloads away for now", b.len()));
+        }
+        return Err(format!("{url}: not a PDF ({} bytes, {ctype})", b.len()));
     }
     let tmp = to.with_extension("part");
     std::fs::write(&tmp, &b).map_err(|e| e.to_string())?;
@@ -175,9 +180,13 @@ fn get_pdf(c: &reqwest::blocking::Client, url: &str, to: &Path) -> Result<(), St
 /// about 9 MB) from LINZ into `d`, replacing an older edition. Without `almanac`, an almanac
 /// of the same edition already there is kept.
 pub fn fetch(d: &Path, almanac: bool) -> Result<Index, String> {
+    fetch_from(d, almanac, NOTICES_PAGE, ALMANAC_PAGE)
+}
+
+fn fetch_from(d: &Path, almanac: bool, notices_page: &str, almanac_page: &str) -> Result<Index, String> {
     std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     let c = client()?;
-    let page = get_text(&c, NOTICES_PAGE)?;
+    let page = get_text(&c, notices_page)?;
     let notices = parse_notices(&page);
     if notices.is_empty() {
         // LINZ's site answers a quick run of requests with an empty page (12 Dec 2026), which
@@ -191,22 +200,68 @@ pub fn fetch(d: &Path, almanac: bool) -> Result<Index, String> {
         return Err("LINZ's Annual Notices to Mariners page has changed: no notices found on it".into());
     }
     let edition = edition_of(&notices[0].url).unwrap_or_default();
+    // the files fetched so far are kept in `.new` from one try to the next (for this edition), so
+    // a run LINZ cuts short carries on where it stopped instead of starting again
     let fresh = d.join(".new");
-    let _ = std::fs::remove_dir_all(&fresh);
+    let mark = fresh.join("edition.txt");
+    if std::fs::read_to_string(&mark).ok().as_deref() != Some(edition.as_str()) {
+        let _ = std::fs::remove_dir_all(&fresh);
+    }
     std::fs::create_dir_all(&fresh).map_err(|e| e.to_string())?;
+    std::fs::write(&mark, &edition).map_err(|e| e.to_string())?;
+    // the copies already in use, where the same edition lists the same file
+    let old = read_index(d).filter(|i| i.edition == edition);
+    let in_use = |file: &str, url: &str| -> Option<std::path::PathBuf> {
+        let o = old.as_ref()?;
+        // by path: a replaced notice gets a new path (…_pdf_0.pdf)
+        let path = |u: &str| u.splitn(4, '/').nth(3).unwrap_or(u).to_string();
+        let same = o.notices.iter().any(|n| n.file == file && path(&n.url) == path(url)) || (o.almanac.as_deref() == Some(file) && url.is_empty());
+        let p = d.join(file);
+        (same && is_pdf(&p)).then_some(p)
+    };
     // paced on the TweedsMarine data server (RACENAV_LINZ_PUBS_PAUSE_MS): LINZ's site turns away
     // quick runs of downloads; a person downloading in TweedPlot doesn't wait
     let pause = std::env::var("RACENAV_LINZ_PUBS_PAUSE_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let total = notices.len() + usize::from(almanac);
+    let mut have = 0;
+    let mut first = true;
+    let mut get = |url: &str, file: &str, have: &mut usize| -> Result<(), String> {
+        let to = fresh.join(file);
+        if is_pdf(&to) {
+            *have += 1;
+            return Ok(());
+        }
+        if let Some(p) = in_use(file, url) {
+            std::fs::copy(&p, &to).map_err(|e| e.to_string())?;
+            *have += 1;
+            return Ok(());
+        }
+        if !first {
+            std::thread::sleep(std::time::Duration::from_millis(pause));
+        }
+        first = false;
+        get_pdf(&c, url, &to)?;
+        *have += 1;
+        Ok(())
+    };
+    let cut_short = |e: String, have: usize| format!("{have} of {total} files so far (kept; the rest come on the next try). {e}");
     for n in &notices {
-        std::thread::sleep(std::time::Duration::from_millis(pause));
-        get_pdf(&c, &n.url, &fresh.join(&n.file))?;
+        get(&n.url, &n.file, &mut have).map_err(|e| cut_short(e, have))?;
     }
     let mut alm = None;
     if almanac {
-        let page = get_text(&c, ALMANAC_PAGE)?;
+        let page = get_text(&c, almanac_page).map_err(|e| cut_short(e, have))?;
         if let Some(url) = almanac_link(&page) {
-            get_pdf(&c, &url, &fresh.join("NZ204-almanac.pdf"))?;
-            alm = Some("NZ204-almanac.pdf".to_string());
+            // the almanac's own name carries the edition, so a copy in use of this edition will do
+            let f = "NZ204-almanac.pdf";
+            let to = fresh.join(f);
+            if !is_pdf(&to) {
+                if let Some(o) = old.as_ref().and_then(|o| o.almanac.clone()).filter(|a| a == f && is_pdf(&d.join(a))) {
+                    std::fs::copy(d.join(o), &to).map_err(|e| e.to_string())?;
+                }
+            }
+            get(&url, f, &mut have).map_err(|e| cut_short(e, have))?;
+            alm = Some(f.to_string());
         }
     } else if let Some(old) = read_index(d).and_then(|i| i.almanac.filter(|_| i.edition == edition)) {
         // the same edition's almanac kept
@@ -220,8 +275,15 @@ pub fn fetch(d: &Path, almanac: bool) -> Result<Index, String> {
         almanac: alm,
     };
     std::fs::write(fresh.join("index.json"), serde_json::to_vec_pretty(&idx).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&mark);
     swap_in(&fresh, d)?;
     Ok(idx)
+}
+
+/// A whole PDF there (starts "%PDF", ends with "%%EOF" near the end).
+fn is_pdf(p: &Path) -> bool {
+    let Ok(b) = std::fs::read(p) else { return false };
+    b.starts_with(b"%PDF") && b[b.len().saturating_sub(1024)..].windows(5).any(|w| w == b"%%EOF")
 }
 
 /// Replace the files in `d` with those in `fresh` (then removed).
@@ -241,6 +303,71 @@ pub fn swap_in(fresh: &Path, d: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A LINZ stand-in that sends the first `allow` PDFs and then empty pages, as LINZ does.
+    fn linz(allow: usize) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{BufRead, BufReader, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let served = std::sync::Arc::new(AtomicUsize::new(0));
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let (b2, n2) = (base.clone(), served.clone());
+        std::thread::spawn(move || {
+            for s in l.incoming().flatten() {
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let mut line = String::new();
+                let _ = r.read_line(&mut line);
+                loop {
+                    let mut h = String::new();
+                    if r.read_line(&mut h).unwrap_or(0) <= 2 {
+                        break;
+                    }
+                }
+                let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
+                let (ctype, body): (&str, Vec<u8>) = if path == "/notices" {
+                    let links: String = ["1", "2", "3", "3A", "4"]
+                        .iter()
+                        .map(|n| format!("<a href=\"{b2}/files/hydro_202627-almanac_ANTM-{n}_pdf.pdf\">{n}. Notice - NZ Nautical Almanac 2026/27</a>"))
+                        .collect();
+                    ("text/html", format!("<html>{links}{}</html>", " ".repeat(3000)).into_bytes())
+                } else if path == "/almanac" {
+                    ("text/html", format!("<a href=\"{b2}/files/hydro_202627-almanac_full-nautical-almanac_pdf.pdf\">New Zealand Nautical Almanac 2026/27 Edition | NZ 204</a>").into_bytes())
+                } else if n2.fetch_add(1, Ordering::SeqCst) < allow {
+                    ("application/pdf", format!("%PDF-1.7 {path}\n%%EOF\n").into_bytes())
+                } else {
+                    ("text/html; charset=UTF-8", Vec::new())
+                };
+                let mut s = s;
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = s.write_all(&body);
+            }
+        });
+        (base, served)
+    }
+
+    #[test]
+    fn a_run_cut_short_carries_on_next_time() {
+        let d = std::env::temp_dir().join(format!("linzpubs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        // LINZ sends three files, then empty pages
+        let (base, _) = linz(3);
+        let e = fetch_from(&d, true, &format!("{base}/notices"), &format!("{base}/almanac")).unwrap_err();
+        assert!(e.starts_with("3 of 6 files so far"), "{e}");
+        assert!(e.contains("empty page") && e.contains("ANTM-3A"), "{e}");
+        assert!(read_index(&d).is_none(), "nothing swapped in yet");
+        // the next try asks only for the other three
+        let (base, served) = linz(3);
+        let i = fetch_from(&d, true, &format!("{base}/notices"), &format!("{base}/almanac")).unwrap();
+        assert_eq!(served.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(i.notices.len(), 5);
+        assert_eq!(i.almanac.as_deref(), Some("NZ204-almanac.pdf"));
+        assert!(d.join("ANTM-3A.pdf").is_file() && d.join("NZ204-almanac.pdf").is_file() && !d.join(".new").exists());
+        // a later refresh of the same edition takes the files in use and asks LINZ for none
+        let (base, served) = linz(0);
+        fetch_from(&d, true, &format!("{base}/notices"), &format!("{base}/almanac")).unwrap();
+        assert_eq!(served.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn finds_the_almanac_however_linz_names_it() {
