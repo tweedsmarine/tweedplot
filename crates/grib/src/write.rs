@@ -342,6 +342,18 @@ mod tests {
     }
 
     #[test]
+    fn a_day_before_the_run_reads_back() {
+        // a front-line or eddy day before the analysis: a negative forecast time
+        let mut u = field(Param::WindU, 2, |la, _| la as f32);
+        u.valid_time = u.ref_time - 3 * 86_400;
+        let c = crop(&u, [170.0, -50.0, 175.0, -45.0]).unwrap();
+        let g = crate::GribFile::from_bytes(&encode(&c, PROCESS_CMEMS_PHY));
+        assert!(g.skipped.is_empty(), "{:?}", g.skipped);
+        assert_eq!(g.fields[0].ref_time, u.ref_time);
+        assert_eq!(g.fields[0].valid_time, u.ref_time - 3 * 86_400);
+    }
+
+    #[test]
     fn missing_values_and_pressure() {
         let mut p = field(Param::Mslp, 0, |la, _| 101_325.0 + la as f32 * 10.0);
         p.category = 3;

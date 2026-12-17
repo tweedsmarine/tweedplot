@@ -888,7 +888,14 @@ pub fn download(req: &Request, now: i64, dir: &Path, progress: Progress, cancel:
         return Err(Error::Cancelled);
     }
     fields.sort_by_key(|f| (f.param, f.valid_time));
-    let r = fields.iter().map(|f| f.valid_time).min().unwrap_or(now);
+    let first = fields.iter().map(|f| f.valid_time).min().unwrap_or(now);
+    // a forecast model's run is its analysis (the newest time at or before now), so the file is
+    // named and labelled by it; the days before it (front lines, eddy history) get negative
+    // forecast hours. The satellite products keep their first day.
+    let r = match req.model {
+        Model::CmemsPhy | Model::CmemsBgc => fields.iter().map(|f| f.valid_time).filter(|&t| t <= now).max().unwrap_or(first),
+        _ => first,
+    };
     for f in fields.iter_mut() {
         f.ref_time = r;
     }

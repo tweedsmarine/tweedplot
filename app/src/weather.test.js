@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seaScale, seaTrackRange, filterRangeForGrid, filterColourStyle, fronts, filterable, forecastSpan, sliderStepForTime, weatherSelectionSummary, weatherVisibleInView, filterInUse, filterBounds, dataTimeStatus, applyPointTimePolicy, LAYERS, filterBand, bandDefault, bandOpacity, BAND_FADE, contourStepFor, stepDecimals, fishingScale, steppedStyle, seaStyleFor, majorStep, isothermProps, WARM, THERMAL, SEA_STYLES, frontLines, equalStops, BREAK_SENS, seaStyleChoices, recoloured, seaStyleKey, HALINE, ALGAE, BALANCE, SPEED, seenWhen, CHL_CUT_LAYERS, CHL_CUT_DEPTH, unpackRgb, TAILORED, CLEARPAL, trueColourKey, mhwText, ridgeLines, eddyFeatures, heldLines, pastDayTimes, ftleStrength, withFrontsDays, HELD_DAYS, ftleClass } from "./weather.js";
+import { seaScale, seaTrackRange, filterRangeForGrid, filterColourStyle, fronts, filterable, forecastSpan, sliderStepForTime, weatherSelectionSummary, weatherVisibleInView, filterInUse, filterBounds, dataTimeStatus, applyPointTimePolicy, LAYERS, filterBand, bandDefault, bandOpacity, BAND_FADE, contourStepFor, stepDecimals, fishingScale, steppedStyle, seaStyleFor, majorStep, isothermProps, WARM, THERMAL, SEA_STYLES, frontLines, equalStops, BREAK_SENS, seaStyleChoices, recoloured, seaStyleKey, HALINE, ALGAE, BALANCE, SPEED, seenWhen, CHL_CUT_LAYERS, CHL_CUT_DEPTH, unpackRgb, TAILORED, CLEARPAL, trueColourKey, mhwText, ridgeLines, eddyFeatures, heldLines, pastDayTimes, ftleStrength, withFrontsDays, HELD_DAYS, ftleClass, cutOnLand } from "./weather.js";
 
 test("automatic filter follows the complete grid at each time without losing extremes", () => {
   const earlier = filterRangeForGrid({ range: [0, 22], values: [0, 20] }, null);
@@ -515,4 +515,21 @@ test("front lines are split where their strength changes", () => {
   assert.equal(ftleClass(0.1), 1);
   assert.equal(ftleClass(0.2), 2);
   assert.equal(ftleClass(0.3), 3);
+});
+
+test("front lines are cut where they cross land", () => {
+  // a 10 × 4 grid of 0.1° cells, land in columns 4 and 5
+  const row = "0000110000";
+  const land = { lon0: 170, lat0: -42, dlon: 0.1, dlat: 0.1, ni: 10, nj: 4, land: row.repeat(4) };
+  const line = { type: "Feature", properties: { cls: 2 }, geometry: { type: "LineString", coordinates: Array.from({ length: 11 }, (_, k) => [170.02 + k * 0.096, -41.85]) } };
+  const out = cutOnLand([line], land);
+  assert.equal(out.length, 2);
+  assert.ok(out.every((f) => f.properties.cls === 2));
+  assert.ok(out[0].geometry.coordinates.at(-1)[0] < 170.4 && out[1].geometry.coordinates[0][0] >= 170.6, JSON.stringify(out.map((f) => f.geometry.coordinates)));
+  // no grid (no charts): unchanged
+  assert.deepEqual(cutOnLand([line], null), [line]);
+  // a line east of 180° against a grid given west of it
+  const east = { lon0: 179.5, lat0: -42, dlon: 0.1, dlat: 0.1, ni: 10, nj: 4, land: "0000011111".repeat(4) };
+  const across = { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[179.55, -41.85], [179.65, -41.85], [-179.95, -41.85], [-179.85, -41.85]] } };
+  assert.deepEqual(cutOnLand([across], east)[0].geometry.coordinates, [[179.55, -41.85], [179.65, -41.85]]);
 });

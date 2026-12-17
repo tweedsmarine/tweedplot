@@ -1992,6 +1992,27 @@ async fn chart_look_ahead(path: Vec<[f64; 4]>, contour: f64, areas: bool) -> loo
     tauri::async_runtime::spawn_blocking(move || lookahead::check(&store, &path, contour, areas)).await.unwrap_or_default()
 }
 
+/// Land over `bbox` [w, s, e, n] as a grid, the charts first (their land where a chart covers
+/// the place, Topo50 and the world coastline elsewhere), at most `max_cells` cells: for cutting
+/// lines worked out from coarse sea data (front lines, temperature breaks) where they cross land.
+/// `land`: one character a cell, rows south to north, "1" land and "0" water. None without charts.
+#[tauri::command]
+async fn chart_land_grid(bbox: [f64; 4], max_cells: usize) -> Option<serde_json::Value> {
+    let store = charts()?;
+    if !(bbox[2] > bbox[0] && bbox[3] > bbox[1]) {
+        return None;
+    }
+    let max_cells = max_cells.clamp(1_000, 400_000);
+    tauri::async_runtime::spawn_blocking(move || {
+        // about 200 m cells, coarsened to fit
+        let r = routing::Raster::land_from_chart(&store, bbox, 200.0, max_cells);
+        let land: String = r.cells.iter().map(|&c| if c == routing::raster::BLOCKED { '1' } else { '0' }).collect();
+        serde_json::json!({ "lon0": r.lon0, "lat0": r.lat0, "dlon": r.dlon, "dlat": r.dlat, "ni": r.w, "nj": r.h, "land": land })
+    })
+    .await
+    .ok()
+}
+
 /// Summary of the chart folder.
 #[tauri::command]
 fn chart_info() -> serde_json::Value {
@@ -2348,6 +2369,7 @@ pub fn run() {
             s52_styles,
             chart_clearances,
             chart_look_ahead,
+            chart_land_grid,
             monitor_open,
             monitor_list,
             monitor_focus,

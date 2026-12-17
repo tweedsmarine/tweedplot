@@ -812,6 +812,43 @@ export function withFrontsDays(model, params, days) {
   return model === "cmems_phy" && p.includes("fronts") ? [...p, `fronts_days:${FRONTS_DAYS.includes(days) ? days : 5}`] : p;
 }
 
+/**
+ * Lines with the parts over land taken out: `land` is a grid from chart_land_grid ({ lon0, lat0, dlon,
+ * dlat, ni, nj, land: "0101…" rows south to north }). A line is cut where a point, or the middle of
+ * the step to the next, is on land; pieces of one point are dropped. Properties are kept.
+ */
+export function cutOnLand(features, land) {
+  if (!land?.land || !(land.ni > 0 && land.nj > 0)) return features;
+  const { lon0, lat0, dlon, dlat, ni, nj } = land, cells = land.land;
+  const onLand = (p) => {
+    let x = (p[0] - lon0) / dlon;
+    // a line east of 180° against a grid west of it (or the other way)
+    if (x < 0 || x >= ni) x = (p[0] + (p[0] < lon0 ? 360 : -360) - lon0) / dlon;
+    const i = Math.floor(x), j = Math.floor((p[1] - lat0) / dlat);
+    return i >= 0 && i < ni && j >= 0 && j < nj && cells.charCodeAt(j * ni + i) === 49;
+  };
+  const out = [];
+  for (const f of features) {
+    const c = f.geometry?.coordinates ?? [];
+    let run = [];
+    const flush = () => { if (run.length >= 2) out.push({ ...f, geometry: { type: "LineString", coordinates: run } }); run = []; };
+    for (let n = 0; n < c.length; n++) {
+      if (onLand(c[n])) { flush(); continue; }
+      if (run.length) {
+        const a = run.at(-1), mid = [(a[0] + c[n][0]) / 2, (a[1] + c[n][1]) / 2];
+        if (onLand(mid)) flush();
+      }
+      run.push(c[n]);
+    }
+    flush();
+  }
+  return out;
+}
+
+/** The weakest lines that count when marking lines that held, whatever the Sensitivity: front lines
+ *  from moderate up (0.15 a day), temperature breaks from Normal up. */
+export const HELD_RIDGE_SENS = [0.15, 0.2];
+
 /** How long a line must have held to be marked: off (0) or days, today included. */
 export const HELD_DAYS = [0, 2, 3, 4, 5, 7];
 
@@ -1710,6 +1747,16 @@ export function setupWeather(map, layers) {
   let drawVersion = 0;
   let heldNote = {}; // why lines that held could not be marked, by kind ("ridge", "break")
   const heldCache = new Map(); // earlier days' lines, by kind, file, time, view and sensitivity
+  // the charts' land for the view (chart_land_grid), the last few views kept
+  const landCache = new Map();
+  function landGrid(bbox) {
+    const key = bbox.map((x) => x.toFixed(3)).join();
+    if (!landCache.has(key)) {
+      landCache.set(key, invoke("chart_land_grid", { bbox, maxCells: 250000 }).catch(() => null));
+      while (landCache.size > 4) landCache.delete(landCache.keys().next().value);
+    }
+    return landCache.get(key);
+  }
   // The grids are asked for over the view and half as much again on every side (PAD), with
   // the point counts scaled to match, so the view's detail is the same. A pan that stays inside
   // that area at about the same zoom draws nothing new: the shading picture, contours and arrows
@@ -1778,6 +1825,8 @@ export function setupWeather(map, layers) {
       const eddyPath = wx.eddies ? (eddyFiles.includes(wx.src.eddies) ? wx.src.eddies : eddyFiles.at(-1) ?? null) : null;
       const ridgePath = wx.ridges ? (loaded.has(wx.src.ridges) && hasIn(wx.src.ridges, "Ftle") ? wx.src.ridges : oceanPath(LAYERS.fronts)) : null;
       drawError = null;
+      // land from the charts, to cut front lines and breaks where the coarse sea data runs over it
+      const landP = (ridgePath || breakPath) ? landGrid(bbox) : Promise.resolve(null);
       // the other loaded files, for laying finer ones on top and coarser ones round (the backend keeps those of another resolution)
       const over = (base) => (wx.layered !== false && base ? [...loaded.keys()].filter((p) => p !== base) : null);
       const [g, gs, gw, gp, [gcd, gcs], gb, [gfd, gfs], gr, [ge, te]] = await Promise.all([
@@ -1902,23 +1951,31 @@ export function setupWeather(map, layers) {
       map.getSource("wx-currdir").setData(fc(currents));
       flow.setField(gfd && gfs && !gfd.error && !gfs.error ? fieldFromDirSpeed(gfd, gfs) : null);
       const breakSens = BREAK_SENS[wx.breakSens] ?? BREAK_SENS.normal, ridgeSens = RIDGE_SENS[wx.breakSens] ?? RIDGE_SENS.normal;
-      const breakLines = gb && !gb.error ? frontLines(gb, ...breakSens) : [];
-      const ridgeLinesNow = gr && !gr.error ? ridgeLines(gr, ...ridgeSens) : [];
+      const land = await landP;
+      if (version !== drawVersion) return;
+      const cut = (fs) => cutOnLand(fs, land);
+      const breakLines = gb && !gb.error ? cut(frontLines(gb, ...breakSens)) : [];
+      const ridgeLinesNow = gr && !gr.error ? cut(ridgeLines(gr, ...ridgeSens)) : [];
+      // lines that held count from moderate (front lines) and Normal (breaks) up, whatever the Sensitivity
+      const atLeast = (a, b) => [Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+      const heldRidgeSens = atLeast(ridgeSens, HELD_RIDGE_SENS), heldBreakSens = atLeast(breakSens, BREAK_SENS.normal);
       map.getSource("wx-breaks").setData(fc(breakLines));
       map.getSource("wx-ridges").setData(fc(ridgeLinesNow));
       // lines that held: the same lines on each of the days before (the file must have them)
       {
         const n = wx.heldDays | 0;
         const want = [];
-        if (n >= 2 && ridgeLinesNow.length) want.push({ kind: "ridge", path: ridgePath, param: "Ftle", layer: "fronts", grid: gr, lines: ridgeLinesNow, fn: (g) => ridgeLines(g, ...ridgeSens) });
-        if (n >= 2 && breakLines.length) want.push({ kind: "break", path: breakPath, param: LAYERS[breakKey].params[0], layer: breakKey, grid: gb, lines: breakLines, fn: (g) => frontLines(g, ...breakSens) });
+        const ridgeHeldNow = ridgeLinesNow.filter((f) => f.properties.cls >= 2);
+        const breakHeldNow = heldBreakSens[0] === breakSens[0] && heldBreakSens[1] === breakSens[1] ? breakLines : breakLines.length ? cut(frontLines(gb, ...heldBreakSens)) : [];
+        if (n >= 2 && ridgeHeldNow.length) want.push({ kind: "ridge", path: ridgePath, param: "Ftle", layer: "fronts", grid: gr, lines: ridgeHeldNow, fn: (g) => cut(ridgeLines(g, ...heldRidgeSens)) });
+        if (n >= 2 && breakHeldNow.length) want.push({ kind: "break", path: breakPath, param: LAYERS[breakKey].params[0], layer: breakKey, grid: gb, lines: breakHeldNow, fn: (g) => cut(frontLines(g, ...heldBreakSens)) });
         const held = [];
         heldNote = {};
         for (const w of want) {
           const times = pastDayTimes(loaded.get(w.path), w.param, t, n);
           if (!times) { heldNote[w.kind] = `needs ${n} days in the file`; continue; }
           // each earlier day's lines are kept for the same view, file and sensitivity (a redraw at the same time doesn't redo them)
-          const keyOf = (tk) => `${w.kind}|${w.path}|${tk}|${bbox.map((x) => x.toFixed(3))}|${shadePts}|${wx.breakSens}`;
+          const keyOf = (tk) => `${w.kind}|${w.path}|${tk}|${bbox.map((x) => x.toFixed(3))}|${shadePts}|${w.kind === "ridge" ? heldRidgeSens : heldBreakSens}|${land ? "cut" : ""}`;
           const lines = await Promise.all(times.map(async (tk) => {
             const k = keyOf(tk);
             if (heldCache.has(k)) return heldCache.get(k);
