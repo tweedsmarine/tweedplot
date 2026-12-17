@@ -420,6 +420,16 @@ export function setupWeatherPanel(map, weather, sidePanel, ui) {
         ht.textContent = "Mark lines held for";
         h.append(ht, hs);
         box.append(h);
+        // what the widths and colours mean
+        if (weather.overlayOptions().some((x) => x.key === "ridges" && x.on)) {
+          const k = document.createElement("div");
+          k.className = "wxp-row wxp-sub wx-note";
+          k.innerHTML = `Front lines: <svg width="22" height="8" aria-hidden="true"><line x1="1" y1="4" x2="21" y2="4" stroke="#3b0a57" stroke-opacity="0.7" stroke-width="1.2"/></svg> weak · ` +
+            `<svg width="22" height="8" aria-hidden="true"><line x1="1" y1="4" x2="21" y2="4" stroke="#3b0a57" stroke-width="2.8"/></svg> moderate · ` +
+            `<svg width="22" height="8" aria-hidden="true"><line x1="1" y1="4" x2="21" y2="4" stroke="#3b0a57" stroke-width="5"/></svg> strong` +
+            (weather.heldDays() >= 2 ? ` · <span style="color:#e000e0;font-weight:600">magenta</span>: held` : "");
+          box.append(k);
+        }
         const note = Object.entries(weather.heldNote()).map(([k, v]) => `${k === "ridge" ? "Front lines" : "Breaks"}: ${v}`).join(" · ");
         if (note && weather.heldDays() >= 2) {
           const nn = document.createElement("div");

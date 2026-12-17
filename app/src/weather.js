@@ -535,7 +535,7 @@ export function frontLines(gs, lo = 0.02, hi = 0.04, minKm = 5) {
 
 /** Steps 3 to 6 of frontLines, for any strength `G` with the direction `dir` (0–3) across the line
  *  at each point: thin to the crest, keep crests joined to a strong one, trace them into lines. */
-function crestLines(G, dir, gs, lo, hi, minKm) {
+function crestLines(G, dir, gs, lo, hi, minKm, cls = null) {
   const { ni, nj, lon0, lat0, dlon, dlat } = gs;
   const N = ni * nj;
   // 3. the crest: a point at least as strong as both its neighbours across the front
@@ -601,18 +601,47 @@ function crestLines(G, dir, gs, lo, hi, minKm) {
     for (let n = 1; n < pts.length; n++) len += km(pts[n - 1], pts[n]);
     if (len < minKm) continue;
     const gs2 = path.map((c) => G[c]);
-    out.push({ type: "Feature",
-      properties: { g: +(gs2.reduce((a, b) => a + b, 0) / gs2.length).toFixed(4), gmax: +Math.max(...gs2).toFixed(4), km: +len.toFixed(1) },
-      geometry: { type: "LineString", coordinates: pts } });
+    const feature = (a, b) => {
+      const g = gs2.slice(a, b + 1);
+      let l = 0;
+      for (let n = a + 1; n <= b; n++) l += km(pts[n - 1], pts[n]);
+      const props = { g: +(g.reduce((x, y) => x + y, 0) / g.length).toFixed(4), gmax: +Math.max(...g).toFixed(4), km: +l.toFixed(1) };
+      if (cls) props.cls = cls(props.g);
+      return { type: "Feature", properties: props, geometry: { type: "LineString", coordinates: pts.slice(a, b + 1) } };
+    };
+    if (!cls) { out.push(feature(0, pts.length - 1)); continue; }
+    // split where the strength class changes, so the drawn width follows the line (and matches the
+    // read-out there); runs shorter than three points join the one before, so it doesn't flicker
+    const c = gs2.map(cls);
+    const runs = [];
+    for (let n = 0; n < c.length; n++) {
+      if (runs.length && runs.at(-1).k === c[n]) runs.at(-1).b = n;
+      else runs.push({ k: c[n], a: n, b: n });
+    }
+    const merged = [];
+    for (const r of runs) {
+      if (merged.length && r.b - r.a + 1 < 3) merged.at(-1).b = r.b;
+      else if (merged.length && merged.at(-1).k === r.k) merged.at(-1).b = r.b;
+      else merged.push({ ...r });
+    }
+    if (merged.length > 1 && merged[0].b - merged[0].a + 1 < 3) { merged[1].a = merged[0].a; merged.shift(); }
+    // each run shares its end point with the next, so the line stays joined
+    merged.forEach((r, i) => out.push(feature(r.a, i + 1 < merged.length ? merged[i + 1].a : r.b)));
   }
   return out;
+}
+
+/** A front line's strength as a class for drawing: 1 weak, 2 moderate, 3 strong (as ftleStrength). */
+export function ftleClass(v) {
+  return v >= 0.3 ? 3 : v >= 0.15 ? 2 : 1;
 }
 
 /**
  * Front lines from the currents (the FTLE layer, "fronts") as lines: the crests of the field, where it
  * is higher than on either side across the line (the direction it curves down most steeply, from its
  * second derivatives), at least `lo` per day and joined to a point of at least `hi`; shorter than
- * `minKm` dropped. Each line: { g: mean value, gmax, km }.
+ * `minKm` dropped. Each line is split where its strength class changes: { g: mean value, gmax, km,
+ * cls: 1 weak, 2 moderate, 3 strong }.
  */
 export function ridgeLines(gs, lo = 0.12, hi = 0.2, minKm = 8) {
   const { ni, nj, values } = gs ?? {};
@@ -645,7 +674,7 @@ export function ridgeLines(gs, lo = 0.12, hi = 0.2, minKm = 8) {
     ang = ((ang % 180) + 180) % 180;
     dir[k] = ang < 22.5 || ang >= 157.5 ? 0 : ang < 67.5 ? 1 : ang < 112.5 ? 2 : 3;
   }
-  return crestLines(G, dir, gs, lo, hi, minKm);
+  return crestLines(G, dir, gs, lo, hi, minKm, ftleClass);
 }
 
 /**
@@ -708,7 +737,7 @@ export function heldLines(today, past, grid, tolKm = 6, minKm = 8) {
   const N = ni * nj, count = new Uint8Array(N);
   const midLat = lat0 + (nj * dlat) / 2;
   const cellKm = Math.min(Math.abs(dlat) * 111.32, Math.abs(dlon) * 111.32 * Math.max(0.05, Math.cos((midLat * Math.PI) / 180)));
-  const r = Math.max(1, Math.ceil(tolKm / Math.max(cellKm, 1e-6)));
+  const r = Math.max(1, Math.round(tolKm / Math.max(cellKm, 1e-6)));
   const cell = ([lon, lat]) => {
     const i = Math.round((lon - lon0) / dlon), j = Math.round((lat - lat0) / dlat);
     return i >= 0 && i < ni && j >= 0 && j < nj ? [i, j] : null;
@@ -727,11 +756,15 @@ export function heldLines(today, past, grid, tolKm = 6, minKm = 8) {
         }
       }
     }
-    // widened by r cells (a square: cheap, and close enough to a circle at a few cells)
+    // widened by r cells, in a circle (a square would reach 1.4 times as far at its corners)
     const wide = new Uint8Array(N);
+    const reach = Array.from({ length: 2 * r + 1 }, (_, k) => Math.floor(Math.sqrt(r * r - (k - r) ** 2)));
     for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) {
       if (!on[j * ni + i]) continue;
-      for (let b = Math.max(0, j - r); b <= Math.min(nj - 1, j + r); b++) wide.fill(1, b * ni + Math.max(0, i - r), b * ni + Math.min(ni - 1, i + r) + 1);
+      for (let b = Math.max(0, j - r); b <= Math.min(nj - 1, j + r); b++) {
+        const w = reach[b - j + r];
+        wide.fill(1, b * ni + Math.max(0, i - w), b * ni + Math.min(ni - 1, i + w) + 1);
+      }
     }
     for (let k = 0; k < N; k++) count[k] += wide[k];
   }
@@ -787,6 +820,9 @@ export function ftleStrength(v) {
   if (typeof v !== "number" || !(v >= 0)) return null;
   return v >= 0.3 ? "strong" : v >= 0.15 ? "moderate" : v >= 0.08 ? "weak" : "none";
 }
+
+/** Front-line widths on the chart, px: weak, moderate, strong. */
+export const RIDGE_WIDTHS = [1.2, 2.8, 5];
 
 /** Front-line (currents) sensitivity: [weak, strong] per day, as BREAK_SENS. */
 export const RIDGE_SENS = { strong: [0.2, 0.3], normal: [0.12, 0.2], sensitive: [0.07, 0.12] };
@@ -1150,17 +1186,21 @@ export function setupWeather(map, layers) {
     paint: { "line-color": "#00d8ff", "line-width": breakWidth } }, beforeTop);
   // front lines from the currents (ridgeLines on the FTLE): dark purple on a white casing, wider for a stronger line
   map.addSource("wx-ridges", { type: "geojson", data: fc([]) });
-  const ridgeWidth = ["interpolate", ["linear"], ["get", "g"], 0.1, 1.2, 0.25, 2.2, 0.5, 3.4];
+  // three clear widths, one per strength (weak, moderate, strong: as the read-out says), weak a little faint
+  const ridgeWidth = ["match", ["get", "cls"], 3, RIDGE_WIDTHS[2], 2, RIDGE_WIDTHS[1], RIDGE_WIDTHS[0]];
+  const ridgeOpacity = ["match", ["get", "cls"], 1, 0.7, 1];
   map.addLayer({ id: "wx-ridges-case", type: "line", source: "wx-ridges", layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#ffffff", "line-opacity": 0.7, "line-width": ["+", ridgeWidth, 2] } }, beforeTop);
+    paint: { "line-color": "#ffffff", "line-opacity": ["*", 0.7, ridgeOpacity], "line-width": ["+", ridgeWidth, 2] } }, beforeTop);
   map.addLayer({ id: "wx-ridges", type: "line", source: "wx-ridges", layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#3b0a57", "line-width": ridgeWidth } }, beforeTop);
+    paint: { "line-color": "#3b0a57", "line-opacity": ridgeOpacity, "line-width": ridgeWidth } }, beforeTop);
   // lines that held over the last days: magenta (from the currents) and black (temperature), on a white casing
   map.addSource("wx-held", { type: "geojson", data: fc([]) });
+  // front lines keep their strength's width (a touch wider than unheld); breaks a fixed width
+  const heldWidth = ["case", ["==", ["get", "kind"], "break"], 3.8, ["+", ridgeWidth, 0.8]];
   map.addLayer({ id: "wx-held-case", type: "line", source: "wx-held", layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#ffffff", "line-opacity": 0.85, "line-width": 7 } }, beforeTop);
+    paint: { "line-color": "#ffffff", "line-opacity": 0.85, "line-width": ["+", heldWidth, 3] } }, beforeTop);
   map.addLayer({ id: "wx-held", type: "line", source: "wx-held", layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": ["case", ["==", ["get", "kind"], "break"], "#111111", "#e000e0"], "line-width": 3.8 } }, beforeTop);
+    paint: { "line-color": ["case", ["==", ["get", "kind"], "break"], "#111111", "#e000e0"], "line-width": heldWidth } }, beforeTop);
   // eddies: outlines (red warm core, blue cold core) on a white edge, their tracks dashed, a label at the centre
   map.addSource("wx-eddies", { type: "geojson", data: fc([]) });
   map.addSource("wx-eddy-tracks", { type: "geojson", data: fc([]) });
@@ -1891,7 +1931,8 @@ export function setupWeather(map, layers) {
           }));
           if (version !== drawVersion) return;
           if (lines.some((x) => !x)) { heldNote[w.kind] = "earlier days could not be read"; continue; }
-          for (const f of heldLines(w.lines, lines, w.grid)) held.push({ ...f, properties: { ...f.properties, kind: w.kind } });
+          // a front line comes in stretches of one strength: short held stretches are kept (3 km)
+          for (const f of heldLines(w.lines, lines, w.grid, 6, w.kind === "ridge" ? 3 : 8)) held.push({ ...f, properties: { ...f.properties, kind: w.kind } });
         }
         map.getSource("wx-held").setData(fc(held));
       }

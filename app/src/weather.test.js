@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seaScale, seaTrackRange, filterRangeForGrid, filterColourStyle, fronts, filterable, forecastSpan, sliderStepForTime, weatherSelectionSummary, weatherVisibleInView, filterInUse, filterBounds, dataTimeStatus, applyPointTimePolicy, LAYERS, filterBand, bandDefault, bandOpacity, BAND_FADE, contourStepFor, stepDecimals, fishingScale, steppedStyle, seaStyleFor, majorStep, isothermProps, WARM, THERMAL, SEA_STYLES, frontLines, equalStops, BREAK_SENS, seaStyleChoices, recoloured, seaStyleKey, HALINE, ALGAE, BALANCE, SPEED, seenWhen, CHL_CUT_LAYERS, CHL_CUT_DEPTH, unpackRgb, TAILORED, CLEARPAL, trueColourKey, mhwText, ridgeLines, eddyFeatures, heldLines, pastDayTimes, ftleStrength, withFrontsDays, HELD_DAYS } from "./weather.js";
+import { seaScale, seaTrackRange, filterRangeForGrid, filterColourStyle, fronts, filterable, forecastSpan, sliderStepForTime, weatherSelectionSummary, weatherVisibleInView, filterInUse, filterBounds, dataTimeStatus, applyPointTimePolicy, LAYERS, filterBand, bandDefault, bandOpacity, BAND_FADE, contourStepFor, stepDecimals, fishingScale, steppedStyle, seaStyleFor, majorStep, isothermProps, WARM, THERMAL, SEA_STYLES, frontLines, equalStops, BREAK_SENS, seaStyleChoices, recoloured, seaStyleKey, HALINE, ALGAE, BALANCE, SPEED, seenWhen, CHL_CUT_LAYERS, CHL_CUT_DEPTH, unpackRgb, TAILORED, CLEARPAL, trueColourKey, mhwText, ridgeLines, eddyFeatures, heldLines, pastDayTimes, ftleStrength, withFrontsDays, HELD_DAYS, ftleClass } from "./weather.js";
 
 test("automatic filter follows the complete grid at each time without losing extremes", () => {
   const earlier = filterRangeForGrid({ range: [0, 22], values: [0, 20] }, null);
@@ -492,4 +492,27 @@ test("front-line strength in words and the days followed back", () => {
   assert.deepEqual(withFrontsDays("cmems_phy", ["sst", "fronts", "fronts_days:3"], 7), ["sst", "fronts", "fronts_days:5"]);
   assert.deepEqual(withFrontsDays("cmems_phy", ["sst"], 3), ["sst"]);
   assert.deepEqual(withFrontsDays("mur_sst", ["sst"], 3), ["sst"]);
+});
+
+test("front lines are split where their strength changes", () => {
+  // a straight ridge along a row, weak in the west, strong in the east
+  const ni = 60, nj = 21, values = [];
+  for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) {
+    const peak = i < 30 ? 0.13 : 0.4;
+    values.push(Math.max(0, peak - 0.03 * Math.abs(j - 10)));
+  }
+  const gs = { lon0: 170, lat0: -42, dlon: 0.04, dlat: 0.04, ni, nj, values };
+  const lines = ridgeLines(gs, 0.07, 0.12);
+  const classes = new Set(lines.map((f) => f.properties.cls));
+  assert.ok(classes.has(1) && classes.has(3), JSON.stringify(lines.map((f) => [f.properties.cls, f.properties.g])));
+  // the stretches join: each one starts where the one before it ended
+  // (the step in this field makes a second line across it, so count the joins rather than demand them all)
+  let joins = 0;
+  for (let n = 1; n < lines.length; n++) if (String(lines[n].geometry.coordinates[0]) === String(lines[n - 1].geometry.coordinates.at(-1))) joins++;
+  assert.ok(joins >= lines.length - 2, `${joins} joins in ${lines.length} stretches`);
+  // and each is one class, its mean inside that class's range (strong ones well above weak)
+  assert.ok(lines.filter((f) => f.properties.cls === 3).every((f) => f.properties.g >= 0.3));
+  assert.equal(ftleClass(0.1), 1);
+  assert.equal(ftleClass(0.2), 2);
+  assert.equal(ftleClass(0.3), 3);
 });
