@@ -4,6 +4,7 @@
 
 import { col, alpha, ramp } from "./theme.js";
 import { rhumb } from "./navmath.js";
+import { timeBoth } from "./timefmt.js";
 import { ask } from "./ask.js";
 import { own } from "./role.js";
 import { setupTiles } from "./insttiles.js";
@@ -48,7 +49,7 @@ export const ITEMS = {
   TRIP: { label: "Trip", unit: "NM", group: "Navigation", live: true, get: (c) => c.v.trip, fmt: f1 },
   // local and UTC time together (the data panel's own-ship block)
   TIME: { label: "Time", unit: "", group: "Navigation", wide: true, get: (c) => c.now,
-    fmt: (t) => { const d = new Date(t); return `<span class="t-part">${d.toLocaleDateString("en-NZ", { day: "numeric", month: "short" })} ${d.toLocaleTimeString("en-NZ", { hour12: false })}<span class="u">local</span></span> <span class="t-part">${d.toISOString().slice(11, 16)}<span class="u">UTC</span></span>`; } },
+    fmt: (t) => timeBoth(t) },
   UTC: { label: "UTC", unit: "", group: "Navigation", get: (c) => c.now, fmt: (t) => new Date(t).toISOString().slice(11, 19) },
   LOCAL: { label: "Local", unit: "", group: "Navigation", get: (c) => c.now, fmt: (t) => new Date(t).toLocaleTimeString("en-NZ", { hour12: false }) },
 

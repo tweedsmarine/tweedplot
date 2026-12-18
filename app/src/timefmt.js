@@ -15,3 +15,17 @@ export const stamp = (s) => (s == null || s === "" ? "" : isoStamp(new Date(s * 
 export const stampMs = (ms) => (ms == null ? "" : isoStamp(new Date(ms)));
 /** Unix seconds -> "2026-12-11". */
 export const dateOf = (s) => (s == null || s === "" ? "" : isoDay(new Date(s * 1000)));
+
+/**
+ * Local date and time, then UTC: with its own date when that differs from the local one (in
+ * New Zealand the UTC date is the day before until 13:00 NZDT), so "19 Dec … 19:47 UTC" never
+ * puts the local date beside a UTC time on another day.
+ */
+export function timeBoth(t, zone) {
+  const d = new Date(t);
+  // zone: only for the tests (the computer's own zone otherwise)
+  const localDay = d.toLocaleDateString("en-NZ", { day: "numeric", month: "short", timeZone: zone });
+  const utcDay = d.toLocaleDateString("en-NZ", { day: "numeric", month: "short", timeZone: "UTC" });
+  return `<span class="t-part">${localDay} ${d.toLocaleTimeString("en-NZ", { hour12: false, timeZone: zone })}<span class="u">local</span></span> ` +
+    `<span class="t-part">${utcDay === localDay ? "" : `${utcDay} `}${d.toISOString().slice(11, 16)}<span class="u">UTC</span></span>`;
+}

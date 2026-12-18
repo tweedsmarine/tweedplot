@@ -709,6 +709,11 @@ pub fn ocean_step(req: &Request) -> Option<(f64, usize)> {
     }
 }
 
+/// The largest file TweedsMarine data cuts and sends in one download, MB, by
+/// [`estimate_bytes`]: the server's `max_file_mb` (keep the two the same). The app checks it
+/// before asking, so a request that's too big is never sent.
+pub const SERVER_MAX_FILE_MB: u64 = 500;
+
 /// Rough size of the file written, bytes: grid points × fields × steps at about
 /// 1.4 bytes a point after packing, plus headers.
 pub fn estimate_bytes(req: &Request) -> u64 {

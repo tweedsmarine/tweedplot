@@ -200,12 +200,37 @@ export function setupGribDownload(map, { weather, course, account }) {
     return { model: m.id, area: prefs.area, params: withFrontsDays(m.id, prefs.params[key], prefs.frontsDays), hours: Number($("dl-days").value) * (him ? 1 : 24),
       every: DAILY.includes(m.id) ? 24 : Number($("dl-every").value), depth: Number($("dl-depth").value) || 50 };
   }
+  // a subscription request whose file is over what TweedsMarine data sends in one download: the
+  // sentence saying so (Download shows it instead of asking the server, which would refuse)
+  let tooBig = null;
+  // the request a failed download was for: its failure line goes once the request is changed
+  let failedFor = null;
+  const sizeText = (b) => { const mb = b / 1e6; return mb < 1 ? `${Math.max(1, Math.round(b / 1000))} kB` : `${mb.toFixed(mb < 10 ? 1 : 0)} MB`; };
+  /** What brings a file under `max` bytes: the first longer step, else the first shorter forecast, that fits. */
+  async function fitHint(req, max) {
+    const every = [...$("dl-every").options].map((o) => Number(o.value)).filter((h) => h > req.every);
+    for (const h of DAILY.includes(req.model) ? [] : every) {
+      const r = await invoke("gribdl_estimate", { req: { ...req, every: h } }).catch(() => null);
+      if (r && r.bytes <= max) return `a ${h}-hour step (about ${sizeText(r.bytes)}) brings it under; so do fewer days, fewer fields or a smaller area`;
+    }
+    const per = req.model === "himawari" ? 1 : 24;
+    const days = [...$("dl-days").options].map((o) => Number(o.value)).filter((d) => d * per < req.hours).sort((a, b) => b - a);
+    for (const d of days) {
+      const r = await invoke("gribdl_estimate", { req: { ...req, hours: d * per } }).catch(() => null);
+      if (r && r.bytes <= max) return `${d} ${per === 1 ? "hour" : "day"}${d === 1 ? "" : "s"} (about ${sizeText(r.bytes)}) brings it under; so do a longer step, fewer fields or a smaller area`;
+    }
+    return "choose a smaller area or fewer fields";
+  }
   async function estimate() {
     if (!models.length) return;
+    tooBig = null;
+    $("dl-size").classList.remove("warn");
+    // a failure line is about the request that failed: it goes when the request changes
+    if (failedFor && !job && failedFor !== JSON.stringify(request())) { failedFor = null; showSource(); }
     if (!prefs.area) { $("dl-size").textContent = "Choose an area: draw it, use the chart view or the course."; return; }
     try {
       const r = await invoke("gribdl_estimate", { req: request() });
-      const size = (b) => { const mb = b / 1e6; return mb < 1 ? `${Math.max(1, Math.round(b / 1000))} kB` : `${mb.toFixed(mb < 10 ? 1 : 0)} MB`; };
+      const size = sizeText;
       const ecmwf = request().model.startsWith("ecmwf") || request().model === "aigfs0p25";
       const mur = DAILY.includes(request().model);
       const hycom = request().model === "hycom_espc";
@@ -220,6 +245,16 @@ export function setupGribDownload(map, { weather, course, account }) {
           : ` · every ${r.step.k === 2 ? "2nd" : r.step.k === 3 ? "3rd" : `${r.step.k}th`} point (${km(r.step.res * r.step.k)}): a smaller area${mur ? " or fewer days" : " or fewer hours"} gives full resolution (${km(r.step.res)})`
         : "";
       const cm = CMEMS.includes(request().model);
+      if (needsSub(request()) && r.server_max && r.bytes > r.server_max) {
+        const req = request();
+        const mb = Math.round(r.server_max / 1e6);
+        const hint = await fitHint(req, r.server_max);
+        if (JSON.stringify(req) !== JSON.stringify(request())) return; // changed while working it out
+        tooBig = `This file would be about ${size(r.bytes)}, more than the ${mb} MB TweedsMarine data sends in one download: ${hint}.`;
+        $("dl-size").textContent = tooBig;
+        $("dl-size").classList.add("warn");
+        return;
+      }
       if (needsSub(request())) {
         // the server does the big download; only the cut file comes here
         $("dl-size").textContent = `File about ${size(r.bytes)}, from TweedsMarine data (fetched and cut to the area on its server, so only the file comes down)` +
@@ -227,8 +262,10 @@ export function setupGribDownload(map, { weather, course, account }) {
         return;
       }
       if (servedFree(request()) && !him) {
-        $("dl-size").textContent = `File about ${size(r.bytes)}, cut to the area by TweedsMarine data (free, no account)` +
-          (r.download > r.bytes * 2 ? `; if its server can't, about ${size(r.download)} comes direct` : "") + ` · ${r.steps} times to +${r.last} h`;
+        $("dl-size").textContent = r.server_max && r.bytes > r.server_max
+          ? `File about ${size(r.bytes)}: more than the ${Math.round(r.server_max / 1e6)} MB TweedsMarine data cuts in one download, so about ${size(r.download)} comes direct · ${r.steps} times to +${r.last} h`
+          : `File about ${size(r.bytes)}, cut to the area by TweedsMarine data (free, no account)` +
+            (r.download > r.bytes * 2 ? `; if its server can't, about ${size(r.download)} comes direct` : "") + ` · ${r.steps} times to +${r.last} h`;
         return;
       }
       $("dl-size").textContent = cm
@@ -329,7 +366,9 @@ export function setupGribDownload(map, { weather, course, account }) {
       const message = downloaded ? `Downloaded ${downloaded.name}, but could not load it: ${e}` : `Download failed: ${e}`;
       const cancelled = !downloaded && String(e) === "cancelled";
       status(cancelled ? "Download cancelled." : message, cancelled ? "warn" : "bad");
-      if (cancelled) job.done("Cancelled."); else job.fail(message);
+      if (!cancelled) failedFor = JSON.stringify(req);
+      // the panel keeps the failure line (until the request changes): the card needn't stay
+      if (cancelled) job.done("Cancelled."); else job.fail(message, { brief: true });
     } finally {
       job = null;
       $("dl-go").disabled = false;
@@ -342,6 +381,7 @@ export function setupGribDownload(map, { weather, course, account }) {
     const req = request();
     if (!req.area) { status("Choose an area first.", "warn"); return; }
     if (!req.params.length) { status("Tick at least one parameter.", "warn"); return; }
+    if (tooBig) { status(tooBig, "warn"); return; }
     download(req, $("dl-model").selectedOptions[0]?.textContent ?? prefs.model);
   };
 

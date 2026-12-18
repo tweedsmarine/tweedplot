@@ -6,7 +6,8 @@
 //   const job = activity.start("Importing sarda.tzd", { cancel: () => … });
 //   job.progress("Tracks", 1200, 14076);
 //   job.done("38,082 marks matched, 11,777 tracks", { details: [...], keep: true });
-//   job.fail("Could not read the file", { details: [...] });
+//   job.fail("Could not read the file", { details: [...] });  // stays until closed
+//   job.fail("Download failed: …", { brief: true });   // also shown in its panel: goes after 20 s
 //   activity.note("Deleted 1,240 marks.");
 //
 // Every job and note goes into the activity log (Settings > Diagnostics, and
@@ -121,9 +122,27 @@ function card(title) {
     <details class="act-details" hidden><summary>Details</summary><ul></ul></details>
     <div class="act-buttons"><button class="act-cancel" hidden>Cancel</button><button class="act-copy" hidden title="Copy what happened, with the version, to send to TweedsMarine">Copy for support</button></div>`;
   el.querySelector(".act-title").textContent = title;
+  el.dataset.title = title;
   el.querySelector(".act-close").onclick = () => el.remove();
-  container().append(el);
+  const box = container();
+  // a new run of the same job replaces the old one's finished card (two identical failures
+  // stacked up when a download was tried again), and only the last few finished cards stay
+  for (const c of box.querySelectorAll(".act-card:not(.running)")) if (c.dataset.title === title) c.remove();
+  box.append(el);
+  trim();
   return el;
+}
+
+/** Finished cards kept on screen at once: the oldest go first (all are in the activity log). */
+export const MAX_FINISHED = 3;
+function trim() {
+  const done = [...container().querySelectorAll(".act-card:not(.running)")];
+  for (const c of done.slice(0, Math.max(0, done.length - MAX_FINISHED))) c.remove();
+}
+
+/** Remove a card after `ms`, or when the pointer leaves it if it's over it then. */
+function removeLater(el, ms) {
+  setTimeout(() => { if (!el.matches(":hover")) el.remove(); else el.addEventListener("mouseleave", () => el.remove(), { once: true }); }, ms);
 }
 
 /**
@@ -169,7 +188,9 @@ export function start(title, { cancel = null, params = "" } = {}) {
   const unlisten = listen("job-progress", (e) => {
     if (e.payload?.job === id) job.progress(e.payload.step, e.payload.done, e.payload.total);
   });
-  const finish = (ok, result, { details = [], keep = false } = {}) => {
+  // brief: a failure the caller also shows where it happened (a panel's status line), so its
+  // card goes after a while like a success, instead of staying until closed
+  const finish = (ok, result, { details = [], keep = false, brief = false } = {}) => {
     if (finished) return;
     // big numbers from the app's reports read better grouped: 8577906 → 8,577,906
     const group = groupDigits;
@@ -197,8 +218,11 @@ export function start(title, { cancel = null, params = "" } = {}) {
     cp.hidden = false;
     cp.onclick = () => copy(supportText([entry]), cp);
     log(entry);
-    // a plain success goes after a while; anything to read (failed, left out) stays until closed
-    if (ok && !keep) setTimeout(() => { if (!el.matches(":hover")) el.remove(); else el.addEventListener("mouseleave", () => el.remove(), { once: true }); }, 8000);
+    trim();
+    // a plain success goes after a while; anything to read (failed, left out) stays until closed,
+    // unless it's also shown where it happened (brief)
+    if (ok && !keep) removeLater(el, 8000);
+    else if (!ok && brief) removeLater(el, 20000);
   };
   const job = {
     id,

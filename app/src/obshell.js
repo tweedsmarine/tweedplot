@@ -118,7 +118,7 @@ export function setupOpenBridgeShell() {
   // the chart detail (Base, Standard, All) beside them: moved out of the data panel, where it took a row
   bar.innerHTML = `<div slot="command-button" class="ob-cmd"><div id="ob-views" role="group" aria-label="Workspace">${switcher}</div>` +
     `<div id="ob-disp" role="group" aria-label="Chart detail"></div></div>` +
-    `<div slot="alerts" id="ob-actions"></div><obc-clock slot="clock" show-date></obc-clock>`;
+    `<div slot="alerts" id="ob-actions"></div><obc-clock slot="clock"></obc-clock>`;
   setupOpenBridgeAlerts(bar.querySelector("#ob-actions"));
   // the day/night palette beside the alerts, then Event and the anchor, then MOB on its own beside the
   // clock (sidepanel.js puts those three in that order): not the top bar's own dimming button, which
@@ -134,6 +134,12 @@ export function setupOpenBridgeShell() {
   bar.tall = true; // the taller bar: room for MOB, Event and the anchor at a safe size
   document.body.prepend(bar);
   const clock = bar.querySelector("obc-clock");
+  // UTC, said so, with the UTC date under it (the date changes at 13:00 NZDT, not midnight):
+  // set as properties, as the attribute "show-date" isn't the one the component reads (showdate)
+  clock.showDate = true;
+  clock.showTimezone = true;
+  clock.double = true;
+  clock.title = "UTC time and date. Local time is in the data panel";
   const tick = () => { clock.date = new Date().toISOString(); };
   tick();
   setInterval(tick, 1000);
