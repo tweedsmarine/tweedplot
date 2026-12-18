@@ -1,6 +1,6 @@
 // Survey depths: LINZ's multibeam and lidar depth models from TweedPlot depth packages
 // (.tpdepth, made by tweedplot-depthpack; depthpacks.rs). The layer (main.js "depthpack"),
-// the Get data rows (import, list, delete), the survey outlines with a card for each, and the
+// the Get data rows (download from TweedsMarine data, import, list, delete), the survey outlines with a card for each, and the
 // depth under the cursor.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -82,7 +82,7 @@ export function setupSurveyDepths(map, { toast } = {}) {
     $("sd-dot").className = `dot ${have ? "ok" : ""}`;
     const editions = [...new Set(pk.map((p) => p.edition).filter(Boolean))].sort();
     const bytes = pk.reduce((a, p) => a + (p.bytes || 0), 0);
-    $("sd-state").textContent = have ? `${pk.length} package${pk.length === 1 ? "" : "s"}, ${st.surveys} surveys, edition ${editions.join(", ")}, ${fmtMB(bytes)}` : "none (import a package)";
+    $("sd-state").textContent = have ? `${pk.length} package${pk.length === 1 ? "" : "s"}, ${st.surveys} surveys, edition ${editions.join(", ")}, ${fmtMB(bytes)}` : "none yet (download or import packages)";
     $("sd-del").hidden = !have;
     // the list folds away (closed to begin with); its line says how many, and opens on a problem
     const box = $("sd-list-box");
@@ -112,25 +112,89 @@ export function setupSurveyDepths(map, { toast } = {}) {
     }
   }
 
-  // an import: a card in the activity list from the moment the files are chosen, with how
-  // far it has got (checking each file against the manifest, then copying it)
-  let job = null;
-  const setBusy = (on) => { for (const id of ["sd-import", "sd-import-dir", "sd-del"]) $(id).disabled = on; };
+  // an import or download: a card in the activity list from the start, with how far it has got
+  // (downloading, then checking each file against the manifest, then copying or moving it in)
+  let job = null, fromServer = false;
+  const setBusy = (on) => {
+    for (const id of ["sd-import", "sd-import-dir", "sd-del", "sd-get"]) $(id).disabled = on;
+    $("sd-online-go").textContent = on && fromServer ? "Stop" : "Download";
+    $("sd-online-go").disabled = on && !fromServer;
+  };
   listen("depthpack-import", (e) => {
     const p = e.payload || {};
     if (p.stage === "start") {
-      job = activity.start("Importing survey depths");
+      fromServer = !!p.download;
+      job = activity.start(fromServer ? "Downloading survey depths" : "Importing survey depths");
       setBusy(true);
-      const t = `Importing ${p.count} package${p.count === 1 ? "" : "s"} (${fmtMB(p.bytes)})…`;
+      const t = `${fromServer ? "Downloading" : "Importing"} ${p.count} package${p.count === 1 ? "" : "s"} (${fmtMB(p.bytes)})…`;
       job.progress(t.replace(/…$/, ""));
       $("sd-state").textContent = t;
       return;
     }
-    if (p.stage === "end") { setBusy(false); return; }
-    const t = `${p.stage === "checking" ? "Checking" : "Copying"} ${p.file} (${p.index} of ${p.count}): ${fmtMB(p.done)} of ${fmtMB(p.total)}`;
+    if (p.stage === "end") { fromServer = false; setBusy(false); return; }
+    const verb = { downloading: "Downloading", checking: "Checking", copying: fromServer ? "Putting in place" : "Copying" }[p.stage] || p.stage;
+    const t = `${verb} ${p.file} (${p.index} of ${p.count}): ${fmtMB(p.done)} of ${fmtMB(p.total)}`;
     job?.progress("", p.done, p.total, t);
     $("sd-state").textContent = t;
   });
+
+  // Download: what TweedsMarine data has, ticked for the chart view and updates
+  let offer = [];
+  const overlaps = (b, v) => b && b[0] < v.getEast() && b[2] > v.getWest() && b[1] < v.getNorth() && b[3] > v.getSouth();
+  function showSum() {
+    const picked = offer.filter((o) => o.pick);
+    const bytes = picked.reduce((a, o) => a + (o.bytes || 0), 0);
+    $("sd-online-sum").textContent = picked.length ? `${picked.length} package${picked.length === 1 ? "" : "s"}, ${fmtMB(bytes)}` : "Nothing ticked";
+    if (!fromServer) $("sd-online-go").disabled = !picked.length;
+  }
+  async function openOnline() {
+    $("sd-online").hidden = false;
+    $("sd-online-list").innerHTML = "";
+    $("sd-online-sum").textContent = "";
+    $("sd-online-state").textContent = "Asking TweedsMarine data…";
+    $("sd-online-go").disabled = true;
+    let r;
+    try { r = await invoke("depthpack_online"); } catch (e) { $("sd-online-state").textContent = `Could not see what TweedsMarine data has: ${e}`; return; }
+    const v = map.getBounds();
+    offer = (r.packages || []).map((o) => ({ ...o, pick: o.state === "update" || (o.state === "new" && (o.tier === "national" || overlaps(o.bbox, v))) }));
+    offer.sort((a, b) => (a.tier === "national" ? -1 : b.tier === "national" ? 1 : (a.region_name || "").localeCompare(b.region_name || "")));
+    const n = offer.filter((o) => o.state === "update").length;
+    $("sd-online-state").textContent = `Edition ${r.edition}${n ? ` · ${n} update${n === 1 ? "" : "s"} for packages here` : ""}. Ticked: the national package and the regions in the chart view you haven't got. Free; sourced from LINZ (CC BY 4.0). Not for navigation.`;
+    const ul = $("sd-online-list");
+    for (const o of offer) {
+      const li = document.createElement("li");
+      const what = o.state === "here" ? `here (${esc(o.have)})` : o.state === "update" ? `update (${esc(o.have)} here)` : "";
+      li.innerHTML = `<label class="grow"><input type="checkbox" ${o.pick ? "checked" : ""}/> <b>${esc(o.region_name || o.region)}</b> <small>${o.tier === "national" ? "national, to ~7 m" : "full detail"} · ${o.surveys} surveys · ${fmtMB(o.bytes)}${what ? ` · ${what}` : ""}</small></label>`;
+      li.title = o.file;
+      li.querySelector("input").onchange = (ev) => { o.pick = ev.target.checked; showSum(); };
+      ul.append(li);
+    }
+    showSum();
+  }
+  async function getPicked() {
+    if (fromServer) { invoke("depthpack_get_cancel"); return; }
+    const files = offer.filter((o) => o.pick).map((o) => o.file);
+    if (!files.length) return;
+    let r = null;
+    try { r = await invoke("depthpack_get", { files }); } catch (e) {
+      const stopped = String(e) === "cancelled";
+      const msg = stopped ? "Download stopped: what came down is kept, and Download carries on from there." : `Download failed: ${e}. What came down is kept: Download again carries on from there.`;
+      if (job) { if (stopped) job.done(msg); else job.fail(msg, { brief: true }); } else toast?.(msg, 8000);
+      $("sd-online-state").textContent = msg;
+      job = null; fromServer = false; setBusy(false); refresh();
+      return;
+    }
+    const added = r.added || [], skipped = r.skipped || [];
+    const result = added.length ? `Downloaded ${added.length} package${added.length === 1 ? "" : "s"}${skipped.length ? `; ${skipped.length} not taken` : ""}.` : "Nothing new taken.";
+    const details = [...added.map((a) => `${a.region} (${a.edition})`), ...skipped.map((x) => `Not taken: ${x.file}: ${x.why}`)];
+    if (job) job.done(result, { details, keep: skipped.length > 0 }); else toast?.(result, 8000);
+    job = null;
+    $("sd-online").hidden = true;
+    await refresh(); reload(); loadOutlines();
+  }
+  $("sd-get").onclick = openOnline;
+  $("sd-online-go").onclick = getPicked;
+  $("sd-online-close").onclick = () => { $("sd-online").hidden = true; };
 
   async function doImport(folder) {
     let r = null;

@@ -1,8 +1,9 @@
 //! Survey depths: TweedPlot depth packages (`.tpdepth`, made by `tweedplot-depthpack` from
 //! LINZ's published multibeam and lidar depth models, CC BY 4.0) in `<data>\depth`. Drawn as
 //! images like the high-resolution depths; the survey outlines and the depth at a place for
-//! the chart. Packages come as files (a USB stick, a shared folder: Import), one national and
-//! any number of regional ones; importing a newer edition of a package replaces the older.
+//! the chart. Packages come from TweedsMarine data (Download: the server's `packages` set, free)
+//! or as files (a USB stick, a shared folder: Import), one national and any number of regional
+//! ones; a newer edition of a package replaces the older.
 
 use chart::depthpack::{self, DepthPacks};
 use serde_json::{json, Value};
@@ -103,6 +104,10 @@ fn read_blocks(path: &Path, mut each: impl FnMut(&[u8]) -> Result<(), String>) -
 /// manifest.json beside it when there is one). A package replaces another of the same tier
 /// and region with an older edition; one older than the one here is skipped. `progress` is
 /// told as it goes (files can be hundreds of MB, from a USB stick).
+/// Where Download puts packages as they come down (inside the depth folder, so they can be
+/// moved in rather than copied; a part left by a stopped download is carried on from).
+pub const DOWNLOAD: &str = ".download";
+
 pub fn import_files(to: &Path, files: &[PathBuf], progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
     std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
     let mut added = Vec::new();
@@ -180,7 +185,11 @@ pub fn import_files(to: &Path, files: &[PathBuf], progress: &mut dyn FnMut(Progr
         }
         let dest = to.join(&name);
         let tmp = to.join(format!("{name}.part"));
-        {
+        // downloaded into the depth folder's own .download: moved in, not copied (up to 2 GB)
+        let moved = f.parent() == Some(to.join(DOWNLOAD).as_path()) && std::fs::rename(f, &tmp).is_ok();
+        if moved {
+            report("copying", done + len);
+        } else {
             let mut out = std::fs::File::create(&tmp).map_err(|e| format!("{name}: {e}"))?;
             let mut d = done;
             let r = read_blocks(f, |b| {
@@ -260,6 +269,153 @@ pub async fn depthpack_import(app: tauri::AppHandle, folder: bool) -> Result<Val
     r?
 }
 
+static GET_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What a package from TweedsMarine data is to this PC: not here, here (the same edition or
+/// newer), or an update (an older edition of it is here).
+pub fn offer_state(here: &[chart::depthpack::PackInfo], tier: &str, region: &str, edition: &str) -> (&'static str, Option<String>) {
+    let have = here.iter().filter(|p| p.tier == tier && p.region == region).map(|p| p.edition.clone()).max();
+    match &have {
+        None => ("new", None),
+        Some(h) if h.as_str() >= edition => ("here", have),
+        Some(_) => ("update", have),
+    }
+}
+
+/// The survey depth packages TweedsMarine data offers (its `packages` set and manifest.json),
+/// each with its size, its region's box and whether it's here already.
+#[tauri::command]
+pub async fn depthpack_online(app: tauri::AppHandle) -> Result<Value, String> {
+    let to = dir(&app).join(DOWNLOAD);
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let c = crate::tweeds_cmd::client(&a)?;
+        let idx = c.nz_index()?;
+        let set = &idx["sets"]["packages"];
+        let files: Vec<Value> = set["files"].as_array().cloned().unwrap_or_default();
+        let Some(m) = files.iter().find(|f| f["name"] == "manifest.json") else {
+            return Err("TweedsMarine data has no survey depth packages yet".to_string());
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mp = c.nz_fetch("packages", m, &to, &|_, _| {}, &cancel)?;
+        let manifest: Value = serde_json::from_slice(&std::fs::read(&mp).map_err(|e| e.to_string())?).map_err(|e| format!("the manifest: {e}"))?;
+        let edition = manifest["edition"].as_str().unwrap_or("").to_string();
+        let here = packs().map(|p| p.infos()).unwrap_or_default();
+        let mut list = Vec::new();
+        for p in manifest["packages"].as_array().into_iter().flatten() {
+            let file = p["file"].as_str().unwrap_or("");
+            let Some(f) = files.iter().find(|f| f["name"] == file) else { continue };
+            let (tier, region) = (p["tier"].as_str().unwrap_or(""), p["region"].as_str().unwrap_or(""));
+            let (state, have) = offer_state(&here, tier, region, &edition);
+            let bbox = chart::depthpack::REGIONS.iter().chain(std::iter::once(&chart::depthpack::OFFSHORE)).find(|r| r.id == region).map(|r| r.bbox);
+            list.push(json!({
+                "file": file, "tier": tier, "region": region, "region_name": p["region_name"], "bytes": f["size"],
+                "surveys": p["surveys"].as_array().map_or(0, Vec::len), "bbox": if tier == "national" { None } else { bbox },
+                "state": state, "have": have,
+            }));
+        }
+        Ok(json!({ "edition": edition, "created": manifest["created"], "updated": set["updated"], "packages": list }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Download packages from TweedsMarine data (`files`: names from `depthpack_online`), then put
+/// them in place as Import does (checked against the manifest, an older edition replaced).
+/// Progress on "depthpack-import" with the stage "downloading". A stopped download carries on
+/// from where it got to next time.
+#[tauri::command]
+pub async fn depthpack_get(app: tauri::AppHandle, files: Vec<String>) -> Result<Value, String> {
+    use std::sync::atomic::Ordering;
+    let to = dir(&app);
+    let dl = to.join(DOWNLOAD);
+    GET_CANCEL.store(false, Ordering::SeqCst);
+    let c = crate::tweeds_cmd::client(&app)?;
+    let a = app.clone();
+    let got = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<PathBuf>, String> {
+        let idx = c.nz_index()?;
+        let all: Vec<Value> = idx["sets"]["packages"]["files"].as_array().cloned().unwrap_or_default();
+        let pick: Vec<&Value> = files.iter().filter_map(|n| all.iter().find(|f| f["name"] == n.as_str())).collect();
+        if pick.len() != files.len() {
+            return Err("TweedsMarine data no longer has some of those packages: look again".into());
+        }
+        let total: u64 = pick.iter().map(|f| f["size"].as_u64().unwrap_or(0)).sum();
+        let count = pick.len();
+        let _ = a.emit("depthpack-import", json!({ "stage": "start", "count": count, "bytes": total, "download": true }));
+        // the manifest the packages are checked against, as it is now
+        if let Some(m) = all.iter().find(|f| f["name"] == "manifest.json") {
+            c.nz_fetch("packages", m, &dl, &|_, _| {}, &GET_CANCEL)?;
+        }
+        let mut before = 0u64;
+        let mut out = Vec::new();
+        let last = std::sync::Mutex::new(std::time::Instant::now() - std::time::Duration::from_secs(1));
+        for (k, f) in pick.iter().enumerate() {
+            let name = f["name"].as_str().unwrap_or("").to_string();
+            let p = c.nz_fetch(
+                "packages",
+                f,
+                &dl,
+                &|done, _| {
+                    let mut l = last.lock().unwrap_or_else(|e| e.into_inner());
+                    if l.elapsed() >= std::time::Duration::from_millis(250) {
+                        *l = std::time::Instant::now();
+                        let _ = a.emit(
+                            "depthpack-import",
+                            json!({ "stage": "downloading", "file": name, "index": k + 1, "count": count, "done": before + done, "total": total }),
+                        );
+                    }
+                },
+                &GET_CANCEL,
+            )?;
+            before += f["size"].as_u64().unwrap_or(0);
+            out.push(p);
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let got = match got {
+        Ok(g) => g,
+        Err(e) => {
+            let _ = app.emit("depthpack-import", json!({ "stage": "end" }));
+            return Err(e);
+        }
+    };
+    *PACKS.write().unwrap_or_else(|e| e.into_inner()) = None; // files being replaced are open
+    let a = app.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        let mut last_file = 0;
+        import_files(&to, &got, &mut |p| {
+            if p.index != last_file || last.elapsed() >= std::time::Duration::from_millis(200) {
+                last = std::time::Instant::now();
+                last_file = p.index;
+                let _ = a.emit(
+                    "depthpack-import",
+                    json!({ "stage": p.stage, "file": p.file, "index": p.index, "count": p.count, "done": p.done, "total": p.total }),
+                );
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string());
+    // packages not taken (an edition no newer than the one here) needn't stay
+    for e in std::fs::read_dir(dir(&app).join(DOWNLOAD)).into_iter().flatten().flatten() {
+        if e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("tpdepth")) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    open(&app);
+    let _ = app.emit("depthpack-import", json!({ "stage": "end" }));
+    r?
+}
+
+/// Stop a download (what came down is kept, to carry on from next time).
+#[tauri::command]
+pub fn depthpack_get_cancel() {
+    GET_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Delete a package by file name, or all with "".
 #[tauri::command(async)]
 pub fn depthpack_delete(app: tauri::AppHandle, file: String) -> Result<(), String> {
@@ -331,6 +487,24 @@ mod tests {
         std::fs::write(src.join("x.tpdepth"), b"nope").unwrap();
         let r = import_files(&to, &[src.join("x.tpdepth")], &mut |_| {}).unwrap();
         assert_eq!(r["skipped"].as_array().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn downloads_are_moved_in_and_offers_marked() {
+        let base = std::env::temp_dir().join(format!("tp-dpget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let to = base.join("depth");
+        let dl = to.join(DOWNLOAD);
+        std::fs::create_dir_all(&dl).unwrap();
+        let a = pack(&dl, "region-cook-strait-2026-12.tpdepth", "2026-12", "cook-strait");
+        let r = import_files(&to, std::slice::from_ref(&a), &mut |_| {}).unwrap();
+        assert_eq!(r["added"].as_array().unwrap().len(), 1);
+        assert!(!a.exists() && to.join("region-cook-strait-2026-12.tpdepth").is_file(), "moved, not copied");
+        let here = vec![depthpack::read_info(&to.join("region-cook-strait-2026-12.tpdepth")).unwrap()];
+        assert_eq!(offer_state(&here, "region", "cook-strait", "2026-12").0, "here");
+        assert_eq!(offer_state(&here, "region", "cook-strait", "2027-06"), ("update", Some("2026-12".into())));
+        assert_eq!(offer_state(&here, "region", "otago", "2026-12").0, "new");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

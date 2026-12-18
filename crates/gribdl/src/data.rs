@@ -13,7 +13,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::{client, Error, Result};
+use crate::{Error, Result};
 
 pub const GSHHG_FILE: &str = "gshhg-shp-2.3.7.zip";
 const GSHHG_URLS: [&str; 2] =
@@ -21,9 +21,22 @@ const GSHHG_URLS: [&str; 2] =
 /// Rough size, for the dialog.
 pub const GSHHG_BYTES: u64 = 150_000_000;
 
-/// Base of the ERDDAP griddap dataset (override with `RACENAV_ETOPO_URL` for tests).
-fn etopo_base() -> String {
-    std::env::var("RACENAV_ETOPO_URL").unwrap_or_else(|_| "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s".into())
+/// NOAA's ERDDAP servers with ETOPO 2022 15″, tried in turn: CoastWatch West Coast (California)
+/// and OceanWatch Central Pacific (Hawaiʻi). The same dataset ID and grid on both.
+pub const ETOPO_NOAA: [&str; 2] =
+    ["https://coastwatch.pfeg.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s", "https://oceanwatch.pifsc.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s"];
+
+/// Where TweedPlot asks for ETOPO, in order: TweedsMarine data (free, no account: it keeps every
+/// area it has fetched, and is nearer), then NOAA's servers direct. `RACENAV_ETOPO_URL` (tests)
+/// replaces the list; `TWEEDS_DATA_URL` moves the first.
+pub fn etopo_bases() -> Vec<String> {
+    if let Ok(u) = std::env::var("RACENAV_ETOPO_URL") {
+        return vec![u];
+    }
+    let tweeds = std::env::var("TWEEDS_DATA_URL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "https://data.tweedsmarine.nz".into());
+    let mut v = vec![format!("{}/v1/etopo/ETOPO_2022_v1_15s", tweeds.trim_end_matches('/'))];
+    v.extend(ETOPO_NOAA.iter().map(|s| s.to_string()));
+    v
 }
 
 /// Most grid points fetched for one area (about 24 MB at 4 bytes a point).
@@ -117,8 +130,95 @@ pub fn etopo_plan(area: [f64; 4], arcsec: u32) -> (u64, u32) {
     }
 }
 
-fn etopo_url(w: f64, s: f64, e: f64, n: f64, stride: u32) -> String {
-    format!("{}.dods?z%5B({s:.5}):{stride}:({n:.5})%5D%5B({w:.5}):{stride}:({e:.5})%5D", etopo_base())
+/// The DAP2 query for a box (`.dods?z[(s):k:(n)][(w):k:(e)]`, percent-encoded brackets);
+/// `north_first` asks from the north (for a server whose latitudes run north to south).
+pub fn etopo_query(w: f64, s: f64, e: f64, n: f64, stride: u32, north_first: bool) -> String {
+    let (a, b) = if north_first { (n, s) } else { (s, n) };
+    format!(".dods?z%5B({a:.5}):{stride}:({b:.5})%5D%5B({w:.5}):{stride}:({e:.5})%5D")
+}
+
+/// Read a query made by [`etopo_query`] (encoded or not): (west, south, east, north, stride),
+/// south below north whichever way it was asked. For the server, which passes it on.
+pub fn parse_etopo_query(q: &str) -> Option<(f64, f64, f64, f64, u32)> {
+    let q = q
+        .trim_start_matches('?')
+        .replace("%5B", "[")
+        .replace("%5D", "]")
+        .replace("%5b", "[")
+        .replace("%5d", "]")
+        .replace("%28", "(")
+        .replace("%29", ")")
+        .replace("%3A", ":")
+        .replace("%3a", ":");
+    let rest = q.strip_prefix("z[")?;
+    let (lat, rest) = rest.split_once("][")?;
+    let lon = rest.strip_suffix(']')?;
+    let three = |t: &str| -> Option<(f64, u32, f64)> {
+        let mut it = t.split(':');
+        let a = it.next()?.trim_start_matches('(').trim_end_matches(')').parse::<f64>().ok()?;
+        let k = it.next()?.parse::<u32>().ok()?;
+        let b = it.next()?.trim_start_matches('(').trim_end_matches(')').parse::<f64>().ok()?;
+        it.next().is_none().then_some((a, k, b))
+    };
+    let (a, k1, b) = three(lat)?;
+    let (w, k2, e) = three(lon)?;
+    let ok = [a, b, w, e].iter().all(|x| x.is_finite()) && k1 == k2 && (1..=64).contains(&k1) && e > w;
+    ok.then_some((w, a.min(b), e, a.max(b), k1))
+}
+
+/// One area's DAP2 answer from the first of `bases` that gives one. A server that refuses the
+/// request (HTTP 4xx) is asked once more from the north (some list latitudes north to south);
+/// a network failure is tried once more over IPv4 (an IPv6 address that doesn't answer from some
+/// networks gives "10060, timed out" while a browser gets through on IPv4). Each answer is
+/// checked before it's taken, so a server's error page sends it on to the next.
+pub fn etopo_dods(bases: &[String], w: f64, s: f64, e: f64, n: f64, stride: u32, cancel: &AtomicBool) -> Result<Vec<u8>> {
+    let build = |v4: bool| {
+        let b = reqwest::blocking::Client::builder()
+            .user_agent(concat!("TweedPlot/", env!("CARGO_PKG_VERSION"), " (marine chart plotter; +https://tweedsmarine.nz)"))
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .timeout(std::time::Duration::from_secs(120));
+        let b = if v4 { b.local_address(std::net::IpAddr::from([0u8, 0, 0, 0])) } else { b };
+        b.build().map_err(|e| Error::Http(crate::chain(&e)))
+    };
+    let (c, c4) = (build(false)?, build(true)?);
+    let mut failed = Vec::new();
+    for base in bases {
+        let host = base.split('/').nth(2).unwrap_or(base).to_string();
+        for north_first in [false, true] {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            let url = format!("{base}{}", etopo_query(w, s, e, n, stride, north_first));
+            let r = match c.get(&url).send() {
+                Ok(r) => Ok(r),
+                Err(_) if !cancel.load(Ordering::Relaxed) => c4.get(&url).send(),
+                Err(e) => Err(e),
+            };
+            let r = match r {
+                Ok(r) => r,
+                Err(e) => {
+                    failed.push(format!("{host}: {}", crate::chain(&e)));
+                    break;
+                }
+            };
+            let code = r.status().as_u16();
+            if !r.status().is_success() {
+                let body = r.text().unwrap_or_default();
+                if (400..500).contains(&code) && !north_first {
+                    continue;
+                }
+                failed.push(format!("{host}: HTTP {code} {}", body.chars().take(160).collect::<String>().trim()));
+                break;
+            }
+            match r.bytes() {
+                Ok(b) if parse_dods(&b).is_ok() => return Ok(b.to_vec()),
+                Ok(_) => failed.push(format!("{host}: the answer wasn't depth data")),
+                Err(e) => failed.push(format!("{host}: {}", crate::chain(&e))),
+            }
+            break;
+        }
+    }
+    Err(Error::Http(format!("no depth server answered ({})", failed.join("; "))))
 }
 
 /// Download ETOPO 2022 for `area` [w, s, e, n] (east may pass 180) at `arcsec`.
@@ -132,27 +232,10 @@ pub fn etopo(area: [f64; 4], arcsec: u32, progress: &(dyn Fn(u64, u64) + Sync), 
     let w = (w + 180.0).rem_euclid(360.0) - 180.0;
     let e = w + (area[2] - area[0]);
     let parts: Vec<(f64, f64)> = if e > 180.0 { vec![(w, 179.999), (-180.0, e - 360.0)] } else { vec![(w, e)] };
-    let c = client()?;
+    let bases = etopo_bases();
     let mut grids = Vec::new();
     for (pw, pe) in parts {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Error::Cancelled);
-        }
-        let url = etopo_url(pw, s, pe, n, stride);
-        // one more try after a network failure, over IPv4: the server has an IPv6 address that
-        // doesn't answer from some networks (10060, timed out, while a browser gets through by
-        // falling back to IPv4). An answer from the server, even an error, is not tried again.
-        let r = match c.get(&url).send() {
-            Ok(r) => r,
-            Err(_) if !cancel.load(Ordering::Relaxed) => crate::client_v4()?.get(&url).send().map_err(|e| Error::Http(crate::chain(&e)))?,
-            Err(e) => return Err(Error::Http(crate::chain(&e))),
-        };
-        if !r.status().is_success() {
-            let code = r.status().as_u16();
-            let body = r.text().unwrap_or_default();
-            return Err(Error::Http(format!("ETOPO server answered HTTP {code}: {}", body.chars().take(200).collect::<String>())));
-        }
-        let bytes = r.bytes().map_err(|e| Error::Http(crate::chain(&e)))?;
+        let bytes = etopo_dods(&bases, pw, s, pe, n, stride, cancel)?;
         progress(bytes.len() as u64, 0);
         grids.push(parse_dods(&bytes)?);
     }
@@ -238,6 +321,7 @@ pub fn parse_dods(b: &[u8]) -> Result<HeightGrid> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     /// A DAP2 response as ERDDAP writes it, for a 3 × 4 grid (latitudes descending).
     fn dods() -> Vec<u8> {
@@ -276,6 +360,47 @@ mod tests {
         assert_eq!(g.z[11], -3.0);
     }
 
+    /// A one-shot HTTP server on 127.0.0.1 answering each request with `answer(path)`.
+    fn serve(answer: impl Fn(&str) -> (u16, Vec<u8>) + Send + 'static) -> String {
+        use std::io::{BufRead, BufReader};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                let path = line.split(' ').nth(1).unwrap_or("").to_string();
+                loop {
+                    let mut h = String::new();
+                    if r.read_line(&mut h).unwrap_or(0) <= 2 {
+                        break;
+                    }
+                }
+                let (code, body) = answer(&path);
+                let mut c = c;
+                let _ = write!(c, "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = c.write_all(&body);
+            }
+        });
+        format!("http://127.0.0.1:{port}/erddap/griddap/ETOPO_2022_v1_15s")
+    }
+
+    #[test]
+    fn tries_the_next_server() {
+        let cancel = AtomicBool::new(false);
+        // the first refuses with a server error, the second sends an error page as 200, the
+        // third wants latitudes from the north (400 the first way round)
+        let down = serve(|_| (503, b"down".to_vec()));
+        let junk = serve(|_| (200, b"<html>maintenance</html>".to_vec()));
+        let north = serve(|p| if p.contains("(-41.50000):1:(-41.00000)") { (400, b"start > stop".to_vec()) } else { (200, dods()) });
+        let b = etopo_dods(&[down.clone(), junk, north], 173.0, -41.5, 173.75, -41.0, 1, &cancel).unwrap();
+        assert_eq!(parse_dods(&b).unwrap().nx, 4);
+        // none answers: each named in the error
+        let e = etopo_dods(&[down, "http://127.0.0.1:9/x".into()], 173.0, -41.5, 173.75, -41.0, 1, &cancel).unwrap_err().to_string();
+        assert!(e.contains("no depth server answered") && e.contains("HTTP 503") && e.contains("127.0.0.1:9"), "{e}");
+    }
+
     #[test]
     fn plans_and_urls() {
         assert_eq!(etopo_plan([173.0, -42.0, 175.0, -40.0], 15), (481 * 481, 1));
@@ -283,8 +408,20 @@ mod tests {
         // a big area at 15″ is thinned to stay under the limit
         let (n, stride) = etopo_plan([160.0, -50.0, 180.0, -30.0], 15);
         assert!(n <= MAX_POINTS && stride == 2, "{n} {stride}");
-        let u = etopo_url(173.0, -42.0, 175.0, -40.0, 2);
-        assert!(u.ends_with("ETOPO_2022_v1_15s.dods?z%5B(-42.00000):2:(-40.00000)%5D%5B(173.00000):2:(175.00000)%5D"), "{u}");
+        let q = etopo_query(173.0, -42.0, 175.0, -40.0, 2, false);
+        assert_eq!(q, ".dods?z%5B(-42.00000):2:(-40.00000)%5D%5B(173.00000):2:(175.00000)%5D");
+        assert_eq!(parse_etopo_query(&q[6..]), Some((173.0, -42.0, 175.0, -40.0, 2)));
+        // from the north, and not encoded: the same box
+        let q = etopo_query(173.0, -42.0, 175.0, -40.0, 2, true);
+        assert_eq!(parse_etopo_query(&q[6..].replace("%5B", "[").replace("%5D", "]")), Some((173.0, -42.0, 175.0, -40.0, 2)));
+        assert_eq!(parse_etopo_query("z[(1):1:(2)]"), None);
+        assert_eq!(parse_etopo_query("z[(1):1:(2)][(5):1:(4)]"), None, "west of east");
+        assert_eq!(parse_etopo_query("z[(1):1:(2)][(4):2:(5)]"), None, "strides differ");
+        // TweedsMarine data first, then NOAA's two
+        if std::env::var("RACENAV_ETOPO_URL").is_err() {
+            let b = etopo_bases();
+            assert!(b[0].ends_with("/v1/etopo/ETOPO_2022_v1_15s") && b.len() == 3, "{b:?}");
+        }
     }
 
     #[test]

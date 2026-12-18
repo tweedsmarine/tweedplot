@@ -424,6 +424,20 @@ pub struct NzSync {
     pub notes: Vec<String>,
 }
 
+/// A big file's SHA-256, read in blocks.
+fn sha256_file_blocks(p: &Path) -> Option<String> {
+    let mut f = std::fs::File::open(p).ok()?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 {
+            return Some(hex(&h.finalize()));
+        }
+        h.update(&buf[..n]);
+    }
+}
+
 fn sha256_file(p: &Path) -> Option<String> {
     let b = std::fs::read(p).ok()?;
     Some(hex(&Sha256::digest(&b)))
@@ -433,6 +447,61 @@ impl Client {
     /// The NZ data the server keeps for everyone (no account): its sets and their files.
     pub fn nz_index(&self) -> Result<Value, String> {
         self.call_as("GET", "/v1/nz/index.json", None, Auth::Open)
+    }
+
+    /// One file of a set of the server's NZ data into the folder `to`, for big files (survey
+    /// depth packages, up to 2 GB): it comes down as `<name>.part`, carrying on from where an
+    /// earlier try stopped (and again by itself after a dropped link or the 10-minute limit on
+    /// one request, while it gets further each time), and is checked against its SHA-256
+    /// before it takes its name. `entry` is the file's line in [`Client::nz_index`].
+    /// `progress(done, size)`.
+    pub fn nz_fetch(&self, set: &str, entry: &Value, to: &Path, progress: &dyn Fn(u64, u64), cancel: &AtomicBool) -> Result<std::path::PathBuf, String> {
+        let name = entry["name"].as_str().unwrap_or("");
+        if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') || name.contains("..") {
+            return Err(format!("TweedsMarine data: a bad file name ({name:?})"));
+        }
+        let size = entry["size"].as_u64().unwrap_or(0);
+        let sha = entry["sha256"].as_str().unwrap_or("");
+        std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+        let here = to.join(name);
+        let part = to.join(format!("{name}.part"));
+        let mut tries = 0;
+        loop {
+            let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+            if have > size {
+                let _ = std::fs::remove_file(&part);
+                continue;
+            }
+            if have == size && size > 0 {
+                break;
+            }
+            let r = self.fetch_into(&format!("/v1/nz/files/{set}/{name}"), Auth::Open, &part, have, size, &|_, _, _, done| progress(done, size), cancel);
+            if cancel.load(Ordering::Relaxed) || r.as_ref().is_err_and(|e| e == "cancelled") {
+                return Err("cancelled".into());
+            }
+            let now = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+            if now >= size {
+                break;
+            }
+            // short (a dropped link, the 10-minute limit on one request): carry on while each try
+            // gets further; give up after 3 that don't
+            if now > have {
+                tries = 0;
+            } else {
+                tries += 1;
+                if tries >= 3 {
+                    return Err(r.err().unwrap_or_else(|| format!("TweedsMarine data: {name} stopped short")));
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        if !sha.is_empty() && sha256_file_blocks(&part).as_deref() != Some(sha) {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!("TweedsMarine data: {name} came down damaged; try again"));
+        }
+        let _ = std::fs::remove_file(&here);
+        std::fs::rename(&part, &here).map_err(|e| e.to_string())?;
+        Ok(here)
     }
 
     /// Bring one set of the server's NZ data ("boundaries", "mpi", "publications") into

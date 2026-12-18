@@ -1773,6 +1773,8 @@ html:is([data-palette="night-red"], [data-palette="night-green"]) #mar-scale .ma
 .sd-list li small { color: var(--quiet); }
 .sd-list li.bad { color: var(--bad); }
 .sd-list li button { padding: 0 6px; }
+.sd-online { border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 6px 8px; margin: 4px 0 6px; }
+.sd-online .sd-list li label { display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
 .sd-card { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 6px; }
 .sd-card td { padding: 2px 6px 2px 0; vertical-align: top; }
 .sd-card td:first-child { color: var(--quiet); white-space: nowrap; }
