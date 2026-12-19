@@ -1511,6 +1511,8 @@ export function setupWeather(map, layers) {
   /** A loaded GRIB has what a layer needs (a layer worked out from a depth stack needs three or more depths). */
   const hasLayer = (path, l) => !!path && loaded.has(path) && paramsOf(loaded.get(path)).has(l.params[0]) && (!l.stack || depthsIn(path, l.params[0]).length >= 3);
   /** Loaded GRIBs ticked for the agreement displays. */
+  /** Two loaded GRIBs from the same model and run (areas of one download): only these are laid on top of each other. */
+  const sameModelRun = (a, b) => !!a && !!b && !!a.model && a.model === b.model && a.ref_time === b.ref_time;
   const comparePaths = () => [...loaded.keys()].filter((p) => !wx.cmpOff.includes(p));
   /** Layers the shown GRIB has data for; agreement layers when two or more ticked GRIBs have the data. */
   function available(path = display) {
@@ -2081,9 +2083,11 @@ export function setupWeather(map, layers) {
       const extra = {};
       const src = {};
       const past = { ...shown.past };
-      // finer files over the shown one (when layered) give their values first, finest first
+      // finer areas of the same model and run over the shown one (when layered) give their values
+      // first, finest first; another model or run never overrides the GRIB shown, as on the chart
       const res = (p) => Math.min(...(loaded.get(p)?.params ?? []).map((q) => Math.min(Math.abs(q.dlon), Math.abs(q.dlat))).filter((d) => d > 0), Infinity);
-      const finer = wx.layered === false ? [] : rows.filter((r) => r.path !== display && res(r.path) < 0.9 * res(display)).sort((a, b) => res(a.path) - res(b.path));
+      const sameRun = (p) => sameModelRun(loaded.get(p), loaded.get(display));
+      const finer = wx.layered === false ? [] : rows.filter((r) => r.path !== display && sameRun(r.path) && res(r.path) < 0.9 * res(display)).sort((a, b) => res(a.path) - res(b.path));
       for (const k of ["tws", "twd", "gust", "mslp", "wave", "period", "wavedir", "temp", "rain", ...SEA_KEYS]) {
         const over = finer.find((r) => r[k] != null);
         if (over) {

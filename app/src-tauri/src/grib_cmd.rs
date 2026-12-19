@@ -264,17 +264,17 @@ pub(crate) fn grib_wind_grid_now(path: String, t: i64, bbox: [f64; 4], max_point
     let f = GRIBS.lock().unwrap_or_else(|e| e.into_inner()).get(&path)?.clone();
     let (g, u) = f.grid_at(grib::Param::WindU, t)?;
     let (_, v) = f.grid_at(grib::Param::WindV, t)?;
-    // finer files laid on top and coarser ones round it (see `mosaic`)
+    // finer areas of the same model and run laid on top, other files only round it (see `mosaic`, `rank_over`)
     let step = |g: &grib::Grid| g.dlon.min(g.dlat.abs());
-    let finer: Vec<(grib::Grid, Vec<f32>, Vec<f32>)> = finer_files(&over, &path)
+    let finer: Vec<(grib::Grid, Vec<f32>, Vec<f32>, u8)> = finer_files(&over, &path)
         .iter()
         .filter_map(|(o, same)| Some((o.grid_at(grib::Param::WindU, t)?, o.grid_at(grib::Param::WindV, t)?.1, *same)))
         .filter(|((og, _), _, same)| *same || !(0.9..=1.1).contains(&(step(og) / step(&g))))
-        .map(|((og, ou), ov, _)| (og, ou, ov))
+        .map(|((og, ou), ov, same)| (og, ou, ov, rank_over(same, step(&og), step(&g))))
         .collect();
     if !finer.is_empty() {
-        let mut all: Vec<(grib::Grid, Vec<&[f32]>)> = finer.iter().map(|(og, ou, ov)| (*og, vec![ou.as_slice(), ov.as_slice()])).collect();
-        all.push((g, vec![u.as_slice(), v.as_slice()]));
+        let mut all: Vec<(grib::Grid, Vec<&[f32]>, u8)> = finer.iter().map(|(og, ou, ov, r)| (*og, vec![ou.as_slice(), ov.as_slice()], *r)).collect();
+        all.push((g, vec![u.as_slice(), v.as_slice()], SHOWN));
         let (lon0, lat0, dlon, dlat, ni, nj, ch) = mosaic(&all, bbox, max_points)?;
         let (mut tws, mut twd) = (Vec::new(), Vec::new());
         for (uu, vv) in ch[0].iter().zip(&ch[1]) {
@@ -342,19 +342,33 @@ fn shading_range(values: &[f32], precision: f32) -> Option<(f32, f32)> {
     finite_range(values).map(|(lo, hi)| (lo.min((lo * precision).round() / precision), hi.max((hi * precision).round() / precision)))
 }
 
-/// Several grids laid together over `bbox`, finest on top: on a lattice at the finest grid's
-/// spacing (thinned to about `max_points`), each point takes the nearest value of the finest grid
-/// whose area holds it, else the next finest, and so on (a gap in a finer grid, such as land in an
+/// Where another file goes in a mosaic with the shown one (rank `SHOWN`): a finer (or equal) area of
+/// the same model and run on top (0); anything else round it only (2). Another model laid over the
+/// shown one would hide it: picking a GRIB to compare (Compare routings, the Weather panel) changed
+/// the side panel but the chart kept showing the finest model loaded.
+fn rank_over(same: bool, step: f64, shown_step: f64) -> u8 {
+    if same && step <= shown_step * 1.1 {
+        0
+    } else {
+        2
+    }
+}
+const SHOWN: u8 = 1;
+
+/// Several grids laid together over `bbox`, in rank order (lower on top; `rank_over`), finest first
+/// within a rank: on a lattice at the finest grid's spacing (thinned to about `max_points`), each
+/// point takes the nearest value of the first grid whose area holds it, else the next, and so on (a gap in a finer grid, such as land in an
 /// ocean file, stays a gap rather than showing the coarser grid through). Each grid comes with one
 /// or more channels (u and v for wind). Output in the bbox's longitudes: (lon0, lat0, dlon, dlat,
 /// ni, nj, channels), or None if no grid reaches the bbox.
 #[allow(clippy::type_complexity)]
-fn mosaic(grids: &[(grib::Grid, Vec<&[f32]>)], bbox: [f64; 4], max_points: usize) -> Option<(f64, f64, f64, f64, usize, usize, Vec<Vec<f32>>)> {
+fn mosaic(grids: &[(grib::Grid, Vec<&[f32]>, u8)], bbox: [f64; 4], max_points: usize) -> Option<(f64, f64, f64, f64, usize, usize, Vec<Vec<f32>>)> {
     let c = (bbox[0] + bbox[2]) / 2.0;
     // each grid's area in the bbox's longitudes, finest first, only those reaching the bbox
     struct Area<'a> {
         g: &'a grib::Grid,
         ch: &'a [&'a [f32]],
+        rank: u8,
         w: f64,
         e: f64,
         s: f64,
@@ -362,26 +376,29 @@ fn mosaic(grids: &[(grib::Grid, Vec<&[f32]>)], bbox: [f64; 4], max_points: usize
     }
     let mut areas: Vec<Area> = grids
         .iter()
-        .filter_map(|(g, ch)| {
+        .filter_map(|(g, ch, rank)| {
             let (dlat, lat0) = (g.dlat.abs(), g.lat0.min(g.lat0 + g.dlat * (g.nj as f64 - 1.0)));
             let turn = ((g.lon0 + g.dlon * (g.ni as f64 - 1.0) / 2.0 - c) / 360.0).round() * 360.0;
             let (w, e) = (g.lon0 - turn, g.lon0 - turn + g.dlon * (g.ni as f64 - 1.0));
             let (s, n) = (lat0, lat0 + dlat * (g.nj as f64 - 1.0));
-            (e >= bbox[0] && w <= bbox[2] && n >= bbox[1] && s <= bbox[3]).then_some(Area { g, ch, w, e, s, n })
+            (e >= bbox[0] && w <= bbox[2] && n >= bbox[1] && s <= bbox[3]).then_some(Area { g, ch, rank: *rank, w, e, s, n })
         })
         .collect();
     if areas.is_empty() {
         return None;
     }
-    areas.sort_by(|a, b| a.g.dlon.min(a.g.dlat.abs()).total_cmp(&b.g.dlon.min(b.g.dlat.abs())));
-    let (dlon, dlat) = (areas[0].g.dlon, areas[0].g.dlat.abs());
+    let step = |a: &Area| a.g.dlon.min(a.g.dlat.abs());
+    areas.sort_by(|a, b| a.rank.cmp(&b.rank).then(step(a).total_cmp(&step(b))));
+    // the lattice is the finest grid's, wherever it sits in the order
+    let fine = areas.iter().min_by(|a, b| step(a).total_cmp(&step(b)))?;
+    let (dlon, dlat, fw, fs) = (fine.g.dlon, fine.g.dlat.abs(), fine.w, fine.s);
     let w = bbox[0].max(areas.iter().map(|a| a.w).fold(f64::MAX, f64::min));
     let e = bbox[2].min(areas.iter().map(|a| a.e).fold(f64::MIN, f64::max));
     let s = bbox[1].max(areas.iter().map(|a| a.s).fold(f64::MAX, f64::min));
     let n = bbox[3].min(areas.iter().map(|a| a.n).fold(f64::MIN, f64::max));
     // on the finest grid's own lattice, so its values come through unmoved
-    let lon0 = areas[0].w + ((w - areas[0].w) / dlon).floor() * dlon;
-    let lat0 = areas[0].s + ((s - areas[0].s) / dlat).floor() * dlat;
+    let lon0 = fw + ((w - fw) / dlon).floor() * dlon;
+    let lat0 = fs + ((s - fs) / dlat).floor() * dlat;
     let wi = ((e - lon0) / dlon).ceil().max(0.0) as usize + 1;
     let wj = ((n - lat0) / dlat).ceil().max(0.0) as usize + 1;
     let stride = (((wi * wj) as f64 / max_points.max(1) as f64).sqrt().ceil() as usize).max(1);
@@ -614,10 +631,11 @@ pub(crate) fn true_colour(r: f32, g: f32, b: f32) -> f32 {
 /// One quantity on a thinned grid inside `bbox` at time `t`, for shading and
 /// contours: "wind" and "gust" (kn), "waves", "swell", "windwaves" (m),
 /// "period" (s), "wavedir" (deg from), "rain" (mm/h), "cape" (J/kg), "mslp" (hPa), "temp" (°C).
-/// `over`: other loaded files to lay with it where their resolution differs from `path`'s, finest
-/// on top (a small detailed area over a big coarse one, whichever of the two is shown): see `mosaic`.
-/// Files at the same resolution are left out (other runs or models are for comparing), except other
-/// areas of the same model and run, which are laid alongside.
+/// `over`: other loaded files to lay with it where their resolution differs from `path`'s: a finer
+/// area of the same model and run on top (a small detailed area over a big coarse one), anything
+/// else (another model or run) only round the shown file, never over it, so the chart shows the GRIB
+/// chosen (comparing models or runs): see `mosaic`, `rank_over`. Files at the same resolution are
+/// left out, except other areas of the same model and run, which are laid alongside.
 #[tauri::command]
 pub(crate) async fn grib_grid(
     path: String,
@@ -652,18 +670,18 @@ pub(crate) fn grib_grid_now(
         "ssh" => 100.0,
         _ => 10.0,
     };
-    // finer files laid on top and coarser ones round it: one mosaic of them all
+    // finer areas of the same model and run laid on top, other files only round it: one mosaic of them all
     let step = |g: &grib::Grid| g.dlon.min(g.dlat.abs());
-    let finer: Vec<(grib::Grid, Vec<f32>)> = finer_files(&over, &path)
+    let finer: Vec<(grib::Grid, Vec<f32>, u8)> = finer_files(&over, &path)
         .iter()
         .filter_map(|(o, same)| layer_values(o, &layer, t, depth).map(|lv| (lv, *same)))
         .filter(|((og, _), same)| *same || !(0.9..=1.1).contains(&(step(og) / step(&g))))
-        .map(|(lv, _)| lv)
+        .map(|((og, v), same)| (og, v, rank_over(same, step(&og), step(&g))))
         .collect();
     if !finer.is_empty() {
-        let mut all: Vec<(grib::Grid, Vec<&[f32]>)> = finer.iter().map(|(og, v)| (*og, vec![v.as_slice()])).collect();
-        all.push((g, vec![vals.as_slice()]));
-        let range = all.iter().filter_map(|(_, ch)| shading_range(ch[0], precision)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+        let mut all: Vec<(grib::Grid, Vec<&[f32]>, u8)> = finer.iter().map(|(og, v, r)| (*og, vec![v.as_slice()], *r)).collect();
+        all.push((g, vec![vals.as_slice()], SHOWN));
+        let range = all.iter().filter_map(|(_, ch, _)| shading_range(ch[0], precision)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
         let (lon0, lat0, dlon, dlat, ni, nj, ch) = mosaic(&all, bbox, max_points)?;
         let out: Vec<Option<f32>> = ch[0].iter().map(|x| x.is_finite().then(|| (x * precision).round() / precision)).collect();
         return Some(serde_json::json!({ "lon0": lon0, "lat0": lat0, "dlon": dlon, "dlat": dlat, "ni": ni, "nj": nj, "values": out, "range": range }));
@@ -985,12 +1003,15 @@ pub(crate) async fn grib_along(first: Option<String>, pts: Vec<(f64, f64, i64)>,
         let mut files: Vec<(String, Arc<grib::GribFile>)> =
             GRIBS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         files.sort_by(|(a, _), (b, _)| (Some(a) != first.as_ref(), a).cmp(&(Some(b) != first.as_ref(), b)));
-        // files finer than the shown one come before it where they cover the point (a detailed small
-        // area over a big coarse one); the rest after it, as before
+        // finer areas of the same model and run as the shown one come before it where they cover the
+        // point (a detailed small area over a big coarse one); the rest after it, as before: another
+        // model or run never overrides the shown one (as on the chart, see `rank_over`)
         if layered.unwrap_or(false) {
             let step = |f: &grib::GribFile| f.summary().params.iter().map(|p| p.dlon.abs().min(p.dlat.abs())).filter(|d| *d > 0.0).fold(f64::MAX, f64::min);
             let shown = files.first().map(|(_, f)| step(f)).unwrap_or(f64::MAX);
-            let (mut fine, rest): (Vec<_>, Vec<_>) = files.into_iter().partition(|(p, f)| Some(p) != first.as_ref() && step(f) < 0.9 * shown);
+            let shown_model = files.first().filter(|(p, _)| Some(p) == first.as_ref()).map(|(_, f)| f.model());
+            let (mut fine, rest): (Vec<_>, Vec<_>) =
+                files.into_iter().partition(|(p, f)| Some(p) != first.as_ref() && shown_model.as_ref() == Some(&f.model()) && step(f) < 0.9 * shown);
             fine.sort_by(|(_, a), (_, b)| step(a).total_cmp(&step(b)));
             fine.extend(rest);
             files = fine;
@@ -1062,7 +1083,8 @@ mod tests {
         let cv = vec![1.0f32; 100];
         let mut fv = vec![2.0f32; 81];
         fv[4 * 9 + 4] = f32::NAN; // land in the fine file: stays a gap
-        let (lon0, lat0, dlon, dlat, ni, nj, ch) = mosaic(&[(coarse, vec![&cv[..]]), (fine, vec![&fv[..]])], [170.0, -45.0, 179.0, -36.0], 1_000_000).unwrap();
+        let (lon0, lat0, dlon, dlat, ni, nj, ch) =
+            mosaic(&[(coarse, vec![&cv[..]], 1), (fine, vec![&fv[..]], 0)], [170.0, -45.0, 179.0, -36.0], 1_000_000).unwrap();
         assert_eq!((dlon, dlat), (0.25, 0.25));
         let at = |lon: f64, lat: f64| ch[0][((lat - lat0) / dlat).round() as usize * ni + ((lon - lon0) / dlon).round() as usize];
         assert_eq!(at(171.0, -44.0), 1.0);
@@ -1071,8 +1093,26 @@ mod tests {
         assert_eq!(at(176.0, -38.0), 1.0);
         assert!(ni * nj > 1000);
         // thinned to the limit
-        let (.., ni2, nj2, _) = mosaic(&[(coarse, vec![&cv[..]]), (fine, vec![&fv[..]])], [170.0, -45.0, 179.0, -36.0], 300).unwrap();
+        let (.., ni2, nj2, _) = mosaic(&[(coarse, vec![&cv[..]], 1), (fine, vec![&fv[..]], 0)], [170.0, -45.0, 179.0, -36.0], 300).unwrap();
         assert!(ni2 * nj2 <= 400, "{ni2}x{nj2}");
+    }
+
+    #[test]
+    fn another_model_goes_round_the_shown_grid_not_over_it() {
+        // the shown file is the coarse one; a finer file of another model only fills in round it
+        let coarse = grib::Grid::regular(5, 5, -42.0, 172.0, 1.0, 1.0);
+        let fine = grib::Grid::regular(41, 41, -45.0, 170.0, 0.25, 0.25);
+        let cv = vec![1.0f32; 25];
+        let fv = vec![2.0f32; 41 * 41];
+        let other = super::rank_over(false, 0.25, 1.0);
+        assert_eq!(other, 2);
+        assert_eq!(super::rank_over(true, 0.25, 1.0), 0);
+        let (lon0, lat0, dlon, dlat, ni, _, ch) =
+            mosaic(&[(fine, vec![&fv[..]], other), (coarse, vec![&cv[..]], super::SHOWN)], [170.0, -45.0, 180.0, -35.0], 1_000_000).unwrap();
+        assert_eq!((dlon, dlat), (0.25, 0.25));
+        let at = |lon: f64, lat: f64| ch[0][((lat - lat0) / dlat).round() as usize * ni + ((lon - lon0) / dlon).round() as usize];
+        assert_eq!(at(174.0, -40.0), 1.0, "the shown model where it covers");
+        assert_eq!(at(171.0, -44.0), 2.0, "the other model round it");
     }
 
     #[test]
