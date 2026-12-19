@@ -1676,6 +1676,7 @@ The TweedsMarine data subscription on this PC (see *Subscription sources* under 
 | --- | --- |
 | Not set up | **Try it free for 3 days…** (email, vessel, your name, MMSI if you like, a name for this PC; the 3 days start with your first download; one trial per vessel), **I have a code…** (the email and activation code TweedsMarine sent you, and a name for this PC), **Plans and prices** (opens tweedsmarine.nz) |
 | Set up | The vessel, plan and status (paid to, trial until, due…), this PC and the other PC on the subscription, this month's downloads, and when the server was last asked. **Check now**, **Plans and prices**, **Release this PC** |
+| On a free trial, or after it | As above, with **I have a code…**: once you've subscribed, enter the code TweedsMarine sent you, and this PC moves from the trial onto the subscription (it keeps its key and takes one of the subscription's two places) |
 
 - **Two PCs per subscription**, for example the planning PC and a backup. Each needs its own activation code. If both are in use, activating a third lists them: choose the one it replaces (once a month; otherwise ask TweedsMarine), or release one on that PC first.
 - **No password.** Activating makes a key on this PC that never leaves it; every request is signed with it. Move to a new PC by releasing the old one (or asking TweedsMarine to) and activating the new one with a new code.

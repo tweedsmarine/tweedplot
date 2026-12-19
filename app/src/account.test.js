@@ -14,6 +14,7 @@ test("account status lines", () => {
   assert.match(g.caution, new RegExp(`until ${dateOf(now + 6 * DAY)} .*TWD-1042`));
   assert.match(statusText({ status: { state: "trial", ends: null } }, now).text, /start with your first download/);
   assert.match(statusText({ status: { state: "trial_ended", ended: now } }, now).caution, /stays usable/);
+  assert.match(statusText({ status: { state: "trial_ended", ended: now } }, now).caution, /I have a code/);
   assert.match(statusText({ reference: "TWD-1", status: { state: "awaiting_payment" } }, now).caution, /TWD-1/);
   assert.equal(statusText({}, now).text, "");
 });

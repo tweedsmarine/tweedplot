@@ -25,7 +25,7 @@ export function statusText(a, now = Date.now() / 1000) {
     case "trial":
       return st.ends ? { text: `Free trial until ${stamp(st.ends)}`, caution: "" } : { text: "Free trial: its 3 days start with your first download", caution: "" };
     case "trial_ended":
-      return { text: `Free trial ended ${stamp(st.ended)}`, caution: "Subscribe to keep downloading (Plans and prices). The data you downloaded stays usable." };
+      return { text: `Free trial ended ${stamp(st.ended)}`, caution: "Subscribe to keep downloading (Plans and prices), then enter the code that comes with it (I have a code). The data you downloaded stays usable." };
     case "awaiting_payment":
       return { text: "Waiting for your payment", caution: `Downloads start once it's recorded. Reference: ${a.reference}.` };
     case "ended":
@@ -50,7 +50,11 @@ export function setupAccount() {
     const on = !!saved?.activated;
     show("acct-start", !on);
     show("acct-active", on);
-    if (on) { show("acct-trial", false); show("acct-code", false); }
+    const state = a?.status?.state;
+    const onTrial = state === "trial" || state === "trial_ended";
+    // on a free trial, a subscription's code moves this PC onto the subscription
+    show("acct-code-btn2", on && onTrial);
+    if (on) { show("acct-trial", false); if (!onTrial) show("acct-code", false); }
     if (!on) { $("acct-state").innerHTML = "<div>This PC isn't set up for TweedsMarine data.</div>"; return; }
     const st = statusText(a);
     const me = a?.this_device;
@@ -58,7 +62,8 @@ export function setupAccount() {
     const m = a?.month;
     const use = m ? `${m.downloads} download${m.downloads === 1 ? "" : "s"}, ${(m.bytes / 1e6).toFixed(1)} MB${m.quota_bytes ? ` of ${(m.quota_bytes / 1e6).toFixed(0)} MB fair use` : ""}` : "";
     $("acct-state").innerHTML = [
-      `<div class="acct-head">${esc(a?.vessel || "")}${a?.plan_name ? ` · ${esc(a.plan_name)}` : ""} · ${esc(st.text)}</div>`,
+      // the status already says "Free trial…": the plan's name would only repeat it
+      `<div class="acct-head">${esc(a?.vessel || "")}${a?.plan_name && !onTrial ? ` · ${esc(a.plan_name)}` : ""} · ${esc(st.text)}</div>`,
       st.caution ? `<div class="acct-caution">${esc(st.caution)}</div>` : "",
       `<div>This PC: ${esc(me?.name ?? "")} · PCs: ${(a?.devices ?? []).length} of ${a?.seats ?? 2}${pcs ? ` (${pcs})` : ""}</div>`,
       use ? `<div>This month: ${esc(use)}</div>` : "",
@@ -77,7 +82,15 @@ export function setupAccount() {
   }
 
   $("acct-try").onclick = () => { show("acct-trial", true); show("acct-code", false); $("acct-t-email").focus(); };
-  $("acct-code-btn").onclick = () => { show("acct-code", true); show("acct-trial", false); $("acct-replace").hidden = true; $("acct-c-email").focus(); };
+  const openCode = () => {
+    show("acct-code", true); show("acct-trial", false); $("acct-replace").hidden = true;
+    const a = saved?.account;
+    if (a?.email && !$("acct-c-email").value) $("acct-c-email").value = a.email;
+    if (a?.this_device?.name && !$("acct-c-pc").value) $("acct-c-pc").value = a.this_device.name;
+    $(a?.email ? "acct-c-code" : "acct-c-email").focus();
+  };
+  $("acct-code-btn").onclick = openCode;
+  $("acct-code-btn2").onclick = openCode;
   for (const b of document.querySelectorAll(".acct-cancel")) b.onclick = () => { show("acct-trial", false); show("acct-code", false); msg(""); };
   $("acct-plans").onclick = () => openUrl(saved?.account?.plans_url || PLANS);
   $("acct-renew").onclick = () => openUrl(saved?.account?.plans_url || PLANS);
