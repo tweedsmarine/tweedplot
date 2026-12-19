@@ -702,7 +702,7 @@ Use them for the shape of the bottom and to find ground again, not for clearance
 
 World depths and ETOPO depths are for orientation only. They are coarse, or interpolated near the coast, and routing does not use them: the routing safety depth works only on LINZ depth areas. Not for navigation.
 
-Sources and licences: Natural Earth (public domain); GSHHG, Wessel and Smith, University of Hawaiʻi and NOAA (LGPL 3, downloaded from its home site); ETOPO 2022, NOAA NCEI (free to use and redistribute), fetched through TweedsMarine data (which keeps every area it has fetched), or from NOAA CoastWatch or NOAA OceanWatch when it can't answer; LINZ hydrographic data, Toitū Te Whenua LINZ (CC BY 4.0).
+Sources and licences: Natural Earth (public domain); GSHHG, Wessel and Smith, University of Hawaiʻi and NOAA (LGPL 3, downloaded from its home site); ETOPO 2022, NOAA NCEI (free to use and redistribute), fetched from NOAA OceanWatch (Hawaiʻi), or NOAA CoastWatch (California) when it can't answer; LINZ hydrographic data, Toitū Te Whenua LINZ (CC BY 4.0).
 
 ![Own soundings in the drowned valley of the Cook River off the West Coast, coloured Rainbow from 40 m to 750 m after Fit, with a target depth of 592 m; under the chart, the colour scheme, Fit and the pointers to set the colours](img/26-own-soundings.jpg)
 

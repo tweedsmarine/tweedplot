@@ -21,22 +21,19 @@ const GSHHG_URLS: [&str; 2] =
 /// Rough size, for the dialog.
 pub const GSHHG_BYTES: u64 = 150_000_000;
 
-/// NOAA's ERDDAP servers with ETOPO 2022 15″, tried in turn: CoastWatch West Coast (California)
-/// and OceanWatch Central Pacific (Hawaiʻi). The same dataset ID and grid on both.
+/// NOAA's ERDDAP servers with ETOPO 2022 15″, in the order they're tried: OceanWatch Central
+/// Pacific (Hawaiʻi), then CoastWatch West Coast (California). The same dataset ID and grid on
+/// both. California first was the old order, but from some New Zealand networks it can't be
+/// reached at all (each try waited for the connection to time out: "10060"); Hawaiʻi answers.
 pub const ETOPO_NOAA: [&str; 2] =
-    ["https://coastwatch.pfeg.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s", "https://oceanwatch.pifsc.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s"];
+    ["https://oceanwatch.pifsc.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s", "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s"];
 
-/// Where TweedPlot asks for ETOPO, in order: TweedsMarine data (free, no account: it keeps every
-/// area it has fetched, and is nearer), then NOAA's servers direct. `RACENAV_ETOPO_URL` (tests)
-/// replaces the list; `TWEEDS_DATA_URL` moves the first.
+/// Where TweedPlot asks for ETOPO: NOAA's servers in turn; `RACENAV_ETOPO_URL` (tests) replaces them.
 pub fn etopo_bases() -> Vec<String> {
-    if let Ok(u) = std::env::var("RACENAV_ETOPO_URL") {
-        return vec![u];
+    match std::env::var("RACENAV_ETOPO_URL") {
+        Ok(u) => vec![u],
+        Err(_) => ETOPO_NOAA.iter().map(|s| s.to_string()).collect(),
     }
-    let tweeds = std::env::var("TWEEDS_DATA_URL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "https://data.tweedsmarine.nz".into());
-    let mut v = vec![format!("{}/v1/etopo/ETOPO_2022_v1_15s", tweeds.trim_end_matches('/'))];
-    v.extend(ETOPO_NOAA.iter().map(|s| s.to_string()));
-    v
 }
 
 /// Most grid points fetched for one area (about 24 MB at 4 bytes a point).
@@ -132,38 +129,9 @@ pub fn etopo_plan(area: [f64; 4], arcsec: u32) -> (u64, u32) {
 
 /// The DAP2 query for a box (`.dods?z[(s):k:(n)][(w):k:(e)]`, percent-encoded brackets);
 /// `north_first` asks from the north (for a server whose latitudes run north to south).
-pub fn etopo_query(w: f64, s: f64, e: f64, n: f64, stride: u32, north_first: bool) -> String {
+fn etopo_query(w: f64, s: f64, e: f64, n: f64, stride: u32, north_first: bool) -> String {
     let (a, b) = if north_first { (n, s) } else { (s, n) };
     format!(".dods?z%5B({a:.5}):{stride}:({b:.5})%5D%5B({w:.5}):{stride}:({e:.5})%5D")
-}
-
-/// Read a query made by [`etopo_query`] (encoded or not): (west, south, east, north, stride),
-/// south below north whichever way it was asked. For the server, which passes it on.
-pub fn parse_etopo_query(q: &str) -> Option<(f64, f64, f64, f64, u32)> {
-    let q = q
-        .trim_start_matches('?')
-        .replace("%5B", "[")
-        .replace("%5D", "]")
-        .replace("%5b", "[")
-        .replace("%5d", "]")
-        .replace("%28", "(")
-        .replace("%29", ")")
-        .replace("%3A", ":")
-        .replace("%3a", ":");
-    let rest = q.strip_prefix("z[")?;
-    let (lat, rest) = rest.split_once("][")?;
-    let lon = rest.strip_suffix(']')?;
-    let three = |t: &str| -> Option<(f64, u32, f64)> {
-        let mut it = t.split(':');
-        let a = it.next()?.trim_start_matches('(').trim_end_matches(')').parse::<f64>().ok()?;
-        let k = it.next()?.parse::<u32>().ok()?;
-        let b = it.next()?.trim_start_matches('(').trim_end_matches(')').parse::<f64>().ok()?;
-        it.next().is_none().then_some((a, k, b))
-    };
-    let (a, k1, b) = three(lat)?;
-    let (w, k2, e) = three(lon)?;
-    let ok = [a, b, w, e].iter().all(|x| x.is_finite()) && k1 == k2 && (1..=64).contains(&k1) && e > w;
-    ok.then_some((w, a.min(b), e, a.max(b), k1))
 }
 
 /// One area's DAP2 answer from the first of `bases` that gives one. A server that refuses the
@@ -410,17 +378,13 @@ mod tests {
         assert!(n <= MAX_POINTS && stride == 2, "{n} {stride}");
         let q = etopo_query(173.0, -42.0, 175.0, -40.0, 2, false);
         assert_eq!(q, ".dods?z%5B(-42.00000):2:(-40.00000)%5D%5B(173.00000):2:(175.00000)%5D");
-        assert_eq!(parse_etopo_query(&q[6..]), Some((173.0, -42.0, 175.0, -40.0, 2)));
-        // from the north, and not encoded: the same box
+        // from the north, for a server whose latitudes run north to south
         let q = etopo_query(173.0, -42.0, 175.0, -40.0, 2, true);
-        assert_eq!(parse_etopo_query(&q[6..].replace("%5B", "[").replace("%5D", "]")), Some((173.0, -42.0, 175.0, -40.0, 2)));
-        assert_eq!(parse_etopo_query("z[(1):1:(2)]"), None);
-        assert_eq!(parse_etopo_query("z[(1):1:(2)][(5):1:(4)]"), None, "west of east");
-        assert_eq!(parse_etopo_query("z[(1):1:(2)][(4):2:(5)]"), None, "strides differ");
-        // TweedsMarine data first, then NOAA's two
+        assert_eq!(q, ".dods?z%5B(-40.00000):2:(-42.00000)%5D%5B(173.00000):2:(175.00000)%5D");
+        // Hawaiʻi first, then California
         if std::env::var("RACENAV_ETOPO_URL").is_err() {
             let b = etopo_bases();
-            assert!(b[0].ends_with("/v1/etopo/ETOPO_2022_v1_15s") && b.len() == 3, "{b:?}");
+            assert!(b[0].contains("pifsc") && b[1].contains("pfeg") && b.len() == 2, "{b:?}");
         }
     }
 
