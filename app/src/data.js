@@ -370,6 +370,9 @@ export function setupData(map, { toast, reloadTiles } = {}) {
   refresh();
   refreshHires();
   refreshNz();
+  // the depth images open in the background at start: asked before then, these rows said
+  // "not imported" and "none" for files that were there
+  listen("depth-images-ready", () => { refreshHires(); refreshNz(); }).catch(() => {});
 
   return { refresh };
 }

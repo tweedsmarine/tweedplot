@@ -250,6 +250,9 @@ export function setupSurveyDepths(map, { toast } = {}) {
 
   refresh();
   loadOutlines();
+  // the packages open in the background at start (with the other depth images): asked before
+  // then, the row said "none yet" and the outlines were empty until something else refreshed them
+  listen("depth-images-ready", () => { refresh(); loadOutlines(); }).catch(() => {});
   return { refresh };
 }
 
