@@ -16,10 +16,7 @@
 //! "Full access to exports" or the export scope). It can also be given as LDS_API_KEY.
 //! Downloads are kept in D/src and only fetched again when LINZ publishes a new version.
 
-mod build;
-mod geotiff;
-mod lds;
-mod regions;
+use depthpack_tool::{build, lds};
 
 use std::path::PathBuf;
 

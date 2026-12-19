@@ -133,6 +133,18 @@ pub fn load_catalogue(dir: &Path) -> Result<Vec<Model>, String> {
     serde_json::from_str(&t).map_err(|e| format!("catalogue.json: {e}"))
 }
 
+/// The models in the catalogue (as last listed) not yet downloaded into D/src, or with a
+/// newer version than the one there: what an export would fetch.
+pub fn out_of_date(dir: &Path) -> Result<Vec<Model>, String> {
+    Ok(load_catalogue(dir)?
+        .into_iter()
+        .filter(|m| {
+            let stamp = dir.join("src").join(m.survey.id.to_string()).join("version.txt");
+            std::fs::read_to_string(stamp).ok().and_then(|s| s.trim().parse::<i64>().ok()) != Some(m.version)
+        })
+        .collect())
+}
+
 /// Export every model not yet downloaded (or with a newer version) and unzip it into
 /// D/src/<id>/; then the survey index into D/src/index.geojson.
 pub fn export_all(dir: &Path, key: &str, only: Option<&[i64]>) -> Result<(), String> {
@@ -342,6 +354,21 @@ pub fn swap_if_lat_first(g: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_an_export_would_fetch() {
+        let dir = std::env::temp_dir().join(format!("dp-ood-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/1")).unwrap();
+        std::fs::create_dir_all(dir.join("src/2")).unwrap();
+        let m = |id: i64, version: i64| Model { survey: Survey { id, ..Default::default() }, version };
+        std::fs::write(dir.join("catalogue.json"), serde_json::to_string(&vec![m(1, 10), m(2, 20), m(3, 30)]).unwrap()).unwrap();
+        std::fs::write(dir.join("src/1/version.txt"), "10").unwrap(); // up to date
+        std::fs::write(dir.join("src/2/version.txt"), "19").unwrap(); // LINZ has a newer one
+        let ids: Vec<i64> = out_of_date(&dir).unwrap().iter().map(|m| m.survey.id).collect();
+        assert_eq!(ids, vec![2, 3], "the changed one and the one never fetched");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_layer_reads_as_a_model() {
